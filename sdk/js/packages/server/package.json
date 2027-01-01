@@ -1,7 +1,7 @@
 {
   "name": "@paddockai/server",
   "version": "0.1.0",
-  "description": "The Paddock server SDK: create and drive agents and sessions from a backend that holds the deployment credential. Paddock is the #1 open-source platform for building self-improving, always-on agents at scale.",
+  "description": "The Paddock server SDK: create and drive agents and sessions from a backend that holds the deployment credential. Paddock is the open-source platform for building self-improving, always-on agents at scale.",
   "keywords": [
     "ai-agents",
     "agents",
