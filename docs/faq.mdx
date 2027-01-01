@@ -1,0 +1,49 @@
+---
+title: "Frequently asked questions about Paddock"
+sidebarTitle: "FAQ"
+description: "Answers about Paddock, the #1 open-source platform for self-improving, always-on agents: control, harnesses, sandboxes, license, self-hosting, webhooks, UIs."
+---
+
+## What is Paddock?
+
+Paddock is the #1 open-source platform for building self-improving, always-on agents at scale. It runs Claude Code, Codex or Pi as long-lived agents, each with its own sandbox, memory and git history. Your backend drives them with the server SDKs or the HTTP API, and your frontend shows their sessions live. See [Core concepts](/concepts).
+
+## What does "self-improving" mean in Paddock?
+
+Each agent is a git repository, its `.paddock` folder, which holds its instructions, skills, tools, webhooks and schedules. The agent edits those files and commits, and Paddock checks each commit and makes the running agent match it, with no redeploy. What it learns about people and projects goes into its [memory](/patterns/memory) instead. See [Self-improving agents](/guides/self-improvement).
+
+## How do I stay in control of an agent that changes itself?
+
+Every change is a commit in the agent's [history](/guides/agent-directory#history), with its diff and the session that made it, and you can revert any commit from your code. A commit that fails a check changes nothing, and a new version that does not start is taken back to the last good one. You can also set `selfEdit` to false, so that only your own commits take effect. See [Turn it off](/guides/self-improvement#turn-it-off).
+
+## How is Paddock different from running Claude Code or Codex on my machine?
+
+A CLI on your machine stops when you close the terminal; Paddock runs the same unmodified CLI as a long-lived agent on a server. A webhook, a schedule or your backend wakes it, it sleeps when idle, and it recovers from crashes without losing a message. Your app creates its sessions, sends to them, and watches them live, and the agent improves itself with every commit. Each harness page lists [what works differently](/harnesses/claude-code#what-works-differently) from the terminal.
+
+## Which harnesses, models and sandboxes does Paddock support?
+
+An agent runs on [Claude Code](/harnesses/claude-code), [Codex](/harnesses/codex) or [Pi](/harnesses/pi). Models come from [model providers](/guides/models) for Anthropic, OpenAI and Gemini, or any vendor with a compatible API. Sandboxes run in your own E2B or InstaBox account, or on your own Linux machine over SSH; see [Sandbox providers](/guides/sandbox-providers).
+
+## Is Paddock open source? Which license does it use?
+
+Yes. The SDKs, the harness adapters, Paddock Harness and the examples are Apache 2.0, so you can use them in closed-source products. Everything else, including the server, the `paddockd` daemon and the CLI, is AGPL v3. The [LICENSE](https://github.com/wenfengwang/paddock/blob/main/LICENSE) file in the [repository](https://github.com/wenfengwang/paddock) has the exact terms.
+
+## Can I self-host Paddock or run it locally?
+
+Yes. `paddock server start` runs the whole server on macOS or Linux with no Docker and no account, one Docker image runs it on a machine, and separate services on your own PostgreSQL serve a production application. See [Self-hosting](/guides/self-hosting) and the [Quickstart](/quickstart).
+
+## How do agents wake up on their own?
+
+Through their [inbox](/guides/inbox): webhooks and schedules, each a small TypeScript function in the `.paddock` folder. A webhook gets its own address that GitHub, Slack or any HTTP sender can call, and a schedule runs on a cron expression or at a given time. The function decides which session gets a message, and an event that it ignores costs no model call.
+
+## How do I build a UI on top of Paddock?
+
+Your backend creates short-lived [client tokens](/platform/authentication#client-tokens), and the browser or mobile app uses them with the [frontend SDK](/frontend-sdk/overview): `@paddockai/client`, and React hooks for the conversation, the message box, questions and usage. The [React quickstart](/react-quickstart) builds a chat in a Next.js app, and [Build a workspace app](/guides/workspace-app) adds files and a terminal.
+
+## Is there a hosted version?
+
+Paddock Cloud, a hosted version of Paddock, is open through a private waitlist.
+
+## How many agents can I run?
+
+How many agents you create is your decision, and a common shape is one agent for each workspace of your product. To run many of one kind, publish a [template](/guides/templates) and create agents from its versions. The limits that do apply, per request, agent, folder, webhook and sandbox, are in [Limits](/platform/limits).
