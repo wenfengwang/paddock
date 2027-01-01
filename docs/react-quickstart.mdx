@@ -1,86 +1,140 @@
 ---
 title: "React quickstart"
-description: "Put a chat with an agent into a React app: a backend route that mints client tokens, a Provider, and the hooks that read the session's view."
+description: "Build a chat with an agent in a Next.js app: a token route, a provider and a few hooks."
 ---
 
-`@paddockai/react` keeps one store per session and applies the session's view as it changes; your components only render. Install it with `pnpm add @paddockai/client @paddockai/react @paddockai/server`.
+In this quickstart you build a page that talks to an agent and shows its replies as they are written.
 
-The browser never holds the deployment credential. Your backend mints a [client token](/frontend-sdk/client/connect) for each scope the client asks for, a session or a set of agents, once it has checked that the user may use it. `requireUser`, `mayUseSession` and `agentsOf` are yours:
+You need Node.js 22 or later, a running Paddock server, and an agent. The [quickstart](/quickstart) gives you both.
+
+<Steps>
+<Step title="Create the app">
+
+```bash
+npx create-next-app@latest paddock-chat --yes
+cd paddock-chat
+npm install @paddockai/server @paddockai/client @paddockai/react
+```
+
+</Step>
+<Step title="Set the environment">
+
+Create `.env.local`. For the local server, the credential and the project ID are in `~/.config/paddock/server/credentials`:
+
+```bash .env.local
+PADDOCK_BASE_URL=http://127.0.0.1:8080
+PADDOCK_CREDENTIAL=your-credential
+PADDOCK_PROJECT=prj_01h455vb4pex5vsknk084sn02q
+NEXT_PUBLIC_PADDOCK_BASE_URL=http://127.0.0.1:8080
+NEXT_PUBLIC_PADDOCK_AGENT=agt_01h455vb4pex5vsknk084sn02q
+```
+
+Only the two `NEXT_PUBLIC_` values reach the browser. The credential stays in your backend.
+
+</Step>
+<Step title="Add the token route">
+
+The browser uses a **client token**, which lasts a short time and allows only what you grant. This route creates one for the agent, or for one session of it:
 
 ```ts app/api/paddock-token/route.ts
-import { Paddock } from "@paddockai/server";
-import type { TokenScope } from "@paddockai/client";
-
-declare function requireUser(req: Request): Promise<{ id: string; name: string }>;
-declare function mayUseSession(user: { id: string }, sessionId: string): Promise<boolean>;
-declare function agentsOf(user: { id: string }): Promise<string[]>;
+import { Paddock, type TokenScope } from "@paddockai/server";
 
 const project = new Paddock().project(process.env.PADDOCK_PROJECT!);
 
 export async function POST(req: Request) {
-  const user = await requireUser(req);
   const scope = (await req.json()) as TokenScope;
-  const author = { id: user.id, name: user.name };
-  if ("sessionId" in scope) {
-    if (!(await mayUseSession(user, scope.sessionId))) return new Response("forbidden", { status: 403 });
-    return Response.json(await project.tokens.create({ session: scope.sessionId, grants: ["sessions:send"], author }));
+  const author = { id: "demo", name: "Demo user" };
+  const token = await project.tokens.create(
+    "sessionId" in scope
+      ? { session: scope.sessionId, grants: ["sessions:send"], author }
+      : { agents: scope.agentIds, grants: ["sessions:manage"], author },
+  );
+  if (token.agents.some((id) => id !== process.env.NEXT_PUBLIC_PADDOCK_AGENT)) {
+    return new Response("forbidden", { status: 403 });
   }
-  const mine = await agentsOf(user);
-  if (!scope.agentIds.every((id) => mine.includes(id))) return new Response("forbidden", { status: 403 });
-  return Response.json(await project.tokens.create({ agents: scope.agentIds, grants: ["sessions:manage"], author }));
+  return Response.json(token);
 }
 ```
 
-`PaddockProvider` holds the client. `useComposer({ agentId, onSessionCreated })` sends the first message, which creates the session; inside `SessionScope`, `useComposer()` sends to that session. `useTimeline()` gives the conversation's rows, `useTurn` a turn's, and `useItem` one item, re-rendered alone while it streams. `useThread("main")` gives the main thread's record and `canStop`, which says whether `useSession().stop()` has a run or queued input to stop.
+<Warning>
+This route has no sign-in: anyone who can open the app can use the agent. Before you deploy it, check the user as [Connect with client tokens](/frontend-sdk/client/connect#the-backend-route) shows.
+</Warning>
 
-Both `useTimeline()` and `useThread("main")` return the main thread's rows; they differ in what re-renders the component. `canStop` changes each time a turn starts or ends or an input is queued, and `useThread("main")` re-renders on each change; `useTimeline()` re-renders only when rows are added, removed or reordered. The message list is the heaviest component of a chat, so it reads `useTimeline()`, and the stop button sits in its own component that reads `useThread("main")`. A subagent's thread is `useThread(threadId)`.
+</Step>
+<Step title="Add the chat">
 
-```tsx app/chat.tsx
+Replace `app/page.tsx`:
+
+```tsx app/page.tsx
+"use client";
+
 import { useState } from "react";
-import { PaddockClient, PaddockError, type ClientToken, type TokenScope } from "@paddockai/client";
-import { PaddockProvider, SessionScope, useComposer, useItem, useSession, useThread, useTimeline, useTurn, type Composer, type Entry } from "@paddockai/react";
+import { PaddockClient, type ClientToken, type TokenScope } from "@paddockai/client";
+import {
+  PaddockProvider,
+  SessionScope,
+  useComposer,
+  useItem,
+  useSession,
+  useThread,
+  useTimeline,
+  useTurn,
+  type Composer,
+  type Entry,
+} from "@paddockai/react";
+
+const agentId = process.env.NEXT_PUBLIC_PADDOCK_AGENT!;
 
 async function token(scope: TokenScope): Promise<ClientToken> {
   const res = await fetch("/api/paddock-token", { method: "POST", body: JSON.stringify(scope) });
-  if (res.status === 403) {
-    throw new PaddockError({ status: 403, code: "forbidden", message: "Access denied", retryable: false });
-  }
   if (!res.ok) throw new Error(`token: ${res.status}`);
   return (await res.json()) as ClientToken;
 }
 
-const client = new PaddockClient({ baseUrl: "https://paddock.example.com", token });
+const client = new PaddockClient({ baseUrl: process.env.NEXT_PUBLIC_PADDOCK_BASE_URL!, token });
 
-export function Chat({ agentId }: { agentId: string }) {
+export default function Page() {
   const [sessionId, setSessionId] = useState<string | null>(null);
   return (
     <PaddockProvider client={client}>
       {sessionId ? (
-        <SessionScope sessionId={sessionId}><Conversation /></SessionScope>
+        <SessionScope sessionId={sessionId}>
+          <Messages />
+          <SessionInput />
+          <StopButton />
+        </SessionScope>
       ) : (
-        <NewConversation agentId={agentId} onSessionCreated={setSessionId} />
+        <FirstInput onSessionCreated={setSessionId} />
       )}
     </PaddockProvider>
   );
 }
 
-function NewConversation(props: { agentId: string; onSessionCreated(sessionId: string): void }) {
-  return <Input composer={useComposer(props)} />;
-}
-
-function Conversation() {
-  return <><Header /><Messages /><SessionInput /></>;
-}
-
-function Header() {
-  const { stop } = useSession();
-  const { canStop } = useThread("main");
-  return <header><button disabled={!canStop} onClick={() => stop()}>Stop</button></header>;
-}
-
 function Messages() {
   const { entries } = useTimeline();
-  return <>{entries.map((e) => <Row key={e.id} entry={e} />)}</>;
+  return entries.map((entry) => <Row key={entry.id} entry={entry} />);
+}
+
+function Row({ entry }: { entry: Entry }) {
+  if (entry.kind === "turn") return <Turn id={entry.id} />;
+  if (entry.kind === "item") return <Item id={entry.id} />;
+  return null;
+}
+
+function Turn({ id }: { id: string }) {
+  const { entries } = useTurn(id);
+  return entries.map((entry) => <Row key={entry.id} entry={entry} />);
+}
+
+function Item({ id }: { id: string }) {
+  const message = useItem(id)?.message;
+  if (message?.kind === "user.text") return <p>You: {message.text}</p>;
+  if (message?.kind === "assistant.text") return <p>Agent: {message.text}</p>;
+  return null;
+}
+
+function FirstInput({ onSessionCreated }: { onSessionCreated(sessionId: string): void }) {
+  return <Input composer={useComposer({ agentId, onSessionCreated })} />;
 }
 
 function SessionInput() {
@@ -89,27 +143,65 @@ function SessionInput() {
 
 function Input({ composer }: { composer: Composer }) {
   return (
-    <form onSubmit={(e) => { e.preventDefault(); composer.send(); }}>
-      <input value={composer.text} onChange={(e) => composer.setText(e.target.value)} />
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        composer.send();
+      }}
+    >
+      <input
+        aria-label="Message"
+        value={composer.text}
+        onChange={(event) => composer.setText(event.target.value)}
+      />
       <button disabled={!composer.canSend}>Send</button>
+      {composer.error && <p>{composer.error.message}</p>}
     </form>
   );
 }
 
-function Row({ entry }: { entry: Entry }) {
-  if (entry.kind === "turn") return <Turn id={entry.id} />;
-  return entry.kind === "item" ? <Item id={entry.id} /> : null;
-}
-
-function Turn({ id }: { id: string }) {
-  return <div>{useTurn(id).entries.map((e) => <Row key={e.id} entry={e} />)}</div>;
-}
-
-function Item({ id }: { id: string }) {
-  const message = useItem(id)?.message;
-  if (message?.kind === "user.text" || message?.kind === "assistant.text") return <p>{message.text}</p>;
-  return null;
+function StopButton() {
+  const { stop } = useSession();
+  const { canStop } = useThread("main");
+  return (
+    <button disabled={!canStop} onClick={() => stop()}>
+      Stop
+    </button>
+  );
 }
 ```
 
-A message you send shows as a `pending` row until the view has it; its text is in `useComposer().pending`, and `useComposer().retry(messageId)` sends one that failed again. Questions, tasks and child threads have hooks of their own, listed in the [package's README](https://github.com/wenfengwang/paddock/tree/main/sdk/js/packages/react).
+</Step>
+<Step title="Run it">
+
+```bash
+npm run dev
+```
+
+Open `http://localhost:3000` and send "Write and run a hello script". The first message creates a session, and the reply grows on the page as the agent writes it. Send another message while it works: it goes into the running turn.
+
+</Step>
+</Steps>
+
+## How it works
+
+- `PaddockProvider` holds the client and the state of every session.
+- `useComposer({ agentId, onSessionCreated })` creates a session with the first message. Inside `SessionScope`, `useComposer()` sends to that session.
+- `useTimeline()`, `useTurn()` and `useItem()` each read one level of the conversation, so a growing reply renders only its own component again.
+
+## Next steps
+
+<Columns cols={2}>
+  <Card title="Conversation" href="/frontend-sdk/react/conversation">
+    Show tool calls, subagents and notices
+  </Card>
+  <Card title="Composer" href="/frontend-sdk/react/composer">
+    Attachments, failed sends, and Enter to send
+  </Card>
+  <Card title="Scrolling" href="/frontend-sdk/react/scrolling">
+    Follow the newest text and load earlier turns
+  </Card>
+  <Card title="Build a workspace app" href="/guides/workspace-app">
+    Add a session list, files and a terminal
+  </Card>
+</Columns>

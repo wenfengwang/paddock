@@ -1,127 +1,31 @@
 ---
 title: "Agents and sessions"
-description: "Create agents, open sessions on any harness, send messages that are safe to retry, stop turns, let sessions hand each other work, and keep your own data on both."
+description: "Create agents and sessions from your backend, send messages that are safe to retry, stop work, and keep your own data on both."
 ---
 
-An agent is a [directory of files](/guides/agent-directory) with a sandbox and a log of its own. A session is one conversation of that agent with a harness. Your backend creates both with a deployment credential; everything below is also possible with the [CLI](/platform/cli#agents).
+An **agent** is a [`.paddock` folder](/guides/agent-directory) with a sandbox of its own. A **session** is one conversation with that agent, run by a harness such as Claude Code, Codex or Pi. All sessions of an agent share its sandbox, files and [memory](/patterns/memory).
 
-## Create an agent
+Your backend creates both with the server SDK, which reads `PADDOCK_BASE_URL` and `PADDOCK_CREDENTIAL` from the environment.
 
-An agent is created in a project, from a [template](/guides/templates) or without one. The template is `name@N`, or `name` for its latest version: the server resolves it when it first processes the request and keeps the result, so a retry with the same idempotency key gets the same version even after a new upload. A create takes a value for every secret the version lists; see [Secrets](/guides/secrets).
+## Create an agent and a session
 
-An agent without a template starts with an empty `AGENTS.md` and a `paddock.yaml` that names it as the instructions. You add the rest with [commits](/guides/agent-directory#change-it-from-your-code). Until its `paddock.yaml` has a `harness`, every session has to name one.
-
-You may supply the agent's ID, `agt_` and a ULID, when something you derive from it must exist before the agent does. A create retried with the same `Idempotency-Key` returns the agent, as the SDKs do on a lost answer; any other create with an ID already used, by a live or a deleted agent, is `409 conflict(agent_id_exists)`.
-
-<CodeGroup>
-```ts TypeScript
-import { Paddock, newAgentId } from "@paddockai/server";
-
-const paddock = new Paddock();
-const agents = paddock.project("prj_01h455vb4pex5vsknk084sn02q").agents;
-const fromTemplate = await agents.create({
-  template: "code-maintainer",
-  metadata: { workspace: "ws_42", owner: "u_7" },
-  idleSleepSeconds: 900,
-});
-const bare = await agents.create({ id: newAgentId(), metadata: { workspace: "ws_43" } });
-console.log(fromTemplate.id, fromTemplate.template, bare.id, bare.sandbox.state);
-```
-
-```go Go
-package main
-
-import (
-	"context"
-	"fmt"
-	"log"
-
-	"go.paddockai.dev/paddock"
-)
-
-func main() {
-	ctx := context.Background()
-	client, err := paddock.NewClient(paddock.Options{})
-	if err != nil {
-		log.Fatal(err)
-	}
-	fromTemplate, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").Agents.Create(ctx, paddock.CreateAgentRequest{
-		Template: paddock.Ptr("code-maintainer"),
-		Metadata: map[string]any{"workspace": "ws_42", "owner": "u_7"},
-	})
-	if err != nil {
-		log.Fatal(err)
-	}
-	bare, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").Agents.Create(ctx, paddock.CreateAgentRequest{
-		ID:       paddock.Ptr(paddock.NewAgentID()),
-		Metadata: map[string]any{"workspace": "ws_43"},
-	})
-	if err != nil {
-		log.Fatal(err)
-	}
-	fmt.Println(fromTemplate.ID, fromTemplate.Template.Name, bare.ID, bare.Sandbox.State)
-}
-```
-</CodeGroup>
-
-The agent resource holds:
-
-| Field | Meaning |
-| --- | --- |
-| `id`, `projectId`, `createdAt`, `metadata` | Its ID and project, when it was created, and your own data |
-| `commit` | The live version of its directory. It changes with every commit, yours and the agent's |
-| `selfEdit` | Whether the agent's own commits take effect; see [Turn self-changes off](/guides/agent-directory#turn-self-changes-off) |
-| `template` | `{ name, version, latest }`: the template version it has, and the newest there is. `null` without a template |
-| `sandboxProvider`, `idleSleepSeconds` | What you set for its sandbox; see [Sandbox providers](/guides/sandbox-providers) |
-| `sandbox` | The sandbox now; read-only |
-
-`sandbox` is `{ state, provider, scope, holds, idleSleepSeconds }`; see [The agent sandbox](/guides/sandbox#the-agent-sandbox). A new agent is `sleeping` until it has work. `holds` names what holds an awake sandbox now besides running work: `exec` (a running exec), `pty` (a terminal with a client attached), `activity` (a recent file operation or terminal input or output), `commit` (a commit made in the sandbox that is on its way to the server, or a new version that Paddock [tries](/guides/agent-directory#a-version-that-does-not-start)), `setup` (the running [setup script](/guides/agent-directory#the-setup-script)); it is empty when nothing holds it, and `null` while the sandbox is not awake, while the daemon is not connected or does not answer, and in every item of a list. `config` in the create sets values of the agent's [config](/guides/configuration), as a commit of yours on top of its first files.
-
-## Metadata
-
-Metadata is a JSON object of your own on an agent or a session, never sent to the harness. An update merges into it, and a key set to `null` is removed. Keys are at most 128 bytes, and the whole object at most 16 KiB by default. Each change appends `agent.metadata.updated` or `session.metadata.updated` with the keys that changed. No list filters by metadata. To find a session by an ID of yours, use its `externalId`.
-
-## Create a session
-
-Your code creates a session with `agent.sessions.create`; a send never creates one. (The agent's own functions and its `session_send` tool do, for a [name that is new](#sessions-that-hand-each-other-work).) It takes:
-
-| Field | Meaning |
-| --- | --- |
-| `harness` | `claude-code`, `codex`, `pi`, or [`native`](/harnesses/native), fixed for the session's life. Default: the `harness` of the agent's `paddock.yaml`. Required when it has none |
-| `externalId` | Your own id of the session, unique among the agent's live sessions; a create with one a live session has returns that session with `created: false` |
-| `cwd` | The working directory, relative to the workspace or absolute. Default: the workspace. It is not checked at the create; a turn that starts while it is not a directory ends `failed` (`harness_failed`) with an `error` naming it, and the next message tries again |
-| `systemPrompt` | Added to the harness's system prompt, fixed for the session's life. No event records it and no read returns it |
-| `config` | The session's own [config](/guides/configuration#the-config-of-one-session), where it differs from the agent's |
-| `metadata` | Your own JSON object |
-| `message` | A first message, queued in the same write as the session |
-| `author` | In `WriteOptions`: the first message's author |
-
-A create with a `message` makes the session and queues the message atomically: when the message is refused, such as for a message ID another session used, no session is made. With an `externalId` a live session already has, it makes no session, answers that session with `created: false`, sends the message to it under the rules of a send, and ignores its other fields; change them with `session.update` and `session.config`. A create with an external id and a message ID can be repeated without limit, from any process, and always gives one session and one message. The SDK's own retries of one call are always safe; a create without an external id repeated from another process makes another session.
-
-## Send messages
-
-Every message after the first goes to an existing session with `session.send({ text: text, messageId })`, `POST /sessions/{sessionId}/messages`. Whether it steers the running turn or waits in the queue is Paddock's decision, not the caller's: it goes into the main thread's running turn when there is one that is not a compaction, and otherwise waits for the next turn.
-
-The answer is a **receipt**, `{ messageId, sessionId }`: Paddock has the message. The send does not wait for the sandbox to wake or for a turn. The `state` of the message's item in the session's [view](/frontend-sdk/client/live-state) tells the rest: `queued`, `accepted` by a turn (steered into the running turn when its `turnId` equals its `queuedDuringTurn`), `cancelled` by a stop, or `refused` when the session is deleted first. A send repeated with the same message ID and content returns the same receipt and queues nothing.
+Create an agent from a [template](/guides/templates), then a session with its first message:
 
 <CodeGroup>
 ```ts TypeScript
 import { Paddock, newMessageId } from "@paddockai/server";
 
 const paddock = new Paddock();
-const first = await paddock.agent("agt_01h455vb4pex5vsknk084sn02q").sessions.create(
-  {
-    externalId: "thread_7f3",
-    harness: "claude-code",
-    cwd: "app",
-    message: { messageId: newMessageId(), text: "Fix the login bug", metadata: { draftId: "d_1" } },
-  },
-  { author: { id: "u_7", name: "Ada" } },
-);
-console.log(first.session.id, first.created, first.messageId);
+const agent = await paddock.project("prj_01h455vb4pex5vsknk084sn02q").agents.create({
+  template: "code-maintainer",
+  metadata: { workspace: "ws_42" },
+});
 
-const next = await paddock.session(first.session.id).send({ text: "Also add a test." });
-console.log(next.messageId);
+const { session, created } = await paddock.agent(agent.id).sessions.create({
+  externalId: "thread_7f3",
+  message: { messageId: newMessageId(), text: "Fix the login bug" },
+});
+console.log(agent.id, session.id, created);
 ```
 
 ```go Go
@@ -141,40 +45,47 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	agentID := "agt_01h455vb4pex5vsknk084sn02q"
-	first, err := client.Agent(agentID).Sessions.Create(ctx, paddock.CreateSessionRequest{
-		ExternalID: paddock.Ptr("thread_7f3"), Harness: paddock.Ptr("claude-code"), Cwd: paddock.Ptr("app"),
-		Message: &paddock.SessionMessage{MessageID: paddock.Ptr(paddock.NewMessageID()), Text: "Fix the login bug", Metadata: map[string]any{"draftId": "d_1"}},
-	}, paddock.WithAuthor(paddock.Author{ID: "u_7", Name: paddock.Ptr("Ada")}))
+	agent, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").Agents.Create(ctx, paddock.CreateAgentRequest{
+		Template: paddock.Ptr("code-maintainer"),
+		Metadata: map[string]any{"workspace": "ws_42"},
+	})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(first.Session.ID, first.Created, *first.MessageID)
-	next, err := client.Session(first.Session.ID).Send(ctx, paddock.SessionMessage{Text: "Also add a test."})
+	result, err := client.Agent(agent.ID).Sessions.Create(ctx, paddock.CreateSessionRequest{
+		ExternalID: paddock.Ptr("thread_7f3"),
+		Message:    &paddock.SessionMessage{MessageID: paddock.Ptr(paddock.NewMessageID()), Text: "Fix the login bug"},
+	})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(next.MessageID)
+	fmt.Println(agent.ID, result.Session.ID, result.Created)
 }
 ```
 </CodeGroup>
 
-- **Safe to retry.** The SDKs give every message an ID (`msg_` and a ULID) unless you do. A send retried after a lost answer, from any process and at any time, returns the same receipt and queues nothing: its message ID finds the first one for as long as the log exists. A send takes no idempotency key. A different send with an ID already in the log is `409 conflict(message_id_exists)`. Supply the ID yourself to match the input item the session's watch pushes with the message your UI shows before the answer arrives.
-- **During a turn.** A message sent while the main thread runs a turn goes into that turn: the harness reads it at its next step. A message the harness cannot take now waits for the next turn, and the next turn takes every waiting message together, each accepted on its own. To hold a message until the turn ends, keep it in your application and send it once the watch shows the turn's `state` is no longer `running`.
-- **While Native waits for Bash.** Send as usual. If the main thread is waiting for a foreground command, [Native](/harnesses/native#steering-and-shell-tasks) moves the same command to the background and takes your message immediately. It does not stop or rerun the command.
-- **Authors.** With a deployment credential, the message's actor is the identity the auth plugin returns for it, `{ kind: "service" }`, unless the request names an `author`, which the SDK sends as the `Paddock-Author` header: the `user` your backend acts for. A [client token's](/platform/authentication#client-tokens) writes are recorded with its author.
+**The agent.** Without a `template` it starts almost empty: an empty `AGENTS.md` and a `paddock.yaml`. You add the rest with [commits](/guides/agent-directory#commits). If the template lists [secrets](/guides/secrets), the create needs a value for each.
 
-## Stop a turn
+**The session.** Its `harness` is fixed when it is created: the one you name, or else the one in the agent's `paddock.yaml`. A session can also have a working directory (`cwd`), an extra `systemPrompt`, its own [config](/guides/configuration#one-session) and metadata. See [Create and list sessions](/server-sdk/sessions/create-and-list) for every field.
 
-A stop is a `user.stop` message. It ends the main thread's running turn, `stopped`, together with any child thread running inside it, and cancels the messages still queued (`message.cancelled`, reason `stopped`); with `cancelQueued: false` they stay queued and the next turn takes them. It does not stop background subagents, workflows, or tasks; [a stop that names one](#stop-a-subagent-or-a-task) does. A harness that does not end its turn when asked is ended by Paddock, and a turn whose daemon or sandbox goes down before it has ended is not continued, so a stop always ends the turn.
+**The external id.** `externalId` is your own id for the conversation, such as your thread's ID. It is unique among the agent's live sessions. If a live session already has it, the create returns that session with `created: false`, sends the message to it, and ignores the other fields.
+
+With an external id and a message ID, you can repeat a create from any process. The result is always one session and one message.
+
+## Send messages
+
+Every later message goes to the existing session:
 
 <CodeGroup>
 ```ts TypeScript
-import { Paddock } from "@paddockai/server";
+import { Paddock, newMessageId } from "@paddockai/server";
 
 const paddock = new Paddock();
-const receipt = await paddock.session("ses_01h455vb4pex5vsknk084sn02q").stop();
-console.log("stop", receipt.messageId);
+const receipt = await paddock.session("ses_01h455vb4pex5vsknk084sn02q").send(
+  { messageId: newMessageId(), text: "Also add a test" },
+  { author: { id: "u_7", name: "Ada" } },
+);
+console.log(receipt.messageId);
 ```
 
 ```go Go
@@ -194,20 +105,27 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	receipt, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Stop(ctx, paddock.StopRequest{})
+	receipt, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Send(ctx,
+		paddock.SessionMessage{MessageID: paddock.Ptr(paddock.NewMessageID()), Text: "Also add a test"},
+		paddock.WithAuthor(paddock.Author{ID: "u_7", Name: paddock.Ptr("Ada")}))
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println("stop recorded as", receipt.MessageID)
+	fmt.Println(receipt.MessageID)
 }
 ```
 </CodeGroup>
 
-Paddock never stops a turn because it ran long. Your application decides that and sends a stop.
+- **You do not choose when it is read.** If a turn is running, the message goes into that turn and the harness reads it at its next step. Otherwise it waits for the next turn. To hold a message until the turn ends, keep it in your app and send it later.
+- **The receipt means "stored".** The send does not wait for the sandbox to wake or for a reply. The [session's view](/guides/streaming) shows what happens next.
+- **A retry never sends twice.** The same message ID with the same content returns the same receipt. The same ID with other content is `409 conflict` with reason `message_id_exists`.
+- **`author` records who wrote it.** Without it, the message is recorded as sent by your backend.
 
-## Stop a subagent or a task
+A message can carry files: see [Attachments](/guides/attachments).
 
-A stop can name one child thread, such as a background subagent or a workflow, or one task, such as a background shell. It stops only that target: the main thread's turn goes on, and no queued message is cancelled unless the stop sets `cancelQueued: true`. Name a thread by its `id` in the view, and a task by its task `id`. The main thread is not a target; stop its turn with the stop above.
+## Stop
+
+`stop()` ends the running turn of the session's main thread and cancels the messages still queued. Pass a `target` to stop only one subagent, workflow or background task, with its ID from the view:
 
 <CodeGroup>
 ```ts TypeScript
@@ -215,6 +133,7 @@ import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
 const session = paddock.session("ses_01h455vb4pex5vsknk084sn02q");
+await session.stop();
 await session.stop({ target: { threadId: "agent-a1b2c3" } });
 await session.stop({ target: { taskId: "b7x2k9" } });
 ```
@@ -235,101 +154,63 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	if _, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Stop(ctx, paddock.StopRequest{Target: &paddock.StopTarget{ThreadID: paddock.Ptr("agent-a1b2c3")}}); err != nil {
-		log.Fatal(err)
-	}
-	if _, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Stop(ctx, paddock.StopRequest{Target: &paddock.StopTarget{TaskID: paddock.Ptr("b7x2k9")}}); err != nil {
-		log.Fatal(err)
+	session := client.Session("ses_01h455vb4pex5vsknk084sn02q")
+	for _, req := range []paddock.StopRequest{
+		{},
+		{Target: &paddock.StopTarget{ThreadID: paddock.Ptr("agent-a1b2c3")}},
+		{Target: &paddock.StopTarget{TaskID: paddock.Ptr("b7x2k9")}},
+	} {
+		if _, err := session.Stop(ctx, req); err != nil {
+			log.Fatal(err)
+		}
 	}
 }
 ```
 </CodeGroup>
 
-- **What you see.** In the session's view the stop is an input item, `accepted`, on the target's thread, and the target, a turn, a child thread or a task, ends with `state` `stopped`; the stop's author is the actor of that end. Claude Code then usually starts a turn of its own on the main thread to react to the stopped work. In Native, stopping a child thread or task does not itself trigger a turn.
-- **Not running.** Paddock does not check the target first: whether it runs is the harness's fact. A stop of a target that is idle, has ended, or never existed is accepted and does nothing else, so retrying a stop is safe.
-- **Refused.** If the harness refuses the stop, nothing more is written, and the target keeps running; the view shows it `running`. Claude Code cannot stop one agent of a workflow: stop the workflow, which stops its agents too.
-- **Codex.** A Codex turn blocked in its `wait` tool on the subagent you stop is not released by that stop. Stop the session's turn too when you stop the subagent it waits on.
+- Background work goes on after a stop without a target. Stop each by name.
+- `cancelQueued` decides what happens to queued messages. It defaults to `true` without a target and `false` with one.
+- Stopping something that is not running does nothing, so a retry is safe.
+- Paddock never stops a turn because it runs long. Your app decides that.
 
-## Compact the context
+If the harness refuses a stop, the target stays `running` in the view. Claude Code cannot stop one agent of a workflow: stop the workflow.
 
-A compact is a `user.compact` message. It asks the harness to summarize the earlier conversation, as each harness does by itself when its context fills up, so the session goes on with a smaller context. It never enters a running turn: once the main thread is idle, it runs as a turn of its own, ahead of the messages still waiting behind it. A message sent while a turn runs still goes into that turn. The turn holds a `session.context.compacted` item with trigger `manual`, and the context size before and after when the harness reports it: Claude Code reports both, Pi and Native only the size before when known, and Codex neither. The turn ends `failed` when the harness could not compact, for example because there was nothing to compact yet. A stop ends a running compaction, or cancels one still queued. Every harness supports it.
+## Compact
 
-<CodeGroup>
-```ts TypeScript
+`session.compact()` asks the harness to summarize the earlier conversation, so the session continues with a smaller context. It runs as a turn of its own once the main thread is idle. Harnesses also do this by themselves when the context fills up. See [Compact the context](/server-sdk/messages/compact).
+
+## Metadata
+
+Agents and sessions each hold a `metadata` object of your own. The harness never sees it. An update merges into it, and a key set to `null` is removed.
+
+```ts metadata.ts
 import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
-const receipt = await paddock.session("ses_01h455vb4pex5vsknk084sn02q").compact();
-console.log("compact", receipt.messageId);
+await paddock.session("ses_01h455vb4pex5vsknk084sn02q").update({
+  metadata: { title: "Login bug", draft: null },
+});
 ```
 
-```go Go
-package main
-
-import (
-	"context"
-	"fmt"
-	"log"
-
-	"go.paddockai.dev/paddock"
-)
-
-func main() {
-	ctx := context.Background()
-	client, err := paddock.NewClient(paddock.Options{})
-	if err != nil {
-		log.Fatal(err)
-	}
-	receipt, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Compact(ctx, paddock.ControlRequest{})
-	if err != nil {
-		log.Fatal(err)
-	}
-	fmt.Println("compact recorded as", receipt.MessageID)
-}
-```
-</CodeGroup>
-
-## Read a session
-
-The session resource holds its own data, `id`, `agentId`, `externalId`, `harness`, `cwd`, `metadata`, `config` (the agent's merged with the session's own: what the harness should run), `createdAt`, and `deleted`, and its `summary`:
-
-| Field | Meaning |
-| --- | --- |
-| `running` | The main thread has an open turn |
-| `lastTurn` | The latest main-thread turn, with its state and reason |
-| `queued` | Inputs queued and not yet taken by a turn |
-| `pendingQuestions` | The [questions](/guides/questions) waiting for a person, in the order asked, each whole, so a list can answer them |
-| `background` | The child threads and tasks the session has started, a count for each `kind`, and for child threads for each `direct` too: whether the main thread spawned them itself. `running` is how many run now, `null` when unknown; `total` is all of them, whatever their state now |
-| `lastActivityAt` | When the session's last fact was recorded; agent-level facts and metadata updates do not count |
-| `turns` | The main-thread turns that ended, whatever their outcome |
-| `turnsDurationMs` | Those turns' summed time from start to end, by the server's clock |
-
-The summary is stored with the session and kept current as its facts are recorded, so listing sessions costs the same however long their histories are. When Paddock cannot read a session's summary, the session is still listed and read, with `running` false, no `lastTurn`, nothing queued or pending, a `background` that lists every `kind` with `running: null`, and its `lastActivityAt`.
-
-`project.sessions.list({ agents })` returns the live sessions of the project's agents, or of the agents named, in one order with one cursor, newest first by creation, or by activity with `order: "lastActivityAt"`. A list sorts only on facts Paddock produces; metadata is yours and is never a list parameter. `agent.sessions.list()` is the same list for one agent. To keep it current, use [`agent.sessions.follow()`](/frontend-sdk/client/live-state#watch-the-sessions-of-an-agent): it gives the agent's newest sessions as one list, and the whole list again after each change. There is no watch of a whole project's sessions: watch each agent's sessions, or read the list again. A deleted session is not listed but can still be read by ID, with `deleted: true`.
-
-`session.get()` returns the session with its summary, `session.view()` the session with a snapshot of its view, its threads, turns with their items, tasks, queue, items in no turn and markers, and `session.watch()` follows it; see [Watch sessions and agents](/frontend-sdk/client/live-state). A task's tail of output, a workflow's phases, and each child thread's model, usage, result and error are in the view. The `live` of `session.view()` holds the live facts the harness last reported, its model, permission mode, MCP servers, plugins, skills, environment, context usage, commands, and subagents, with `checkedAt`, when the daemon last read them, or `null` when the session has never reported. Paddock keeps them, so they answer while the sandbox sleeps or is lost, and reading them never wakes the sandbox; `session.watch()` carries them in its snapshot and pushes a `live` frame each time they change.
+Lists do not filter by metadata. To find a session by an ID of yours, use its `externalId`.
 
 ## Sessions that hand each other work
 
-The sessions of an agent do not see each other's conversations. They share the files in the sandbox and the agent's [memory](/patterns/memory), and one can write to another: every session has the tool `session_send(name, text)`. So a session that finds a bug beside its task can open a second one for it and go on.
+Sessions of one agent do not see each other's conversations, but the agent can pass work between them. Every session has the tool `session_send(name, text)`:
 
-- **`name`** is a session's external id. When the agent has no session of that name, one is created with the settings of `paddock.yaml`. An id that begins with `ses_` names a session that exists.
-- **`text`** arrives as a message from the sending session. The other session knows nothing else, so the text has to hold everything it needs.
-- **An answer** comes the same way. Every session has its own id in the environment variable `PADDOCK_SESSION_ID`: the agent puts it in the text and asks the other session to send there.
+- `name` is the external id of a session. If the agent has no session with that name, one is created.
+- `text` arrives as a message. The other session knows nothing else, so the text must say everything it needs.
 
-In the log, the actor of such a message is the agent, with the session it came from. Your app shows the new session like any other: it is in `agent.sessions.list()`, and `agent.sessions.follow()` brings it.
-
-## Memory
-
-Every agent has a memory directory, `/home/user/.paddock/memory/`. All its sessions share it, and it stays when the sandbox sleeps. The agent writes there what it learned, as Markdown files, and every session begins with the index, `MEMORY.md`. There is nothing to turn on. See [Agent memory](/patterns/memory) for what to put in the instructions, how the agent keeps it tidy, and how your app shows and edits it.
+To get an answer, the agent puts its own session ID, from the environment variable `PADDOCK_SESSION_ID`, into the text. Your app sees the new session in its lists like any other.
 
 ## Delete
 
-Deleting a session appends `session.lifecycle.deleted`; its events stay in the log, its external id is free again, and its view stays readable, its open turns, threads and tasks `killed` with reason `session_deleted`, its pending questions `closed`, and its queued inputs `refused`. Deleting an agent deletes its sandbox, its directory with the history, its log, its sessions and its secrets. The addresses of its [inbox](/guides/inbox) answer `404` at once, but a webhook that you registered with a platform stays registered there. Its client tokens stop working, its watches and streams end with `end`, reason `deleted`, and its id is never used again.
+`session.delete()` closes a session. It leaves the lists, its external id is free again, and you can still read it by ID, with `deleted: true`.
 
-## SDK pages
+`agent.delete()` deletes the agent with its sandbox, its `.paddock` folder and history, its sessions, log and secrets. Its [inbox](/guides/inbox) addresses answer `404`, its client tokens stop working, and its ID is never used again. A webhook you registered with another service stays registered there.
 
-- [Create an agent](/server-sdk/agents/create), [list, get, and delete agents](/server-sdk/agents/list-get-delete)
-- [Create and list sessions](/server-sdk/sessions/create-and-list), [get and delete a session](/server-sdk/sessions/get-and-delete), [metadata and config](/server-sdk/sessions/metadata)
-- [Send a message](/server-sdk/messages/send), [stop a turn](/server-sdk/messages/stop), [compact the context](/server-sdk/messages/compact)
+## Related pages
+
+- [Views and events](/guides/streaming): show what a session does
+- [Questions](/guides/questions): answer the agent when it asks
+- [Sessions in the server SDK](/server-sdk/sessions/create-and-list) and [messages](/server-sdk/messages/send)

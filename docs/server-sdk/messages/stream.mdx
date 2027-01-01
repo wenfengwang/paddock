@@ -1,29 +1,27 @@
 ---
-title: "Stream an agent's log"
-description: "Follow an agent's log live from a seq, filtered to a session or to event types, and resume after any disconnect."
+title: "Watch and stream"
+description: "Follow a session or an agent live, resume after a disconnect, and stream the raw event log."
 ---
 
-The stream replays the stored events after a seq and continues live. The SDKs reconnect after any disconnect from the seq of the last stored event they delivered. It is the server SDK's alone, for audits, exports, integrations and debugging; an app shows a session from its view with `watch`. See [Follow the raw log](/guides/streaming#follow-the-raw-log).
+Watch a session to show its conversation as it happens. You get what is there now and then every change, and the SDK reconnects by itself. Watch an agent to follow its sandbox and its versions. Stream the event log when you need every recorded event, for an audit or an export.
 
 ## Example
+
+This program prints what the agent writes from this moment on, and stops when the running turn ends. Subagents have turns too, so it checks for the `main` thread:
 
 <CodeGroup>
 ```ts TypeScript
 import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
-const controller = new AbortController();
-const stream = paddock.agent("agt_01h455vb4pex5vsknk084sn02q").events.stream({
-  session: "ses_01h455vb4pex5vsknk084sn02q",
-  types: ["message.created", "session.turn.ended"],
-  after: 0,
-  signal: controller.signal,
-});
-for await (const frame of stream) {
-  if (frame.kind === "synced") console.log("live from seq", frame.seq);
-  if (frame.kind === "event" && frame.event.type === "session.turn.ended") controller.abort();
+const watch = paddock.session("ses_01h455vb4pex5vsknk084sn02q").watch({ turns: 1 });
+for await (const update of watch) {
+  if (update.kind === "item" && update.item.state === "complete" && update.item.message?.kind === "assistant.text") {
+    console.log(update.item.message.text);
+  }
+  if (update.kind === "turn" && update.turn.threadId === "main" && update.turn.endedAt) break;
 }
-console.log("stopped at", stream.cursor);
+console.log(watch.cursor);
 ```
 
 ```go Go
@@ -43,38 +41,162 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	opts := paddock.StreamOptions{
-		Types: []paddock.EventType{paddock.EventTypeMessageCreated, paddock.EventTypeSessionTurnEnded},
-	}
-	for frame, err := range client.Session("ses_01h455vb4pex5vsknk084sn02q").Events.Stream(ctx, opts) {
+	var cursor paddock.Cursor
+	for update, err := range client.Session("ses_01h455vb4pex5vsknk084sn02q").Watch(ctx, paddock.WatchOptions{Turns: 1}) {
 		if err != nil {
 			log.Fatal(err)
 		}
-		if frame.Kind == paddock.StreamFrameSynced {
-			fmt.Println("live from seq", frame.Seq)
+		cursor = update.Cursor()
+		if update.Kind == paddock.UpdateItem {
+			item := update.Item.Item
+			if item.State == paddock.ItemStateComplete && item.Message != nil && item.Message.Kind == paddock.MessageKindAssistantText {
+				fmt.Println(item.Message.Text)
+			}
 		}
-		if frame.Kind == paddock.StreamFrameEvent && frame.Event.Type == paddock.EventTypeSessionTurnEnded {
+		if update.Kind == paddock.UpdateTurn && update.Turn.Turn.ThreadID == "main" && update.Turn.Turn.EndedAt != nil {
 			break
+		}
+	}
+	fmt.Println(cursor)
+}
+```
+</CodeGroup>
+
+## Watch a session
+
+| Option of `session.watch` | Meaning |
+| --- | --- |
+| `turns` | How many turns to begin with: 20 by default, at most 50 |
+| `since` | A cursor from an earlier watch or view. You get only what changed after it |
+| `signal` | Ends the watch. In Go, cancel the context |
+
+| `kind` | What it carries |
+| --- | --- |
+| `snapshot` | The whole [view](/server-sdk/sessions/get-and-delete#result). Replace what you hold |
+| `turn`, `item`, `thread`, `task`, `session` | One object as it is now. Replace yours by its `id`. A turn comes without its items |
+| `marker` | A new notice, such as a config change |
+| `live` | New [live facts](/server-sdk/sessions/get-and-delete#live-facts) |
+| `synced` | You have caught up, and what follows is live |
+| `connection` | `connecting`, `open` or `reconnecting`, with the last error |
+| `end` | The watch is over: `deleted`, or `closed` by you |
+
+A text that is being written is sent whole each time it grows, with the state `streaming`. [Views and events](/guides/streaming#views) describes the objects.
+
+To go on after a restart, store the cursor together with what you show, and pass it as `since`. When too much has happened, you get a `snapshot` instead.
+
+<Tabs>
+  <Tab title="TypeScript">
+    `watch()` returns an object with `cursor`, `state`, `close()` and `reconnect()`. `reconnect()` opens a new connection at once, for example after the network changed.
+  </Tab>
+  <Tab title="Go">
+    Each update has a `Cursor()`. Break out of the loop to end the watch. Send a value on the `Reconnect` channel of the options to open a new connection at once, for example after the network changed.
+  </Tab>
+</Tabs>
+
+## Watch an agent
+
+`agent.watch({ since })` works the same way. Its updates are `snapshot` and `agent` with the whole [`Agent`](/server-sdk/agents/create#result), `marker` for what happened to its sandbox and its versions, `synced`, `connection` and `end`:
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+for await (const update of paddock.agent("agt_01h455vb4pex5vsknk084sn02q").watch()) {
+  if (update.kind === "agent") console.log(update.agent.sandbox.state, update.agent.commit);
+  if (update.kind === "marker") console.log(update.marker.type);
+}
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for update, err := range client.Agent("agt_01h455vb4pex5vsknk084sn02q").Watch(ctx, paddock.AgentWatchOptions{}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		if update.Kind == paddock.UpdateAgent {
+			fmt.Println(update.Agent.Agent.Sandbox.State, update.Agent.Agent.Commit)
 		}
 	}
 }
 ```
 </CodeGroup>
 
-## Parameters
+To follow the agent's sessions, use [`agent.sessions.watch`](/server-sdk/sessions/create-and-list#list-watch-and-follow).
 
-| Option | Meaning |
+## Stream the event log
+
+Everything that happens to an agent is an event in its log, numbered by `seq`. `agent.events.stream` sends the stored [events](/guides/streaming#events) and then goes on live. `session.events.stream` does the same for one session.
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const stream = paddock.agent("agt_01h455vb4pex5vsknk084sn02q").events.stream({ types: ["session.turn.ended"], after: 0 });
+for await (const frame of stream) {
+  if (frame.kind === "event") console.log(frame.event.seq, frame.event.type);
+}
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	opts := paddock.StreamOptions{Types: []paddock.EventType{paddock.EventTypeSessionTurnEnded}}
+	for frame, err := range client.Agent("agt_01h455vb4pex5vsknk084sn02q").Events.Stream(ctx, opts) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		if frame.Kind == paddock.StreamFrameEvent {
+			fmt.Println(frame.Event.Seq, frame.Event.Type)
+		}
+	}
+}
+```
+</CodeGroup>
+
+| Option of `events.stream` | Meaning |
 | --- | --- |
-| `session` | Only that session's view |
-| `types` | Only these event types, stored and live alike |
-| `after` | Replay the stored events after this seq first; default 0 |
+| `types` | Only these event types |
+| `after` | Begin after this `seq`. Default 0, the start of the log. Store the last one you handled to resume |
+| `session` | Only this session's events. In Go, use `client.Session(id).Events` |
 
-## Result
+Its frames are `event`, `live` for text and tool output in progress that is not stored, `synced` with the latest `seq`, `connection` in TypeScript, and `end`.
 
-Frames by `kind`: `event` (a stored event), `live` (`message.partial` or `message.progress`), `synced` (with the head's seq), `connection`, and `end` (with its reason). `session.events.stream()` is the same stream of one session.
-
-Only a `message.created` whose `data.state` is `complete` is finished: a text that was [cut off](/server-sdk/messages/events-and-turns#result) is stored as one too.
+To read the log page by page, use [`events.list`](/server-sdk/messages/events-and-turns#read-the-event-log).
 
 ## API reference
 
-- [Stream the log](/api-reference/events/stream)
+- [Watch a session](/api-reference/sessions/watch-session)
+- [Watch an agent](/api-reference/agents/watch-agent)
+- [Stream an agent's log](/api-reference/events/stream)
+- [Stream a session's log](/api-reference/events/stream-session)

@@ -1,0 +1,111 @@
+---
+title: "Questions and usage"
+description: "Let people answer the agent's questions with useQuestionForm, and show tokens and time with the usage hooks."
+---
+
+## useQuestionForm
+
+An agent can ask a person [a question](/guides/questions) and wait for the answer. `useQuestionForm(questionId)` holds the choices that the person makes and sends them.
+
+Show the open questions above the message box, from `summary.pendingQuestions`. There you also get questions of subagents:
+
+```tsx questions.tsx
+import { useQuestionForm, useSession } from "@paddockai/react";
+
+export function OpenQuestions() {
+  const { session } = useSession();
+  return session?.summary.pendingQuestions.map(({ id }) => <QuestionForm key={id} id={id} />);
+}
+
+function QuestionForm({ id }: { id: string }) {
+  const form = useQuestionForm(id);
+  return (
+    <section>
+      {form.questions.map((question) => (
+        <fieldset key={question.id}>
+          <legend>{question.prompt}</legend>
+          {question.options.map((option) => (
+            <label key={option.id}>
+              <input
+                type="checkbox"
+                checked={form.draft[question.id]?.optionIds.includes(option.id) ?? false}
+                onChange={() => form.toggleOption(question.id, option.id)}
+              />
+              {option.label}
+            </label>
+          ))}
+          {question.freeText && (
+            <input
+              aria-label="Your answer"
+              value={form.draft[question.id]?.text ?? ""}
+              onChange={(event) => form.setText(question.id, event.target.value)}
+            />
+          )}
+        </fieldset>
+      ))}
+      <button disabled={!form.canSubmit} onClick={form.submit}>
+        Answer
+      </button>
+      <button disabled={!form.canSubmit} onClick={form.dismiss}>
+        Dismiss
+      </button>
+      {form.error && <p>{form.error.message}</p>}
+    </section>
+  );
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `questions` | The questions of the request |
+| `state` | `pending`, `answered`, `dismissed`, `timed_out` or `closed`. `undefined` if the request is not known |
+| `draft` | The answers so far, by question ID: `{ optionIds, text }` |
+| `toggleOption(questionId, optionId)` | Chooses an option or clears it. Where only one is allowed, it replaces the other |
+| `setText(questionId, text)` | Sets the typed answer, if the question allows one |
+| `canSubmit` | The request is pending and nothing is being sent. It does not check that every question has an answer |
+| `submit()`, `dismiss()` | Send the draft, or close the request without an answer |
+| `submitting` | One of them is being sent |
+| `error` | Why the last one failed, or `null` |
+
+The draft stays in the `PaddockProvider`, so closing the form or switching sessions does not lose it.
+
+If someone else answers first, `error` is set and `state` changes by itself. In the conversation, the question is also an item. Read it with `useItem(questionId)` to show the answer that was given.
+
+## Usage
+
+Two hooks read what the agent [used](/guides/usage). Both need a token with the `usage:read` grant.
+
+```tsx usage.tsx
+import { useSessionUsage } from "@paddockai/react";
+
+export function SessionUsage({ sessionId }: { sessionId: string }) {
+  const { usage, loading, error, refresh } = useSessionUsage(sessionId, { group: ["model"] });
+  if (loading) return <p>Loading</p>;
+  if (error) return <button onClick={refresh}>{error.message}. Try again</button>;
+  return (
+    <ul>
+      {usage?.rows.map((row) => (
+        <li key={row.model}>
+          {row.model}: {row.usage.inputTokens} in, {row.usage.outputTokens} out
+        </li>
+      ))}
+    </ul>
+  );
+}
+```
+
+| Hook | Reads | Reads again |
+| --- | --- | --- |
+| `useSessionUsage(sessionId, query)` | The model calls of one session | After each turn, and on `refresh()` |
+| `useAgentUsage(agentId, query)` | The model calls and sandbox time of one agent | On `refresh()` |
+
+Both also read again when an argument changes. They return a `UsageResult`:
+
+| Field | Meaning |
+| --- | --- |
+| `usage` | `{ rows }`, or `null` before the first answer. The last answer stays while a new one loads |
+| `loading` | There is no answer yet |
+| `error` | Why the last read failed, or `null` |
+| `refresh()` | Reads again |
+
+`query` is optional: `from` and `to` as times, `bucket` (`hour` or `day`) and `group`. Without it you get one row with the total. [Usage](/guides/usage) explains the fields.

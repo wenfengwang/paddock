@@ -1,52 +1,36 @@
 ---
-title: "Inbox"
-description: "Wake an agent with a webhook or on a schedule: write a function that decides which session gets a message, check who sent a request, answer within 2 seconds, and look at events and run them again."
+title: "Webhooks and schedules"
+description: "Wake an agent from GitHub, Slack, any other sender or the clock, with a small function that decides which session gets a message."
 ---
 
-Anything that sends an HTTP request can wake your agent, and so can the clock. Each of them is an **inbox entry**: a name in `paddock.yaml` and a small function in the [agent's directory](/guides/agent-directory). The function reads the event and decides which session gets a message and what it says. An event it ignores costs no model call.
+An agent's **inbox** is what wakes it besides your own code. Each **inbox entry** is a webhook or a schedule: a name in `paddock.yaml`, and a small function in the [`.paddock` folder](/guides/agent-directory). The function reads what came in and sends a message to a session, or ignores it at no cost.
 
-You write the function and commit it. Or a person asks the agent, "look at every failed deploy from now on", and the agent does the same.
+You can write the function, or ask the agent: "look into every failed deploy from now on".
 
-```mermaid
-flowchart LR
-  S["GitHub, Slack,<br/>any sender"] -->|"HTTP request<br/>to the entry's address"| E["Event 000002,<br/>stored"]
-  C["The entry's schedule"] --> E
-  E --> F["Your function,<br/>in the agent's sandbox"]
-  F -->|"send(text)"| M["A session"]
-```
+Your own backend needs no webhook. It sends to a session [with the SDK](/guides/agents-and-sessions#send-messages).
 
-Your own backend needs no entry. It sends to a session with the [server SDK](/server-sdk/messages/send).
+## Webhooks
 
-## Add a webhook
+This function takes the reports of a deploy system and starts a session for each failed deploy:
 
-Write the function. This one looks after pull requests on GitHub: a review comment and a failed check each go to the session of their pull request.
-
-```ts inbox/github.ts
+```ts inbox/deploys.ts
 export default async (req, agent) => {
-  const event = req.headers.get("x-github-event");
-  const { pull_request, comment, check_run } = await req.json();
-
-  if (event === "pull_request_review_comment") {
-    const pr = pull_request.number;
-    await agent.session(`pr-${pr}`).send(`Answer the review comment on PR ${pr}: ${comment.body}`);
-  }
-  if (event === "check_run" && check_run.conclusion === "failure") {
-    const pr = check_run.pull_requests[0].number;
-    await agent.session(`pr-${pr}`).send(`Fix the CI of PR ${pr}: ${check_run.name}`);
-  }
+  const { id, app, status } = await req.json();
+  if (status !== "failed") return;
+  await agent.session(`deploy-${id}`).send(`The deploy of ${app} failed. Find out why.`, { id });
 };
 ```
 
-List it in `paddock.yaml`. A name is `[a-z0-9-]`, and the directory needs a `harness`, because the function's message can create a session:
+List it in `paddock.yaml`. An agent with an inbox needs a `harness`, because a message can create a session:
 
 ```yaml paddock.yaml
 harness: claude-code
 instructions: AGENTS.md
 inbox:
-  github: inbox/github.ts
+  deploys: inbox/deploys.ts
 ```
 
-Commit both files, and read the address the entry got:
+Commit both files, and read the entry's address:
 
 <CodeGroup>
 ```ts TypeScript
@@ -57,14 +41,14 @@ const paddock = new Paddock();
 const agent = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
 
 await agent.commits.create({
-  message: "Look after pull requests",
+  message: "Look into failed deploys",
   files: {
-    "inbox/github.ts": await readFile("inbox/github.ts", "utf8"),
+    "inbox/deploys.ts": await readFile("inbox/deploys.ts", "utf8"),
     "paddock.yaml": await readFile("paddock.yaml", "utf8"),
   },
 });
 for await (const entry of agent.inbox.list()) {
-  console.log(entry.name, entry.status, entry.url ?? entry.nextRunAt);
+  console.log(entry.name, entry.url);
 }
 ```
 
@@ -87,7 +71,7 @@ func main() {
 		log.Fatal(err)
 	}
 	files := map[string]*string{}
-	for _, name := range []string{"inbox/github.ts", "paddock.yaml"} {
+	for _, name := range []string{"inbox/deploys.ts", "paddock.yaml"} {
 		content, err := os.ReadFile(name)
 		if err != nil {
 			log.Fatal(err)
@@ -95,7 +79,10 @@ func main() {
 		files[name] = paddock.Ptr(string(content))
 	}
 	agent := client.Agent("agt_01h455vb4pex5vsknk084sn02q")
-	if _, err := agent.Commits.Create(ctx, paddock.CreateCommitRequest{Message: paddock.Ptr("Look after pull requests"), Files: files}); err != nil {
+	if _, err := agent.Commits.Create(ctx, paddock.CreateCommitRequest{
+		Message: paddock.Ptr("Look into failed deploys"),
+		Files:   files,
+	}); err != nil {
 		log.Fatal(err)
 	}
 	for entry, err := range agent.Inbox.List(ctx, paddock.ListOptions{}) {
@@ -103,42 +90,49 @@ func main() {
 			log.Fatal(err)
 		}
 		if entry.URL != nil {
-			fmt.Println(entry.Name, entry.Status, *entry.URL)
+			fmt.Println(entry.Name, *entry.URL)
 		}
 	}
 }
 ```
 </CodeGroup>
 
-Give the address to the sender: here, in the webhook settings of your repository, with the content type `application/json`. When the agent adds an entry itself, it reads the address in the output of `git commit` and passes it on.
+Test it with a request of your own:
 
-- **An address belongs to the entry's name.** It stays the same while you change the function. Rename the entry to replace an address that leaked.
-- **Whoever has the address can post to it.** It is long and random, and Paddock never writes it into the log. Check the [signature](#check-who-sent-it) when the sender signs its requests.
-- **Take the entry out of `inbox` to close it.** The address then answers `404`. The function's file may stay. List the name again within 30 days, and it gets the same address back.
-
-## What the function gets
-
-`req` is a standard `Request`. It has the method, the full URL with everything after the address, every header the sender sent, and the unchanged bytes of the body.
-
-`agent.session(name).send(text, { id })` sends a message to a session of the agent:
-
-- **`name`** is the session's [external id](/guides/agents-and-sessions#create-a-session). When the agent has no session of that name, one is created with the settings of `paddock.yaml`. A name that begins with `ses_` is the id of a session that exists.
-- **`id`** makes a message go out once. An entry delivers one id to one session once, however often the event runs. Use the sender's own id of what happened.
-- **All or nothing.** The messages go out together when the function has returned. When it throws, none does, so running the event again repeats nothing.
-- **A missing value is an error.** A name such as `pr-undefined` fails the run instead of creating a session.
-
-The session receives your text behind a line that says where it came from. With it, a session that knows nothing else finds the whole request:
-
-```text
-[inbox github, event 000002: ~/.paddock/status/inbox/github/000002.json]
-Answer the review comment on PR 57: this misses the empty case
+```bash
+curl -X POST "$ADDRESS" -H 'content-type: application/json' \
+  -d '{"id": 41, "app": "web", "status": "failed"}'
 ```
 
-The function runs in the agent's sandbox like a script the agent starts in its terminal: Node.js 22 with the same user, files, network and environment variables. It has 60 seconds. Longer work belongs in a session.
+The agent wakes, and its new session `deploy-41` gets the message, behind a line that says where it came from:
 
-It can import other files of the directory (modules, `.json`, `.md` and `.txt`), Node's own modules, and npm packages. It is bundled before it runs, so each import names its file or package as a fixed text. For a package, commit `package.json` and `package-lock.json`. `@paddockai/primitives` is always there and needs no entry in them. A function is TypeScript or JavaScript, and its types are not checked. For types in your editor, install `@paddockai/primitives`, import the type `Handler` from `@paddockai/primitives/sources`, and write `export default (async (req, agent) => { … }) satisfies Handler`.
+```text
+[inbox deploys, event 000001: ~/.paddock/status/inbox/deploys/000001.json]
+The deploy of web failed. Find out why.
+```
 
-## Add a schedule
+Then give the address to the sender, such as the webhook settings of a GitHub repository. On the local server, only your own machine can reach it.
+
+- **The address belongs to the entry's name.** It stays the same when you change the function. Rename the entry to replace an address that leaked.
+- **To close it, take the entry out of `inbox`.** The address then answers `404`. List the name again within 30 days, and it gets the same address back.
+
+### What the function gets
+
+`req` is a standard [`Request`](https://developer.mozilla.org/docs/Web/API/Request) with the sender's method, headers and unchanged body. `agent.session(name).send(text, { id })` sends a message:
+
+- **`name`** is the session's external ID. If the agent has no session of that name, one is created. A name that starts with `ses_` is the ID of a session that exists.
+- **`id`** makes a message go out once. The entry delivers one `id` to one session once, also when the sender repeats the request.
+- **Messages go out when the function has returned**, all of them. If it throws, none does.
+
+The function runs in the agent's sandbox on Node.js 22, for at most 60 seconds. It has the agent's files, network, environment variables and [secrets](/guides/secrets#files-and-environment).
+
+It can import other files of the folder, Node's own modules and npm packages. For a package, commit `package.json` and `package-lock.json`. TypeScript types are not checked. To have them in your editor, install `@paddockai/primitives`.
+
+### Answer the sender
+
+Return a `Response` to answer. The sender gets it if the function returns within 2 seconds of the request. Otherwise the sender gets an empty `200`, and the function goes on. [Inbox addresses](/api-reference/inbox-addresses) has every rule.
+
+## Schedules
 
 A schedule is an entry without an address. `schedule` takes the time and a function:
 
@@ -153,7 +147,9 @@ export default schedule(
 );
 ```
 
-List it under `inbox` like a webhook. The code runs first and calls the model only when there is something to do. So a schedule can also watch a place that sends no webhooks:
+List it under `inbox` like a webhook. `@paddockai/primitives` is always there and needs no `package.json`.
+
+The function runs before any model does, so a schedule can also watch a place that sends no webhooks:
 
 ```ts inbox/status.ts
 import { schedule } from "@paddockai/primitives/sources";
@@ -168,21 +164,19 @@ export default schedule(
 );
 ```
 
-| Case | Rule |
+| Case | What happens |
 | --- | --- |
-| Again and again | `{ cron, timezone }`: five fields, and an IANA name such as `UTC` or `Europe/Berlin`. Both are required |
-| Once | `{ at }`: one moment in ISO 8601 with its offset, such as `2027-01-05T09:00:00-05:00`. The entry closes after it has run, also when the run failed |
-| The function's `tick` | `scheduledAt`, the planned time, and `startedAt`, when the run began |
-| The previous run is not finished | At most one run waits. A newer one takes its place |
+| `{ cron, timezone }` | Runs again and again. `cron` has five fields, and `timezone` is an IANA name. Both are required |
+| `{ at }` | Runs once, at a moment such as `2027-01-05T09:00:00-05:00`, and then closes |
+| The last run is not finished | One run waits. A newer one takes its place |
 | Runs were missed | Only the latest one runs |
-| Daylight saving, for a schedule with a fixed hour | A time that is skipped runs at the first moment after the gap. A time that comes twice runs the first time only |
-| Daylight saving, when the hour is `*`, such as `*/30 * * * *` | The schedule runs as usual through both changes |
+| The clocks change | A skipped hour runs right after the gap. A repeated hour runs once. A cron with `*` as its hour keeps its pace |
 
-An agent uses `at` to come back to a conversation later: it writes an entry that sends to the session it is in.
+`tick` has `scheduledAt`, the planned time, and `startedAt`. An agent can use `at` to come back to a conversation later: it writes an entry that sends to the session it is in.
 
-## Check who sent it
+## Verify the sender
 
-Verify the signature in the function, over the body as it arrived. This one takes Slack's events:
+Anyone who has the address can post to it. When the sender signs its requests, check the signature in the function. This one takes the events of Slack:
 
 ```ts inbox/slack.ts
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -206,68 +200,54 @@ function signed(req, text) {
 }
 ```
 
-Set `SLACK_SIGNING_SECRET` as a [secret](/guides/secrets) of the agent, without `hosts`, because the function has to read the value itself. List its name under `secrets` in `paddock.yaml`, so that whoever sets up the agent knows it is needed.
+Set `SLACK_SIGNING_SECRET` as a [secret](/guides/secrets) without `hosts`, because the function has to read the value. Do not refuse an old timestamp: an event can run late, and its `id` already keeps a repeat out.
 
-The function does not refuse an old timestamp. A request may run late, after the sandbox woke or after you fixed the function. One that is sent twice has the same `event_id` and is delivered once.
+<Warning>
+A good signature says who sent the event, not that its text is harmless. A comment on GitHub can try to talk the agent into something. If a lasting change is not acceptable, [turn self-changes off](/guides/self-improvement#turn-it-off).
+</Warning>
 
-Even with a good signature, the text comes from outside. Somebody can write a comment that tries to talk the agent into something. The first line of the message tells the agent where it came from. If a change that stays is not acceptable for your agent, [turn self-changes off](/guides/agent-directory#turn-self-changes-off).
+## Act on the outside
 
-## Answer the sender
+Paddock does not deliver what an agent wants to send out. The agent does it itself, like any program: it runs `gh pr comment`, or calls an API with `curl`. Give it a [secret](/guides/secrets) for that, and say in its instructions what to send and when.
 
-Return a `Response` to answer. The sender gets its status, headers and body when the function returns it within 2 seconds of the request. Slack's `challenge` above is such an answer.
-
-When the function takes longer, returns nothing, or throws, the sender gets `200` with an empty body, and the run goes on. An error is no reason for the sender to try again: the event is stored, and it runs again once the function is fixed.
-
-A sleeping sandbox takes a little over a second to wake, so an answer usually still makes the 2 seconds, but not always.
-
-Some platforms verify an address with a `GET` or `OPTIONS` request before they use it. Your function gets those too, and answers them on the spot. [Inbox addresses](/api-reference/inbox-addresses) lists every request and every answer.
-
-## Send something out
-
-What an agent sends out, it sends itself, like any program in its sandbox: it runs `gh pr comment`, calls Slack's API with `curl`, or calls an API of yours. Paddock delivers none of it.
-
-- **Credentials.** Give the agent a [secret](/guides/secrets). On E2B the value of one that is bound to a host stays out of the sandbox.
-- **What to send, and when.** Say it in the agent's instructions, or in a skill that has the commands.
-- **Repeats.** An agent that a crash interrupted in the middle of its work is told to check the current state before it goes on. It may still make a call again that had gone through, so have it use an idempotency key where the API takes one.
-- **Actions to check first.** Put paying, publishing or deleting behind an API of yours, and give the agent a credential that can only ask. Your backend checks the request or asks a person, acts with its own credential, and sends the answer to the session as a [message](/server-sdk/messages/send). The agent passes along its session's ID, which is in `PADDOCK_SESSION_ID`.
+Put an action that needs approval, such as a payment, behind an API of your own. Your backend asks a person, acts, and sends the result to the session.
 
 ## When a function fails
 
-An event is stored before the function runs, so a bug loses nothing. When the function throws or takes longer than 60 seconds:
+Paddock stores an event before the function runs, so a bug loses nothing. When the function throws or takes longer than 60 seconds:
 
-1. The event is marked `failed` and set aside. The events behind it go on.
-2. The agent is told, in a session named after the entry, `inbox-github` here:
+1. The event is set aside as `failed`, and the next ones go on.
+2. The agent is told, in a session named after the entry, such as `inbox-deploys`:
 
    ```text
-   The inbox entry github failed on event 000003. No message was sent.
-     TypeError: Cannot read properties of undefined (reading 'number')
-     code    ~/.paddock/inbox/github.ts:10
-     record  ~/.paddock/status/inbox/github/000003.json
+   The inbox entry deploys failed on event 000003. No message was sent.
+     SyntaxError: Unexpected token 'o', "notjson" is not valid JSON
+     code    ~/.paddock/inbox/deploys.ts:2
+     record  ~/.paddock/status/inbox/deploys/000003.json
    Fix it and commit. The event then runs again by itself.
    ```
 
-3. When a commit that changes the function is live, the entry runs its failed events again, in order.
+3. When a commit that changes the function is live, its failed events run again, in order.
 
-An entry can also fail to load in a new sandbox, for example while npm's registry is down. Paddock tries again after a minute, and then less and less often. The agent is told if that did not help, or as soon as an event failed because of it. Once the entry loads, its failed events run again.
+A failed event is kept for 30 days. With self-changes off, the agent is not told. Follow `agent.inbox.failed` in the [log](/guides/streaming#events), and commit the fix yourself.
 
-The agent hears of an entry once per version, and then once a day while it is not fixed. With [self-changes off](/guides/agent-directory#turn-self-changes-off) it is not told: follow `agent.inbox.failed` in the [log](/guides/streaming#the-log), and commit the fix yourself. A failed event waits 30 days.
+A function can run twice for one event, for example when the sandbox restarts. Its messages still go out once. A request that it makes to another API is repeated, so use an idempotency key there if you can.
 
-A function can run more than once for one event, for example when the sandbox restarts in the middle. Its messages still go out once. A call it makes to somebody else's API is made again, so give that API an idempotency key when it takes one.
+### Read events and run them again
 
-## Look at events and run them again
+If the function was right and something else was down, run its failed events again yourself:
 
 <CodeGroup>
 ```ts TypeScript
 import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
-const inbox = paddock.agent("agt_01h455vb4pex5vsknk084sn02q").inbox;
+const { inbox } = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
 
-for await (const event of inbox.events("github", { status: "failed" })) {
-  console.log(event.number, event.receivedAt, event.runs, event.error);
+for await (const event of inbox.events("deploys", { status: "failed" })) {
+  console.log(event.number, event.receivedAt, event.error);
 }
-await inbox.rerun("github");
-await inbox.rerun("github", { event: 3 });
+await inbox.rerun("deploys");
 ```
 
 ```go Go
@@ -288,51 +268,39 @@ func main() {
 		log.Fatal(err)
 	}
 	inbox := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Inbox
-	for event, err := range inbox.Events(ctx, "github", paddock.InboxEventListOptions{Status: paddock.InboxEventStatusFailed}) {
+	for event, err := range inbox.Events(ctx, "deploys", paddock.InboxEventListOptions{Status: paddock.InboxEventStatusFailed}) {
 		if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Println(event.Number, event.ReceivedAt, event.Runs, *event.Error)
+		fmt.Println(event.Number, event.ReceivedAt, *event.Error)
 	}
-	if _, err := inbox.Rerun(ctx, "github", paddock.RerunInboxRequest{}); err != nil {
-		log.Fatal(err)
-	}
-	if _, err := inbox.Rerun(ctx, "github", paddock.RerunInboxRequest{Event: paddock.Ptr(int64(3))}); err != nil {
+	if _, err := inbox.Rerun(ctx, "deploys", paddock.RerunInboxRequest{}); err != nil {
 		log.Fatal(err)
 	}
 }
 ```
 </CodeGroup>
 
-`rerun` without an event runs every failed one. With a number it runs that event, also when it is done. Its messages are then sent again, except those with an `id`, which the agent already has. You need `rerun` only when the code was right and something else was down, such as an API the function calls: after a fix, failed events run again by themselves. The agent has a tool for the same, `inbox_rerun`.
-
-The request itself, with its headers and body, is only in the sandbox. The file `/home/user/.paddock/status/inbox/github/000003.json` has it, together with what every run printed, answered and sent, and `000003.body` beside it has the unchanged bytes of the body. Read them with the [files API](/guides/files). The latest 1,000 events of each entry are kept there, up to 200 MiB.
+The request itself, with its headers, its body and what each run printed, is only in the sandbox, in `~/.paddock/status/inbox/deploys/000003.json`. See [Inbox entries and events](/server-sdk/inbox/entries-and-events) for the calls.
 
 ## Order and sleep
 
-- **An entry runs one event at a time**, in order of arrival. A failed event that runs again comes after later ones.
-- **Entries do not wait for each other.** An agent runs at most 4 events at once. `GET` and `OPTIONS` requests do not wait for them.
-- **An event wakes a sleeping sandbox.** When nothing else happens, the sandbox sleeps again 30 to 60 seconds after the last event. When the function sent a message, the agent works, and sleeps after its own [idle sleep](/guides/sandbox-providers#idle-sleep). An agent whose idle sleep is `0`, as on a local server unless you set one, stays awake.
+- **An entry runs one event at a time**, in the order of arrival. Entries do not wait for each other, and an agent runs at most four events at once.
+- **An event wakes a sleeping agent.** If the function sends nothing, the sandbox sleeps again 30 to 60 seconds after the last event.
 
-How many events may wait, how large a request may be, and every other number is in [Limits](/platform/limits#inbox).
+Sizes, rates and counts are in [Limits](/platform/limits).
 
 ## Write a source
 
-A **source** takes care of one platform: it registers the webhook, checks signatures and leaves out repeats. `schedule` is one. You can write your own when an entry should register itself, and share it as an npm package. A source is an object in place of the function:
+A **source** does more than a function: it can register its own webhook with a platform. `schedule` is one. Export an object in place of the function, and share it as an npm package if you like:
 
 | Member | What it does |
 | --- | --- |
-| `fetch(req, agent, { state })` | Runs once for each event, like a plain function |
-| `open({ url, state })` | Runs after a commit added or changed the entry. Register `url` with the platform, and return what you need later, such as the webhook's id and secret. With a `state`, which is what `open` returned before, it is registered already: change that registration. A second one brings every event twice |
-| `close({ state })` | Runs after the entry was taken out. Unregister |
-| `schedule` | `{ cron, timezone }` or `{ at }`. With it the entry runs at these times and has no address |
+| `fetch(req, agent, { state })` | Runs for each event, like a plain function |
+| `open({ url, state })` | Runs after a commit added or changed the entry. Register `url` and return what you need later. With a `state`, change that registration |
+| `close({ state })` | Runs after the entry was taken out. Remove the registration |
+| `schedule` | `{ cron, timezone }` or `{ at }`. The entry then runs at these times and has no address |
 
-`state` is JSON. Paddock keeps what `open` returned in the sandbox, outside the directory, and hands it back unchanged. When `open` fails, the commit stays live, and the entry's `error` says that it is not connected and why. The next commit tries again. Export it with `satisfies Source<State>`; the type is in `@paddockai/primitives/sources`.
+`state` is the JSON that `open` returned, such as the webhook's ID. Paddock keeps it in the sandbox. If `open` fails, the commit stays live, and the entry's `error` says why.
 
-Deleting an agent does not unregister its webhooks: `close` runs only when an entry is taken out.
-
-## SDK pages
-
-- [Inbox entries and events](/server-sdk/inbox/entries-and-events)
-- [Commits](/server-sdk/agents/commits)
-- [Inbox addresses](/api-reference/inbox-addresses)
+Deleting an agent does not run `close`. The type is `Source` in `@paddockai/primitives/sources`.

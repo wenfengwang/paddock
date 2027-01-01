@@ -1,93 +1,40 @@
 ---
 title: "Projects and the auth plugin"
-description: "Create and delete projects, decide who may call your deployment and what each caller may do with your own auth plugin, and the device login contract that paddock auth login expects."
+sidebarTitle: "Projects and auth plugin"
+description: "Separate agents by project, and write a plugin that decides who may call your Paddock server and what each caller may do."
 ---
 
-A project owns templates, agents, model providers and sandbox providers; an agent owns its secrets. Paddock knows projects and identities, and nothing else about who is calling: it has no users, organizations, credential store or sign-in of its own. Every request carries a credential. A client token, which Paddock signs itself for a browser or a phone app, is checked by Paddock. Any other credential is a deployment credential, and the deployment's [auth plugin](#the-auth-plugin) says whose it is and what it may do.
+A **project** holds agents, templates, model providers and sandbox providers. An **auth plugin** decides which caller may do what in which project. Your own server starts with a plugin that has one credential for everything, and you can replace it.
 
 ## Projects
 
-| Operation | Route | Result |
-| --- | --- | --- |
-| Create a project | `POST /v1/projects` with `{ "name": "acme" }` | The `Project`, `{ id, name, createdAt, updatedAt }` |
-| List the projects | `GET /v1/projects` | A page of the projects the plugin lets the identity reach, newest first |
-| Get a project | `GET /v1/projects/{projectId}` | The `Project`; `403` outside the projects the identity reaches, `404` when it does not exist |
-| Rename a project | `PATCH /v1/projects/{projectId}` with `{ "name": "acme-2" }` | The `Project` |
-| Delete a project | `DELETE /v1/projects/{projectId}` | `204` for an empty project; otherwise `409 conflict` with `reason` `project_not_empty` and `details.contents` naming what it still holds |
-
-A project is empty when it holds no agent that is not deleted, no template, no model provider and no [sandbox provider](/guides/sandbox-providers) instance. A delete removes the project alone: delete what it holds first. Once it succeeds, every route under the project answers `404`, and a create that races it either makes the delete `409` or itself fails with `404`. Names are 1 to 200 characters. Creating and renaming a project store an idempotency receipt: a retry with the same `Idempotency-Key` while its receipt is kept, 24 hours by default, returns the same project.
+Use one project for each application, environment or customer that you want to keep apart. An agent can use only the templates and providers of its own project and those of the deployment.
 
 ```bash
-curl -X POST https://api.example.com/v1/projects \
-  -H "Authorization: Bearer $PADDOCK_CREDENTIAL" \
-  -H "Content-Type: application/json" \
-  -d '{"name":"acme"}'
+paddock projects create acme
+paddock projects list
+paddock projects delete prj_01h455vb4pex5vsknk084sn02q
 ```
 
-A client token is `403 forbidden` on the routes of projects.
+Your backend does the same with [`paddock.projects`](/server-sdk/projects). Only an empty project can be deleted: otherwise the call fails with `409 conflict(project_not_empty)`, and `details.contents` names what it still holds.
 
-## The auth plugin
+## The default plugin
 
-The api asks the deployment's auth plugin about every request that carries a deployment credential, that is, every credential that does not begin with `pdk_at_`:
+It accepts one credential, `keys.deployment_secret` of the [configuration file](/platform/server-configuration#keys), which may do everything in every project. To change the secret, edit the file and restart `paddock-api` or the local server.
 
-- `Authenticate`: whose credential is this. The plugin returns an identity, a stable id and a display name, or `ErrUnauthenticated`, which is `401 unauthenticated` with no `reason`, the same for an unknown, a malformed, an expired and a revoked credential. A deployment credential must not begin with `pdk_`.
-- `Allow`: may this identity perform this action, in this project, on this agent, and write as the author the request's `Paddock-Author` header names.
-- `Projects`: which projects this identity may reach, for `GET /projects` and `GET /projects/{projectId}`.
+Write your own plugin when you need more than one credential, credentials you can revoke, or callers with fewer rights.
 
-Paddock caches nothing: it calls `Authenticate` on every request, so a credential the plugin stops accepting is refused from its next request. A request with a client token never reaches the plugin: the token's agent, session and grants decide, as [Authentication](/platform/authentication#client-tokens) says. Paddock records the identity as the author of what it writes, `{ kind: "service", id, name }`, or the `user` actor of the `author` the request names.
+## Write a plugin
 
-| Action | Routes |
-| --- | --- |
-| `projects.create` | `POST /projects` |
-| `projects.update` | `PATCH /projects/{projectId}` |
-| `projects.delete` | `DELETE /projects/{projectId}` |
-| `templates.read` | `GET /projects/{projectId}/templates…` |
-| `templates.write` | `POST /projects/{projectId}/templates/{name}/versions`, `DELETE /projects/{projectId}/templates/{name}`, `DELETE /projects/{projectId}/templates/{name}/versions/{version}` |
-| `providers.read` | `GET /projects/{projectId}/model-providers…`, `GET /projects/{projectId}/models` |
-| `providers.write` | `POST`, `PUT` and `DELETE /projects/{projectId}/model-providers…`, the provider test |
-| `sandboxes.read` | `GET /projects/{projectId}/sandbox-providers…` |
-| `sandboxes.write` | `POST`, `PATCH` and `DELETE /projects/{projectId}/sandbox-providers…` |
-| `agents.read` | `GET /projects/{projectId}/agents`; reading an agent, its config, its commits, the files of its directory, its inbox entries with their events, and its secrets' names; reading sessions, the log and the stream |
-| `agents.write` | `POST /projects/{projectId}/agents`; changing an agent's metadata and config, whether it may change itself, its sandbox provider and its idle sleep; committing to its directory and reverting a commit; running events of its inbox again; setting and deleting its secrets; forking it; recreating its sandbox |
-| `agents.delete` | `DELETE /agents/{agentId}` |
-| `agents.send` | Creating a session and deleting one; sends, stops, compacts, answers and dismissals; a session's metadata and config changes |
-| `agents.files.read` | Listing and reading files; file watch |
-| `agents.files.write` | Writing and deleting files |
-| `agents.sandbox` | Exec; opening, listing, reading, attaching to and closing terminals |
-| `usage.read` | `GET …/usage` of a project, an agent or a session |
-| `models.use` | No route: Paddock asks it before it forwards each model request of an agent |
-| `sandboxes.run` | No route: Paddock asks it before it starts or wakes an agent's sandbox |
+A plugin is Go code in your own build of `paddock-api`. The other services stay as they are. It has three methods:
 
-### Refusing model calls and sandbox starts
-
-Paddock asks two actions itself, with an empty identity, the agent and its project, so a deployment may refuse to let an agent call a model or run its sandbox, for reasons of its own. The plugin alone decides; Paddock asks whatever the provider. `Request.Details` carries the facts of the action, and only these two carry any:
-
-| Action | Asked | `Details` |
+| Method | Question | Answer |
 | --- | --- | --- |
-| `models.use` | Before every model request an agent's harness sends, for a deployment's model provider and a project's alike | `provider` (the model provider's name: its `name` in `models.providers` for a deployment provider, the project provider's name for a project's), `scope` (`deployment` for a provider of the deployment, `project` for one of the agent's project; the two may share a name), `model`, `mode` (`fast` for a fast-mode request, else `""`) |
-| `sandboxes.run` | Before the agent's sandbox is created and started, and before every wake of it | `provider` (a project sandbox provider instance's `sbp_` id, or a deployment instance's name), `scope` (`deployment` or `project`), `vcpus` and `memoryGiB` (the size of the sandbox's last run as the provider reported it, `""` when it reported none) |
+| `Authenticate` | Whose credential is this? | An identity with an id and a name, or `ErrUnauthenticated` |
+| `Allow` | May this identity do this action, in this project, on this agent? | Yes, or no |
+| `Projects` | Which projects can this identity reach? | A list of ids, or all |
 
-A denial may carry a short reason, at most 500 characters, which the person sees: a refused model request fails with `403` and the reason, and the turn shows it as an `auth_failed` error; a refused start or wake starts nothing and shows an `agent.sandbox.failed` marker with reason `refused` and the plugin's reason in `message`, and a file operation, exec or terminal that needed the wake fails with `403 forbidden(sandbox_refused)`. A sandbox that is already awake is never asked about and never stopped, and every other route keeps working. When the plugin returns an error for either action or cannot be reached, Paddock allows the request and logs the error. The default plugin allows both.
-
-The model endpoint asks `models.use` before every model request and keeps no answer, so a changed answer counts from the next request on. The request waits for your plugin, so answer from memory if you can. On native OpenAI requests, `service_tier: fast` and `priority` share the `fast` permission. Native Anthropic requests use `speed: fast`. Translated requests ask for the standard mode. The model endpoint rejects unsupported native speeds, including `ultrafast`, with `400`.
-
-A plugin can implement `SetDeploymentUsageReader(apiserver.DeploymentUsageReader)` to read UTC-hour totals for deployment providers. Model rows separate `RequestedMode` (`fast` or empty), `ServedSpeed` (`standard`, `fast` or empty if unconfirmed), `ReportKind` (`final`, `partial` or `missing`) and `Outcome` (`success` or `failure`). Empty report kind and outcome mean the data was not split on those dimensions. The public [usage](/guides/usage) routes sum known counts across those outcomes and speeds; they cannot tell you how many tokens ran at a confirmed speed or whether a failed call had a final report.
-
-Creating a client token asks `agents.read`, then the action of each grant the token is to hold: `agents.send` for `sessions:send` and `sessions:manage`, `agents.files.read` for `files:read`, `agents.files.write` for `files:write`, `agents.sandbox` for `terminal`, `usage.read` for `usage:read`. The token is created only when every answer is yes. `GET /projects` asks no action and lists the projects the plugin returns for the identity.
-
-### The default plugin
-
-`paddock-api` and `paddock server` run the default plugin. It accepts exactly one credential, the deployment secret, as the identity `{ ID: "deployment", Name: "deployment" }`, allows every action above in every project, and reaches every project. An action it does not know is denied. `paddock-api` reads the secret from `keys.deployment_secret` in its `paddock-server.yaml` and refuses to start without it or with one shorter than 32 characters; generate one with:
-
-```bash
-openssl rand -base64 32 | tr '+/' '-_' | tr -d '='
-```
-
-Whoever reads the secret holds full access to the deployment. Your backend and the CLI send it as their credential, in `PADDOCK_CREDENTIAL`. To rotate it, set a new value in the file and restart the api. The local server generates its own; see [Local server](/platform/cli#local-server).
-
-### Writing a plugin
-
-A deployment that must tell callers apart, revoke one of them, or give one less than everything builds its own api binary with its own plugin, and runs `paddock-gateway` and `paddock-runtime` of the same release unchanged. The package `github.com/wenfengwang/paddock/apiserver` holds everything that binary needs: the `Plugin` interface, its `Identity`, `Request` and `Projects` types, `ErrUnauthenticated`, a constant for each action, `DefaultPlugin`, and `Config`, `LoadConfig` and `Run`. `paddock-api` is built on the same package, so the binary reads the same `paddock-server.yaml`, at the path its `--config` flag names, and replaces `paddock-api`:
+This plugin gives each key one project, and lets nobody create or delete projects. Replace `lookUpKey` and `scopedProject` with calls to your own store:
 
 ```go
 package main
@@ -162,29 +109,63 @@ func main() {
 }
 ```
 
-Build it from the repository at the release you run: its `go.mod` replaces `github.com/wenfengwang/paddock` with the repository and `go.paddockai.dev/agentsdk` with the repository's `agentsdk/`.
+The program reads the same `paddock-server.yaml`, without `keys.deployment_secret`. Build it in a checkout of the Paddock repository at the version you run, or in your own module that replaces `github.com/wenfengwang/paddock` with that checkout and `go.paddockai.dev/agentsdk` with its `agentsdk` directory. Run it in place of `paddock-api`.
 
-`Allow` gets the identity `Authenticate` returned for this request and, under an agent, an agent that exists, in its project. A route under a project asks before it looks the project up, so that project may not exist. `Request.Project` is the project in the path, the agent's project, or for `projects.create` the id the new project will have. A plugin must:
+### Rules for a plugin
 
-- **Answer from the deployment's own state**, such as its own tables or its sign-in provider's API, and never call Paddock's public API, which would ask it again.
-- **Deny what it does not know**: an action, an identity, or a project its state does not cover.
-- **Fail closed.** When it cannot decide, it returns an error from any of its methods; the request is `503 unavailable` with `reason` `authorization`, and nothing is done. `models.use` and `sandboxes.run` are the exception: an error allows them. An identity whose id is empty or over 255 bytes, or whose name is over 200 characters, is such an error.
+- **Deny what you do not know**: an action, an identity or a project.
+- **Return an error when you cannot decide.** The request then fails with `503 unavailable(authorization)`.
+- **Use your own data.** Do not call the Paddock API from the plugin; it would ask the plugin again.
+- **Answer fast.** Paddock asks on every request and caches nothing, so a revoked key stops working with its next request. Streams and terminals that are already open stay open.
+- **Do not start your credentials with `pdk_`.** An identity's id has at most 255 bytes, and its name at most 200 characters.
 
-How quickly a revoked credential or a removed permission takes effect is the plugin's to decide: Paddock asks it on every request. A route under a project, and the routes of projects, ask the plugin before they look anything up, so `403 forbidden` there says nothing about whether the project exists. A route under an agent or a session answers `404 not_found` instead when the identity may not read the agent (`agents.read`) either. A client token keeps its grants until it expires, and a stream, a terminal, a file watch or an exec that has started is not ended by a later change.
+Paddock records the identity as the actor of everything it writes. `Request.Author` holds the id of the user when the caller [acts for one](/platform/authentication#act-for-a-user), and your plugin may refuse it.
 
-## Device login for `paddock auth login`
+Client tokens do not reach the plugin. Paddock asks it only when a token is created: `agents.read`, and the action of each grant.
 
-`paddock auth login` does not log in to Paddock itself. It runs a device login against the login URL a deployment serves, which `--url` or `PADDOCK_LOGIN_URL` names; the CLI knows no deployment's URL and needs one of them. A deployment that wants the CLI's login serves these two routes itself, signs the person in its own way, and issues a credential its own plugin accepts. A deployment without them, such as one that runs the default plugin, gives the CLI its credential in `PADDOCK_CREDENTIAL` instead:
+### Actions
 
-| Route | Request | Response |
+| Action | What it covers |
+| --- | --- |
+| `projects.create`, `projects.update`, `projects.delete` | Create, rename and delete a project. For a create, `Request.Project` is the id of the new project |
+| `templates.read`, `templates.write` | Read templates; publish and delete versions |
+| `providers.read`, `providers.write` | Model providers and the list of models; change and test providers |
+| `sandboxes.read`, `sandboxes.write` | Sandbox providers |
+| `agents.read` | Agents, sessions, events, commits, webhooks, and the names of secrets |
+| `agents.write` | Create and fork agents; change settings, folder and secrets; recreate a sandbox; run webhook events again |
+| `agents.delete` | Delete an agent |
+| `agents.send` | Create and delete sessions, send, stop, compact, answer questions, change a session's metadata and config. Grants `sessions:send` and `sessions:manage` |
+| `agents.files.read`, `agents.files.write` | Files in the sandbox. Grants `files:read` and `files:write` |
+| `agents.sandbox` | Commands and terminals. Grant `terminal` |
+| `usage.read` | Usage. Grant `usage:read` |
+| `models.use`, `sandboxes.run` | Asked by Paddock itself; see below |
+
+The package has a constant for each, such as `apiserver.AgentsRead`.
+
+### Limit models and sandboxes
+
+Paddock asks the plugin two more questions, for example so that you can stop an agent whose customer has used up a plan. `Request.Identity` is empty, and `Request.Details` has the facts:
+
+| Action | When | Details |
 | --- | --- | --- |
-| `POST {loginUrl}/device/code` | `{ "hostname": "ada-macbook" }` | `{ deviceCode, userCode, verificationUri, verificationUriComplete, expiresIn, interval }` |
-| `POST {loginUrl}/device/token` | `{ "deviceCode": "…" }` | Once approved: the issued credential, once, and the API base URL it is for, as `{ credential, baseUrl }` |
+| `models.use` | Before every model call | `provider`, `scope` (`deployment` or `project`), `model`, `mode` (`fast` or empty) |
+| `sandboxes.run` | Before a sandbox starts or wakes | `provider`, `scope`, `vcpus` and `memoryGiB` of its last run, or empty |
 
-The CLI opens `verificationUriComplete`, shows `userCode`, and polls `device/token` every `interval` seconds until `expiresIn` runs out. Before approval, `device/token` answers `400` with an [error body](/platform/errors) whose `reason` is `authorization_pending`; `slow_down` makes the CLI wait 5 seconds longer, and `expired_token` ends the login. The CLI then checks the credential with `GET /v1/projects` at that base URL and saves both; when it reaches exactly one project, that project becomes the CLI's default.
+With a refusal, `Allow` can return a reason of at most 500 characters, which the user sees. A refused model call fails the turn with `auth_failed`. A refused sandbox stays asleep, the session shows an `agent.sandbox.failed` marker, and operations that need it fail with `403 forbidden(sandbox_refused)`. A sandbox that is awake is not stopped.
 
-## API reference
+Here an error allows the action, so that a fault in your store does not stop every agent.
 
-- [Create a project](/api-reference/projects/create-project)
-- [List projects](/api-reference/projects/list-projects)
-- [Delete a project](/api-reference/projects/delete-project)
+To read what the agents used of the deployment's own providers, implement `SetDeploymentUsageReader` in the plugin. Paddock calls it once at the start and gives you a function that returns the usage of each hour, by requested and confirmed speed and by outcome.
+
+## Log in with the CLI
+
+`paddock auth login --url URL` can issue one of your credentials to a person's terminal. For this, your own web application serves two routes:
+
+| Route | Request | Answer |
+| --- | --- | --- |
+| `POST URL/device/code` | `{ "hostname": "ada-macbook" }` | `{ deviceCode, userCode, verificationUri, verificationUriComplete, expiresIn, interval }` |
+| `POST URL/device/token` | `{ "deviceCode": "…" }` | `{ credential, baseUrl }`, once, after the person has confirmed |
+
+The CLI opens `verificationUriComplete` in the browser and shows `userCode`. Your page signs the person in and asks for confirmation. Meanwhile the CLI calls `device/token` every `interval` seconds.
+
+Until then, answer `400` with an [error body](/platform/errors#the-error-body) whose `reason` is `authorization_pending`. `slow_down` makes the CLI wait 5 seconds longer each time, and `expired_token` ends the login.

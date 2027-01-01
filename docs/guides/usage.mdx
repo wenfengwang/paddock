@@ -1,140 +1,13 @@
 ---
 title: "Usage"
-description: "Read what your agents used: the model tokens of a session, an agent or a whole project, and the sandbox time, by hour or by day."
+description: "Read the model tokens and sandbox time that a session, an agent or a project used, by hour or day and by model."
 ---
 
-An agent spends two things while it works: model tokens and sandbox time. Paddock measures both and serves them at three levels, a session, an agent and a project, each over any period, cut into hours or days and split the way you ask.
-
-Paddock counts model tokens at its model endpoint, which every model request of a harness passes through, from the vendor's own response; it never takes the numbers a harness reports. Sandbox time is counted from when a sandbox wakes until it sleeps, stops or is lost. Both are kept per minute, and a model call counts within seconds of its end.
-
-Every model and sandbox comes from a provider, and usage names it with its scope: a deployment's provider by the name in the deployment's file, scope `deployment`, one of your [model providers](/guides/models) by its name and one of your [sandbox providers](/guides/sandbox-providers) by its `sbp_` id, scope `project`.
-
-`mode` is what the request asked for (`fast` or `null`), not a confirmation of the speed the provider delivered. A failed call can still contribute tokens: for example, a Gemini stream that reports counts before an error contributes the last cumulative counts once. Calls without counts still contribute to `requests`. These totals are usage, not a bill.
-
-## What a usage answer holds
-
-All three answer with `rows`, and take the same query:
-
-| Parameter | Meaning |
-| --- | --- |
-| `from`, `to` | The period, in RFC 3339 times. Usage is kept by the minute, so a period covers every minute it touches. Without them it covers everything until now |
-| `bucket` | `hour` or `day`, both UTC: cuts the period |
-| `group` | Splits it by any of `agent`, `session`, `provider`, `model` and `mode` |
-
-Without `bucket` and `group` there is one row, the total, also when nothing was used. With them there is one row per bucket and combination that was used. An answer of more than 10,000 rows is `400`: ask for a shorter period, a larger bucket or fewer fields.
-
-| Field of a row | Meaning |
-| --- | --- |
-| `start` | The start of the row's bucket; `null` without `bucket` |
-| `agent`, `session`, `provider`, `model`, `mode` | What the row counts; a field `group` does not name is `null`, and so are `session` and `mode` for calls with none |
-| `scope` | The scope of `provider` |
-| `usage` | The tokens: `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens` |
-| `requests`, `errors` | The model requests, and how many of them the vendor did not answer normally |
-| `durationMs` | The requests' summed time |
-| `seconds`, `vcpuSeconds`, `gibSeconds` | The sandbox time, and the sandbox's size times its time |
-
-Sandbox time has an agent and a provider, and no session, model or mode. Split by `model`, it is in rows of its own, whose `model` is `null`. Rows add up: to show the models and their total, ask for the models and sum them.
-
-Usage holds no cost: Paddock counts tokens, not money. If your policy depends on the actual speed or the outcome of each call, use the [deployment usage reader](/platform/projects-and-auth-plugin#refusing-model-calls-and-sandbox-starts), not the public totals. The cost a harness reports for one turn is on the turn's `stats`, not in usage.
-
-## A session
-
-`ses.usage()` reads what the session used since its creation. Its turn count and turn time are facts of the session, in its [summary](/guides/agents-and-sessions#read-a-session), not usage. It has no sandbox time: the sandbox is the agent's, shared by its sessions, and its time is in the agent's usage. A deleted session's usage still reads. It is what a panel like Claude Code's `/usage` shows; `paddock usage --session SESSION` prints it that way.
-
-<CodeGroup>
-```ts TypeScript
-import { Paddock } from "@paddockai/server";
-
-const paddock = new Paddock();
-const u = await paddock.session("ses_01h455vb4pex5vsknk084sn02q").usage({ group: ["provider", "model", "mode"] });
-for (const m of u.rows) {
-  console.log(m.provider, m.model, m.mode, m.requests, m.usage.outputTokens);
-}
-```
-
-```go Go
-package main
-
-import (
-	"context"
-	"fmt"
-	"log"
-
-	"go.paddockai.dev/paddock"
-)
-
-func main() {
-	ctx := context.Background()
-	client, err := paddock.NewClient(paddock.Options{})
-	if err != nil {
-		log.Fatal(err)
-	}
-	u, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Usage(ctx, paddock.UsageQuery{
-		Group: []paddock.UsageGroup{paddock.UsageGroupProvider, paddock.UsageGroupModel, paddock.UsageGroupMode},
-	})
-	if err != nil {
-		log.Fatal(err)
-	}
-	for _, m := range u.Rows {
-		mode := "standard"
-		if m.Mode != nil {
-			mode = *m.Mode
-		}
-		fmt.Println(*m.Provider, *m.Model, mode, m.Requests, m.Usage.OutputTokens)
-	}
-}
-```
-</CodeGroup>
-
-In React, `useSessionUsage(sessionId, query)` reads it and reads it again each time a turn of the session ends, so a usage panel follows the conversation without polling.
-
-## An agent
-
-`agt.usage(query)` reads the agent's usage, its sandbox time included. A deleted agent's usage route is `404`, but its usage stays in the project's.
-
-<CodeGroup>
-```ts TypeScript
-import { Paddock } from "@paddockai/server";
-
-const paddock = new Paddock();
-const u = await paddock.agent("agt_01h455vb4pex5vsknk084sn02q").usage({ from: "2026-12-01T00:00:00Z" });
-for (const total of u.rows) {
-  console.log(total.requests, total.usage.outputTokens, total.seconds);
-}
-```
-
-```go Go
-package main
-
-import (
-	"context"
-	"fmt"
-	"log"
-	"time"
-
-	"go.paddockai.dev/paddock"
-)
-
-func main() {
-	ctx := context.Background()
-	client, err := paddock.NewClient(paddock.Options{})
-	if err != nil {
-		log.Fatal(err)
-	}
-	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	u, err := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Usage(ctx, paddock.UsageQuery{From: from})
-	if err != nil {
-		log.Fatal(err)
-	}
-	total := u.Rows[0]
-	fmt.Println(total.Requests, total.Usage.OutputTokens, total.Seconds)
-}
-```
-</CodeGroup>
+Paddock counts the model tokens and the sandbox time of every agent. You read them for a project, an agent or a session, for any period. A model call is in the numbers a few seconds after it ends.
 
 ## A project
 
-`prj.usage(query)` reads what all agents of the project used, deleted ones included. A chart asks for a `bucket`. `agents` keeps only those agents' usage; an empty list is refused, so it never stands for every agent.
+This reads the tokens of each model for each day, as for a chart:
 
 <CodeGroup>
 ```ts TypeScript
@@ -188,14 +61,137 @@ func main() {
 ```
 </CodeGroup>
 
-The client SDK reads a session's and an agent's: `client.session(id).usage(query)` and `client.agent(id).usage(query)`, and React has `useSessionUsage` and `useAgentUsage`. A project's usage is for your backend: it reads it with the server SDK, `prj.usage(query)`, and a deployment credential; a client token gets `403` there.
+It includes deleted agents. To read only some agents, pass `agents`.
 
-## Who may read it
+## An agent
 
-Reading usage is the action `usage.read`, which the auth plugin allows or denies on the agent for a session's or an agent's usage and on the project for the project's. A client token reads it with the grant `usage:read`: a token of some agents reads those agents and their sessions; a token narrowed to a session reads only that session. A client token never reads a project's usage. An agent or a session that the token does not cover is `404`, and any other read is `403`. See [Authentication](/platform/authentication#client-tokens).
+Without `bucket` and `group`, you get one row with the total:
 
-## API reference
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
 
-- [Read a session's usage](/api-reference/usage/get-session-usage)
-- [Read an agent's usage](/api-reference/usage/get-agent-usage)
-- [Read a project's usage](/api-reference/usage/get-project-usage)
+const paddock = new Paddock();
+const u = await paddock.agent("agt_01h455vb4pex5vsknk084sn02q").usage({ from: "2026-12-01T00:00:00Z" });
+for (const total of u.rows) {
+  console.log(total.requests, total.usage.outputTokens, total.seconds);
+}
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"time"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	from := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+	u, err := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Usage(ctx, paddock.UsageQuery{From: from})
+	if err != nil {
+		log.Fatal(err)
+	}
+	total := u.Rows[0]
+	fmt.Println(total.Requests, total.Usage.OutputTokens, total.Seconds)
+}
+```
+</CodeGroup>
+
+## A session
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const u = await paddock.session("ses_01h455vb4pex5vsknk084sn02q").usage({ group: ["provider", "model", "mode"] });
+for (const m of u.rows) {
+  console.log(m.provider, m.model, m.mode, m.requests, m.usage.outputTokens);
+}
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	u, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Usage(ctx, paddock.UsageQuery{
+		Group: []paddock.UsageGroup{paddock.UsageGroupProvider, paddock.UsageGroupModel, paddock.UsageGroupMode},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, m := range u.Rows {
+		mode := "standard"
+		if m.Mode != nil {
+			mode = *m.Mode
+		}
+		fmt.Println(*m.Provider, *m.Model, mode, m.Requests, m.Usage.OutputTokens)
+	}
+}
+```
+</CodeGroup>
+
+A session has no sandbox time, because all sessions of an agent share the sandbox. You can still read the usage of a deleted session.
+
+## The query
+
+| Field | Meaning |
+| --- | --- |
+| `from`, `to` | The period, to the minute. Without them, all usage until now |
+| `bucket` | `hour` or `day`, in UTC: one row for each |
+| `group` | One row for each `agent`, `session`, `provider`, `model` or `mode`; you can name several |
+
+An answer has at most 10,000 rows. For more, the request fails with `400`: ask for a shorter period or a larger bucket.
+
+## The rows
+
+| Field | Meaning |
+| --- | --- |
+| `start` | The start of the hour or day |
+| `agent`, `session`, `provider`, `model`, `mode` | What the row is about. `null` when you did not group by it |
+| `scope` | `deployment` or `project`: whose provider it is |
+| `usage` | `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens` |
+| `requests`, `errors` | Model calls, and those that failed |
+| `durationMs` | The time of all calls together |
+| `seconds`, `vcpuSeconds`, `gibSeconds` | The time the sandbox was awake, and that time multiplied by its processors and memory |
+
+- With `bucket` or `group`, only rows with usage are returned. Without them there is always one row.
+- Sandbox time has no session, model or mode. When you group by one of these, it is in a row of its own, with `null` there.
+- `mode` is `fast` when the harness asked for fast mode, and `null` otherwise.
+- A failed call can have tokens, when the vendor reported them.
+
+The numbers are tokens and seconds, not money.
+
+## In the browser and the CLI
+
+A user of your app can read the usage of their agent or session with a [client token](/platform/authentication#client-tokens) that has the grant `usage:read`. Use `client.agent(id).usage()` and `client.session(id).usage()`, or in React the [usage hooks](/frontend-sdk/react/questions-and-usage). Only your backend can read a project's usage.
+
+```bash
+paddock usage --group model
+paddock usage --session ses_01h455vb4pex5vsknk084sn02q
+```
+
+The [API reference](/api-reference/introduction) has the routes.

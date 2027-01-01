@@ -1,13 +1,13 @@
 ---
 title: "Goals and artifacts"
-description: "Keep an agent's long-running goals and the artifacts it produces as files in its workspace, and show them in your application."
+description: "Keep an agent's long-running goals and the files that it produces in its workspace, and show them in your app."
 ---
 
-A personal or team agent often works toward goals that outlast one conversation, such as "find a new apartment by June", and produces artifacts on the way: a comparison table, a draft, a report. Both are files. Paddock keeps the workspace, shared by all of the agent's sessions and kept across sleep, so goals and artifacts need no store of their own.
+An agent often works on something that outlasts one conversation, such as "find a new apartment by June", and produces files on the way. Keep both in its workspace. All sessions share it, and it stays while the sandbox sleeps.
 
-## Goals as files
+## Goals
 
-Give each goal a file under `goals/`, with a format the agent's instructions describe, and the agent reads and updates it as it works:
+Give each goal a file, and describe the format in the agent's instructions. The agent reads and updates the file as it works:
 
 ```markdown goals/apartment.md
 ---
@@ -21,12 +21,63 @@ due: 2027-06-01
 - [ ] Book viewings
 ```
 
-One session per goal keeps each goal's conversation apart: create it with the goal's file name as its external id, `agent.sessions.create({ externalId: "goal:apartment", message })`, and send later messages with `session.send`. A send never creates a session; a create with an external id the goal's live session already holds returns that session with `created: false` and sends `message` to it. Within a turn, the harness's own plan is the thread's latest `assistant.plan` message, which your application shows beside the goal.
+Use one session for each goal, with the goal's name as its external ID. The first call creates the session, and a later one sends its message to the same session:
 
-## Artifacts as files
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
 
-Have the agent write what it produces under `artifacts/`, one file per artifact, and say so in its instructions. Your application lists `artifacts/` with the [files API](/guides/files), shows each file, and keeps the list fresh with a [file watch](/guides/sandbox#file-watch). A browser shows an image or a PDF by reading it with the client SDK and showing it from a blob URL.
+const paddock = new Paddock();
+const { session, created } = await paddock.agent("agt_01h455vb4pex5vsknk084sn02q").sessions.create({
+  externalId: "goal:apartment",
+  message: { text: "Work on goals/apartment.md. Shortlist five apartments." },
+});
+console.log(session.id, created);
+```
 
-## Showing progress
+```go Go
+package main
 
-Your application reads `goals/` to show each goal's status and checklist, and watches the goal's session view for what the agent is doing now. When the person edits a goal, write the file and send the agent a message in the goal's session saying what changed.
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Sessions.Create(ctx, paddock.CreateSessionRequest{
+		ExternalID: paddock.Ptr("goal:apartment"),
+		Message:    &paddock.SessionMessage{Text: "Work on goals/apartment.md. Shortlist five apartments."},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(res.Session.ID, res.Created)
+}
+```
+</CodeGroup>
+
+To have the agent return to its goals without being asked, add a [schedule](/guides/inbox#schedules).
+
+## Artifacts
+
+Have the agent write what it produces into `artifacts/`, one file for each result, and say so in its instructions:
+
+```markdown AGENTS.md
+Keep each goal in `goals/<name>.md`, with its status, due date and a checklist. Update it as you work.
+Write reports, tables and drafts to `artifacts/`, and give each a name that a person understands.
+```
+
+## Show them in your app
+
+- **Read the files** with the [files API](/guides/files): `goals/` for each goal's status and checklist, and `artifacts/` for the results.
+- **Keep them fresh** with a [file watch](/guides/sandbox#file-watch).
+- **Show what the agent is doing** from the [view](/guides/streaming#views) of the goal's session.
+- **When a person edits a goal**, write the file and send a message to the goal's session, because nothing tells the agent that a file changed.

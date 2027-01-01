@@ -1,11 +1,9 @@
 ---
 title: "Create a client token"
-description: "Mint a short-lived client token for a browser or an app: a set of agents or one session, an author, and the grants your backend decides."
+description: "Give a browser or an app short-lived access to some agents or to one session, in the name of one user."
 ---
 
-A client token lets a client that must not hold the deployment credential, such as a browser, reach a set of agents, or one session, with only the grants you give. Give exactly one of `agents`, the agents it covers, and `session`, the one session it is narrowed to. Its writes are recorded with its author. The token's value is returned only here. See [Client tokens](/platform/authentication#client-tokens).
-
-A token never covers a whole project. The client SDK serves your app's end users, who work with agents and sessions; a project is your unit as the operator, grouping agents, templates, providers and keys. Project-level data, the session list across agents, the project's model catalog and its usage, is read by your backend with this SDK and the deployment credential: `paddock.project(id).sessions.list()`, `.models.list()` and `.usage()`. A client token is `403 forbidden` on those routes.
+A browser must never hold your deployment credential. Your backend checks the user and creates a [client token](/platform/authentication#client-tokens) instead, which reaches only the agents or the session you name, and expires.
 
 ## Example
 
@@ -16,11 +14,11 @@ import { Paddock } from "@paddockai/server";
 const paddock = new Paddock();
 const token = await paddock.project("prj_01h455vb4pex5vsknk084sn02q").tokens.create({
   agents: ["agt_01h455vb4pex5vsknk084sn02q"],
-  ttlSeconds: 900,
   author: { id: "u_7", name: "Ada" },
-  grants: ["sessions:manage", "files:read", "files:write", "terminal"],
+  grants: ["sessions:manage", "files:read"],
+  ttlSeconds: 900,
 });
-console.log(token.token, token.agents, token.expiresAt);
+console.log(token.token, token.expiresAt);
 ```
 
 ```go Go
@@ -42,9 +40,9 @@ func main() {
 	}
 	token, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").Tokens.Create(ctx, paddock.CreateClientTokenRequest{
 		Agents:     []string{"agt_01h455vb4pex5vsknk084sn02q"},
-		TTLSeconds: paddock.Ptr(int64(3600)),
 		Author:     paddock.Author{ID: "u_7", Name: paddock.Ptr("Ada")},
-		Grants:     []paddock.Grant{paddock.GrantSessionsManage, paddock.GrantFilesRead, paddock.GrantFilesWrite, paddock.GrantTerminal},
+		Grants:     []paddock.Grant{paddock.GrantSessionsManage, paddock.GrantFilesRead},
+		TTLSeconds: paddock.Ptr(int64(900)),
 	})
 	if err != nil {
 		log.Fatal(err)
@@ -54,25 +52,37 @@ func main() {
 ```
 </CodeGroup>
 
+Return the whole object from your token route. [Connect with client tokens](/frontend-sdk/client/connect) shows the route and how the browser calls it.
+
 ## Parameters
 
 | Field | Meaning |
 | --- | --- |
-| `ttlSeconds` | 60 to 86,400; 3,600 when left out |
-| `agents` | The agents of the project the token covers, 1 to 100; an agent outside the project is `400`. Required unless `session` is given; with neither, or with an empty array, the request is `400 invalid_request` with `details.field` `agents` |
-| `session` | Narrows the token to one session of the project; the server finds its agent. Required unless `agents` is given; not with `agents` |
-| `author` | Required: `{ id, name? }`, the person the token acts for; its writes are recorded as this user |
-| `grants` | A list of `sessions:send`, `sessions:manage`, `files:read`, `files:write`, `terminal` and `usage:read`; any other name is `400`. `files:read`, `files:write` and `terminal` (terminals and exec) only with `agents`: with `session`, each is `400`. `sessions:manage` includes everything `sessions:send` allows. See [Client tokens](/platform/authentication#client-tokens) |
+| `agents` | The agents it reaches, 1 to 100 |
+| `session` | One session it reaches, in place of `agents` |
+| `author` | Required. `{ id, name? }`: the user. What the token writes is recorded under this name |
+| `grants` | What it may do beyond reading |
+| `ttlSeconds` | How long it lasts: 60 to 86,400. Default 3,600 |
+
+| Grant | Allows |
+| --- | --- |
+| `sessions:send` | Send, stop, compact and answer |
+| `sessions:manage` | The same, and change and delete sessions. With `agents`, also create them |
+| `files:read`, `files:write` | Read or write the sandbox's files. Not with `session` |
+| `terminal` | Terminals and commands. Not with `session` |
+| `usage:read` | Read usage |
 
 ## Result
 
-A `ClientToken`: `token` (the value), `id` (`tok_...`), `projectId`, `agents` (the session's agent for a token narrowed to a session), `session`, `grants`, `author`, and `expiresAt`; return it as it is from the route a [`PaddockClient`'s `token(scope)` callback](/frontend-sdk/client/connect) calls. Creating a token needs a deployment credential whose identity is allowed `agents.read` and the action each grant needs on each agent the token covers, and stores no idempotent answer: the SDK sends it once, and a repeat creates a second token. A token cannot be revoked on its own; it expires, and stops reaching an agent once that agent is deleted.
+| Field of a `ClientToken` | Meaning |
+| --- | --- |
+| `token` | The value, which you see only here |
+| `id`, `projectId`, `expiresAt` | The token's id, its project and when it expires |
+| `agents`, `session`, `grants`, `author` | What it may do, and for whom. For a token of a session, `agents` holds the session's agent |
 
-## The token route
+You cannot revoke a single token, so keep `ttlSeconds` short. The browser gets a new one from your route when it needs it. The SDK sends this call once and does not retry it.
 
-A [`PaddockClient`'s `token(scope)` callback](/frontend-sdk/client/connect) posts the `TokenScope` it needs to a route of your backend, which checks the user and creates the token. You write that route yourself, as [the backend route](/frontend-sdk/client/connect#the-backend-route) shows.
-
-Mint a `{ sessionId }` scope's token with `session` and an `{ agentIds }` scope's with `agents`, return it only when every agent in its `agents` is one the user may use, and give only the grants the client needs.
+A token never reaches a whole project. Read the project's session list, models and usage in your backend.
 
 ## API reference
 

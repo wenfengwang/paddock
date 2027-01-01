@@ -1,0 +1,120 @@
+---
+title: "Self-improvement"
+description: "How an agent changes its own instructions, skills, tools and triggers, what Paddock checks, and how to limit or undo it."
+---
+
+An agent changes itself by editing its [`.paddock` folder](/guides/agent-directory) and committing. There is nothing to set up. Tell it what you want in any session:
+
+- "From now on, answer in Spanish."
+- "Look into every failed deploy, and tell me what broke."
+- "Save how we just cut this release as a skill."
+- "Every Friday at five, summarize what was deployed."
+
+Every session starts with a short text from Paddock that tells the agent that `~/.paddock` is itself, and that only what it commits there reaches its other sessions.
+
+## What happens on a commit
+
+The agent edits the files and runs `git commit`. Paddock checks the commit, and the output tells the agent the result:
+
+```text
+$ git commit -am "Answer in Spanish"
+Live: 61be638
+  AGENTS.md: every conversation reads it from its next turn. One that runs something in the background reads it once that has ended
+```
+
+For a new webhook the output has the address, which the agent can pass on to you. A commit that fails a [check](/guides/agent-directory#when-a-commit-is-refused) changes nothing, and the output says why, so the agent can fix it and commit again.
+
+If a turn ends with changes that are not live, Paddock sends the session one message that says so.
+
+You can commit at the same time, from [your code](/guides/agent-directory#commits). Your change appears in the agent's folder. If both of you changed the folder at once, the first commit is live, and the agent is told to merge.
+
+## Guide what it changes
+
+The agent's instructions decide when it should change itself. This is a start:
+
+```markdown AGENTS.md
+When someone tells you how to work from now on, write it into this file or a skill, and commit.
+When you solved something that will come up again, save the steps as a skill.
+Ask before you add a webhook or a schedule.
+Notes about people and projects belong in your memory, not here.
+```
+
+- **Instructions** say how it should behave, always.
+- **[Skills](/guides/tools#skills)** hold the steps of one kind of task.
+- **[Memory](/patterns/memory)** holds what it learned. It needs no commit.
+
+## Review and undo
+
+Each commit of the agent is in the [history](/guides/agent-directory#history) with its diff and the session that made it. Revert one from your code, or ask the agent to undo it.
+
+To be told of each change, follow the events `agent.commit.accepted`, `agent.commit.rejected` and `agent.commit.rolled_back` in the agent's [log](/guides/streaming#events). `agent.commit.accepted` also appears in the session's view.
+
+## A version that does not start
+
+A commit can pass every check and still not run, for example because the harness refuses a setting. Paddock therefore tries each new version of the instructions, skills or config before a session uses it: it starts the harness and asks the model for one word.
+
+If three attempts fail, and the last good version still works, Paddock goes back to that one. The agent reads what happened in the session that made the change:
+
+```text
+[Your change d133041 "add a launch flag" did not start, so paddock went back to 3b77ab4, the last version that did]
+Error: Cannot find module '/no/such.js'
+All of 3b77ab4..d133041 is rolled back: fix it and commit again.
+See what it changed: git -C ~/.paddock log -p 3b77ab4..d133041
+```
+
+- **Messages wait during the attempts**, usually for some seconds and at most for seven minutes. Then they run on the version that works.
+- **Every commit since the last good version is taken back.** They stay in the history with the status `rolled_back`.
+- **Your own commits are tried in the same way.** The agent is not told when only your commits are taken back.
+- **If the last good version fails too, nothing is taken back.** Something else is wrong, such as an expired key, and the next turn ends `failed` with the error.
+- **If the model replies, the version stays.** A broken MCP server or inbox function does not undo it. Its error is in `status/`.
+
+A new agent has no good version to go back to until its first turn has worked. Each attempt is a short model call that counts as [usage](/guides/usage).
+
+## Turn it off
+
+`selfEdit` decides whether the agent's own commits take effect. It is on by default, and only you can set it:
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+await paddock.agent("agt_01h455vb4pex5vsknk084sn02q").update({ selfEdit: false });
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	agent := client.Agent("agt_01h455vb4pex5vsknk084sn02q")
+	if _, err := agent.Update(ctx, paddock.UpdateAgentRequest{SelfEdit: paddock.Set(false)}); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+</CodeGroup>
+
+From the command line, it is `paddock agents update AGENT --self-edit false`.
+
+With self-changes off:
+
+- The agent's commits are refused, with the reason. Yours work as before.
+- Webhooks and schedules that are open stay open.
+- Nobody tells the agent about a failing inbox function or a new template version. Follow the log, and commit the fix yourself.
+- The agent still writes its memory.
+
+<Warning>
+An agent that can change its instructions can make itself do anything, its model and permission mode included. Turn self-changes off when it reads text from people you do not trust and a lasting change is not acceptable.
+</Warning>

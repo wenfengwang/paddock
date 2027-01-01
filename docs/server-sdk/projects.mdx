@@ -1,29 +1,25 @@
 ---
-title: "Projects"
-description: "List the projects a credential may use, create, read and rename one, and delete a project once it is empty."
+title: "Projects and usage"
+sidebarTitle: "Projects"
+description: "Create, list, rename and delete projects, and read the tokens and sandbox time that a project, an agent or a session used."
 ---
 
-A project holds templates, agents, model providers and sandbox providers. A credential carries no project: `paddock.projects.list` returns the projects the deployment's [auth plugin](/platform/projects-and-auth-plugin#the-auth-plugin) lets its identity reach, and `paddock.projects.create` makes a new one. Everything else about one project, reading, renaming and deleting it included, is on its handle, `paddock.project(id)`.
+A project holds templates, agents, model providers and sandbox providers, and keeps them apart from those of other projects. Use one per product or customer.
 
 ## Example
 
 <CodeGroup>
 ```ts TypeScript
-import { Paddock, PaddockError } from "@paddockai/server";
+import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
 for await (const p of paddock.projects.list()) console.log(p.id, p.name);
 
-const project = await paddock.projects.create({ name: "acme" });
-const prj = paddock.project(project.id);
-await prj.update({ name: "acme-web" });
-console.log((await prj.get()).name);
-try {
-  await prj.delete();
-} catch (e) {
-  if (PaddockError.is(e) && e.reason === "project_not_empty") console.log("still holds", e.details.contents);
-  else throw e;
-}
+const created = await paddock.projects.create({ name: "acme" });
+const project = paddock.project(created.id);
+await project.update({ name: "acme-web" });
+console.log((await project.get()).name);
+await project.delete();
 ```
 
 ```go Go
@@ -43,17 +39,24 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	project, err := client.Projects.Create(ctx, paddock.CreateProjectRequest{Name: "acme"})
+	for p, err := range client.Projects.List(ctx, paddock.ListOptions{}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(p.ID, p.Name)
+	}
+
+	created, err := client.Projects.Create(ctx, paddock.CreateProjectRequest{Name: "acme"})
 	if err != nil {
 		log.Fatal(err)
 	}
-	prj := client.Project(project.ID)
-	renamed, err := prj.Update(ctx, paddock.UpdateProjectRequest{Name: "acme-web"})
+	project := client.Project(created.ID)
+	renamed, err := project.Update(ctx, paddock.UpdateProjectRequest{Name: "acme-web"})
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println(renamed.Name)
-	if err := prj.Delete(ctx); err != nil {
+	if err := project.Delete(ctx); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -64,20 +67,99 @@ func main() {
 
 | Call | Meaning |
 | --- | --- |
-| `paddock.projects.list()` | The projects the credential may use, newest first |
-| `paddock.projects.create({ name })` | A new, empty project; `name` is 1 to 200 characters. It stores a receipt, so a retry returns the same project |
-| `prj.get()` | The project: `403` when the credential may not use it, `404` when it does not exist |
-| `prj.update({ name })` | Renames it; it stores a receipt too |
-| `prj.delete()` | Deletes the project when it is empty, and nothing else; it stores a receipt too |
+| `projects.list()` | The projects your credential may use, newest first |
+| `projects.create({ name })` | Creates an empty project. `name` has 1 to 200 characters |
+| `project.get()` | Reads one |
+| `project.update({ name })` | Renames it |
+| `project.delete()` | Deletes it when it is empty |
 
-A project is empty when it holds no agent that is not deleted, no template, no model provider and no sandbox provider. Secrets belong to agents, so they go with them. A project that is not empty is `409 conflict(project_not_empty)`, with `details.contents` naming what it still holds: `agents`, `templates`, `modelProviders`, `sandboxProviders`. Delete those first; a delete never cascades. A create in the project either finishes before the delete, which is then `409`, or fails with `404` after it.
+A project with agents, templates, model providers or sandbox providers is not deleted. You get `409 conflict`, reason `project_not_empty`, and `details.contents` names what is left. Delete those first.
 
 ## Result
 
-A `Project`: `id` (`prj_` and a ULID), `name`, `createdAt`, and `updatedAt`.
+A `Project` has `id`, `name`, `createdAt` and `updatedAt`.
+
+## Usage
+
+`usage` adds up the model tokens and the sandbox time of a project, an agent or a session. [Usage](/guides/usage) explains what is counted.
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const usage = await paddock.project("prj_01h455vb4pex5vsknk084sn02q").usage({
+  from: "2026-12-01T00:00:00Z",
+  to: "2027-01-01T00:00:00Z",
+  bucket: "day",
+  group: ["agent", "model"],
+});
+for (const row of usage.rows) {
+  console.log(row.start, row.agent, row.model, row.usage.inputTokens, row.usage.outputTokens);
+}
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"time"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	usage, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").Usage(ctx, paddock.ProjectUsageQuery{
+		UsageQuery: paddock.UsageQuery{
+			From:   time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+			To:     time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
+			Bucket: "day",
+			Group:  []paddock.UsageGroup{paddock.UsageGroupAgent, paddock.UsageGroupModel},
+		},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, row := range usage.Rows {
+		fmt.Println(row.Start, row.Usage.InputTokens, row.Usage.OutputTokens)
+	}
+}
+```
+</CodeGroup>
+
+`agent.usage()` and `session.usage()` take the same options, except `agents`:
+
+| Option | Meaning |
+| --- | --- |
+| `from`, `to` | The period. Without them it covers everything until now |
+| `bucket` | `hour` or `day`, in UTC: one row for each. Without it, a row covers the whole period |
+| `group` | One row for each `agent`, `session`, `provider`, `model` or `mode`, or a mix of them |
+| `agents` | Only these agents of the project |
+
+The answer is `{ rows }`. Without `bucket` and `group` it has one row, the total.
+
+| Field of a row | Meaning |
+| --- | --- |
+| `start`, `agent`, `session`, `provider`, `model`, `mode`, `scope` | What the row covers; `null` for what you did not group by. `scope` is the provider's: `deployment` or `project` |
+| `usage` | `inputTokens`, `outputTokens`, `cacheReadTokens` and `cacheWriteTokens` |
+| `requests`, `errors`, `durationMs` | The model calls, how many failed, and the time they took |
+| `seconds`, `vcpuSeconds`, `gibSeconds` | Sandbox time, and the same multiplied by its CPUs and its memory |
 
 ## API reference
 
 - [Create a project](/api-reference/projects/create-project)
 - [List projects](/api-reference/projects/list-projects)
+- [Get a project](/api-reference/projects/get-project)
+- [Rename a project](/api-reference/projects/update-project)
 - [Delete a project](/api-reference/projects/delete-project)
+- [Get a project's usage](/api-reference/usage/get-project-usage)
+- [Get an agent's usage](/api-reference/usage/get-agent-usage)
+- [Get a session's usage](/api-reference/usage/get-session-usage)

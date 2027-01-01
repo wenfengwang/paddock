@@ -1,9 +1,9 @@
 ---
 title: "Stop a subagent or a task"
-description: "Stop one child thread or one background task of a session, without ending its running turn."
+description: "Stop one subagent, workflow or background command of a session and let everything else go on."
 ---
 
-A stop can name one child thread, such as a background subagent or a workflow, or one task, such as a background shell. It stops only that target: the main thread's turn goes on, and no queued message is cancelled unless the stop sets `cancelQueued: true`. A target that is not running makes the stop a no-op. See [Stop a subagent or a task](/guides/agents-and-sessions#stop-a-subagent-or-a-task).
+Name a target to stop only that one. The running turn goes on, and messages that wait stay in the queue.
 
 ## Example
 
@@ -13,9 +13,11 @@ import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
 const session = paddock.session("ses_01h455vb4pex5vsknk084sn02q");
-const receipt = await session.stop({ target: { threadId: "agent-a1b2c3" } }, { author: { id: "u_7", name: "Ada" } });
-console.log(receipt.messageId);
-await session.stop({ target: { taskId: "b7x2k9" } });
+const { threads, tasks } = await session.view();
+const subagent = threads.find((t) => t.id !== "main" && t.state === "running");
+if (subagent) await session.stop({ target: { threadId: subagent.id } });
+const task = tasks.find((t) => t.state === "running");
+if (task) await session.stop({ target: { taskId: task.id } });
 ```
 
 ```go Go
@@ -23,7 +25,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log"
 
 	"go.paddockai.dev/paddock"
@@ -35,13 +36,18 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	receipt, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Stop(ctx, paddock.StopRequest{Target: &paddock.StopTarget{ThreadID: paddock.Ptr("agent-a1b2c3")}})
+	session := client.Session("ses_01h455vb4pex5vsknk084sn02q")
+	view, err := session.View(ctx, paddock.ViewOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(receipt.MessageID)
-	if _, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Stop(ctx, paddock.StopRequest{Target: &paddock.StopTarget{TaskID: paddock.Ptr("b7x2k9")}}); err != nil {
-		log.Fatal(err)
+	for _, task := range view.Tasks {
+		if task.State != paddock.TaskStateRunning {
+			continue
+		}
+		if _, err := session.Stop(ctx, paddock.StopRequest{Target: &paddock.StopTarget{TaskID: paddock.Ptr(task.ID)}}); err != nil {
+			log.Fatal(err)
+		}
 	}
 }
 ```
@@ -51,14 +57,15 @@ func main() {
 
 | Field | Meaning |
 | --- | --- |
-| `target` | `{ threadId }`, a child thread's id from the view (`main` is `400 invalid_request`), or `{ taskId }`, a task's id |
-| `cancelQueued` | Optional: whether the stop also cancels every message queued in the session when it is taken. Unset, `false` with a target, so the queue is kept |
-| `messageId` | Optional: the stop's message ID; minted when unset |
-| `author` | The user your backend acts for |
+| `target` | `{ threadId }` for a subagent or a workflow, or `{ taskId }` for a background command |
+| `cancelQueued` | Set it to `true` to cancel the messages that wait as well. Default `false` with a target |
+| `messageId` | An [id of your own](/server-sdk/messages/send#a-message-id-of-your-own) for the stop |
+
+`{ threadId: "main" }` is `400 invalid_request`: to stop the main conversation, [leave the target out](/server-sdk/messages/stop).
 
 ## Result
 
-A `SendReceipt`. The target's thread or task becomes `stopped` in the view. A harness that refuses, such as Claude Code for one agent of a workflow, leaves the target `running`.
+`{ messageId, sessionId }`. The thread or the task then becomes `stopped` in the session's view. A target that has ended already stays as it is. Claude Code cannot stop a single agent inside a workflow: stop the whole workflow.
 
 ## API reference
 

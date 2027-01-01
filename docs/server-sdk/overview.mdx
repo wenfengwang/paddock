@@ -1,9 +1,10 @@
 ---
-title: "Overview"
-description: "The server SDKs: install, create a client, and the TypeScript SDK's handle tree of projects, agents and sessions, with session views, watches, raw events, and the rest every SDK shares."
+title: "Server SDK"
+sidebarTitle: "Overview"
+description: "Install the TypeScript or Go SDK, create a client, and find the page of every call."
 ---
 
-The server SDKs call the Paddock API with a deployment credential, from your backend. They cover all of it: projects, templates, models and model providers, sandbox providers, agents with their commits, inbox, config and secrets, sessions and their views, files, exec and terminals, raw events, and the client tokens a browser uses. A browser or an app uses [`@paddockai/client`](/frontend-sdk/overview) with those tokens instead, and never holds the deployment credential.
+Use the server SDK in your backend to create agents, send them messages, read what they did and work with their files. It holds your deployment credential, so never ship it to a browser. A browser uses the [frontend SDK](/frontend-sdk/overview) with short-lived tokens that your backend creates.
 
 ## Install
 
@@ -13,28 +14,37 @@ The server SDKs call the Paddock API with a deployment credential, from your bac
     npm install @paddockai/server
     ```
 
-    Node.js 22 or later. `@paddockai/server` is for backends; a browser uses [`@paddockai/client`](/frontend-sdk/overview) with a client token.
+    Needs Node.js 22 or later.
   </Tab>
   <Tab title="Go">
     ```bash
     go get go.paddockai.dev/paddock
     ```
 
-    Go 1.24 or later.
+    Needs Go 1.24 or later.
   </Tab>
 </Tabs>
 
-## Create a client
+A Python SDK is coming soon.
 
-A client reads its credential from `PADDOCK_CREDENTIAL` and its base URL from `PADDOCK_BASE_URL` when you pass none. A credential carries no project: the SDKs name the project of each call through `paddock.project(id)` in TypeScript and `client.Project(id)` in Go. See [Authentication](/server-sdk/authentication).
+## Example
+
+Set `PADDOCK_BASE_URL` and `PADDOCK_CREDENTIAL`, as [Authentication](/server-sdk/authentication) shows. This program starts a session on an agent and prints what the agent writes:
 
 <CodeGroup>
 ```ts TypeScript
 import { Paddock } from "@paddockai/server";
 
-const paddock = new Paddock({ maxRetries: 2, timeoutMs: 60_000 });
-for await (const agent of paddock.project("prj_01h455vb4pex5vsknk084sn02q").agents.list()) {
-  console.log(agent.id, agent.sandbox.state);
+const paddock = new Paddock();
+const { session } = await paddock.agent("agt_01h455vb4pex5vsknk084sn02q").sessions.create({
+  harness: "claude-code",
+  message: { text: "Write and run a hello script" },
+});
+for await (const update of paddock.session(session.id).watch()) {
+  if (update.kind === "item" && update.item.state === "complete" && update.item.message?.kind === "assistant.text") {
+    console.log(update.item.message.text);
+  }
+  if (update.kind === "turn" && update.turn.threadId === "main" && update.turn.endedAt) break;
 }
 ```
 
@@ -51,95 +61,92 @@ import (
 
 func main() {
 	ctx := context.Background()
-	client, err := paddock.NewClient(paddock.Options{MaxRetries: paddock.Ptr(2)})
+	client, err := paddock.NewClient(paddock.Options{})
 	if err != nil {
 		log.Fatal(err)
 	}
-	for agent, err := range client.Project("prj_01h455vb4pex5vsknk084sn02q").Agents.List(ctx, paddock.AgentListOptions{}) {
+	created, err := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Sessions.Create(ctx, paddock.CreateSessionRequest{
+		Harness: paddock.Ptr("claude-code"),
+		Message: &paddock.SessionMessage{Text: "Write and run a hello script"},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for update, err := range client.Session(created.Session.ID).Watch(ctx, paddock.WatchOptions{}) {
 		if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Println(agent.ID, agent.Sandbox.State)
+		if update.Kind == paddock.UpdateItem {
+			item := update.Item.Item
+			if item.State == paddock.ItemStateComplete && item.Message != nil && item.Message.Kind == paddock.MessageKindAssistantText {
+				fmt.Println(item.Message.Text)
+			}
+		}
+		if update.Kind == paddock.UpdateTurn && update.Turn.Turn.ThreadID == "main" && update.Turn.Turn.EndedAt != nil {
+			break
+		}
 	}
 }
 ```
 </CodeGroup>
 
-## The handle tree
+## Find a call
 
-The TypeScript SDK follows the resource tree. What lives in a project is reached from `paddock.project(id)`, what lives in an agent from `paddock.agent(id)`, and what lives in a session from `paddock.session(id)`:
+You reach everything from three handles. `paddock.project(id)`, `paddock.agent(id)` and `paddock.session(id)` send no request, so make them wherever you need them. In Go they are `client.Project(id)`, `client.Agent(id)` and `client.Session(id)`.
 
-```text
-paddock.projects               create, list
-paddock.project(projectId)     get, update, delete, usage
-  .templates                   createVersion, list, get, listVersions, getVersion, listFiles, readFile,
-                               delete, deleteVersion
-  .models                      list
-  .modelProviders              create, list, get, update, delete, test
-  .sandboxProviders            create, list, get, update, delete
-  .agents                      create, list
-  .sessions                    list
-  .tokens                      create
-paddock.agent(agentId)         get, update, delete, watch, models, harnesses, usage, fork, recreateSandbox
-  .commits                     create, revert, list, get
-  .definition                  list, read
-  .inbox                       list, events, rerun
-  .config                      get, update, mcpServers, plugins, skills, marketplaces
-  .secrets                     list, set, delete
-  .files  .exec  .terminals
-  .sessions                    create, list, watch, follow
-  .events                      list, stream
-paddock.session(sessionId)     get, view, watch, update, delete, send, stop, compact, answer, usage,
-                               history, threads, tasks, getTurn, getThread, getTask, readAttachment
-  .config                      get, update, mcpServers, plugins, skills, marketplaces
-  .events                      list, stream
-```
+| On | Calls | Page |
+| --- | --- | --- |
+| `paddock` | `projects` | [Projects](/server-sdk/projects) |
+| A project | `get`, `update`, `delete`, `usage` | [Projects](/server-sdk/projects) |
+| | `templates` | [Create](/server-sdk/templates/create), [list](/server-sdk/templates/list-and-get), [versions](/server-sdk/templates/versions) |
+| | `agents` | [Create](/server-sdk/agents/create), [list](/server-sdk/agents/list-get-delete) |
+| | `sessions` | [Create and list sessions](/server-sdk/sessions/create-and-list) |
+| | `tokens` | [Create a client token](/server-sdk/tokens/create) |
+| | `models`, `modelProviders` | [Models](/server-sdk/models/list), [model providers](/server-sdk/models/providers) |
+| | `sandboxProviders` | [Sandbox providers](/server-sdk/sandbox/providers) |
+| An agent | `get`, `update`, `delete` | [List, get, update and delete](/server-sdk/agents/list-get-delete) |
+| | `commits`, `definition` | [Commits](/server-sdk/agents/commits) |
+| | `config`, `secrets` | [Config and secrets](/server-sdk/agents/config) |
+| | `harnesses`, `fork`, `recreateSandbox` | [Harnesses](/server-sdk/agents/harnesses), [fork](/server-sdk/agents/fork), [recreate](/server-sdk/agents/recreate-sandbox) |
+| | `inbox` | [Inbox](/server-sdk/inbox/entries-and-events) |
+| | `sessions` | [Create and list sessions](/server-sdk/sessions/create-and-list) |
+| | `files`, `exec`, `terminals` | [Files](/server-sdk/sandbox/files), [exec](/server-sdk/sandbox/exec), [terminals](/server-sdk/sandbox/terminals), [file watch](/server-sdk/sandbox/watch) |
+| | `watch`, `events`, `models`, `usage` | [Watch and stream](/server-sdk/messages/stream), [history](/server-sdk/messages/events-and-turns), [models](/server-sdk/models/list), [usage](/server-sdk/projects#usage) |
+| A session | `get`, `view`, `delete` | [Get, view and delete](/server-sdk/sessions/get-and-delete) |
+| | `update`, `config` | [Metadata and config](/server-sdk/sessions/metadata) |
+| | `send`, `readAttachment`, `stop`, `compact`, `answer` | [Send](/server-sdk/messages/send), [stop](/server-sdk/messages/stop), [compact](/server-sdk/messages/compact), [answer](/server-sdk/questions/answer) |
+| | `watch`, `events` | [Watch and stream](/server-sdk/messages/stream) |
+| | `history`, `getTurn`, `threads`, `getThread`, `tasks`, `getTask` | [Read history and events](/server-sdk/messages/events-and-turns) |
+| | `usage` | [Usage](/server-sdk/projects#usage) |
 
-- **Handles are local.** `paddock.project(id)`, `paddock.agent(id)` and `paddock.session(id)` send no request and check nothing; the first call on a handle finds out, for example with a `404`. Make them freely and drop them; there is nothing to cache.
-- **Reads return plain data.** `get()` and the other reads return objects with no methods, true at the moment of the read. For state that stays current, use `watch`.
-- **Ids enter directly.** Agent and session ids are unique across a deployment, so `paddock.agent(id)` and `paddock.session(id)` need no project or agent handle first. Template and model provider names are unique only within a project, which is why they are on the project handle, as are creating and listing agents, listing the sessions of all agents, and minting client tokens: a credential may reach several projects.
-- **One way to send.** Sessions are created on `agent.sessions`, and listed there or on `project.sessions`; everything on a known session is on its handle, and `session.send` is the only way to send.
+These pages use the TypeScript names. Go has the same names with a capital first letter, and `ID`, `URL` and `MCP` in capitals. Each page says where the two differ.
 
-```ts tree.ts
-import { Paddock, newMessageId } from "@paddockai/server";
+## Call options
 
-const paddock = new Paddock();
-const project = paddock.project("prj_01h455vb4pex5vsknk084sn02q");
-const agent = await project.agents.create({ template: "code-maintainer" });
-const { session } = await paddock.agent(agent.id).sessions.create({
-  externalId: "pr-1287",
-  message: { messageId: newMessageId(), text: "Review pull request 1287." },
-});
-const view = await paddock.session(session.id).view();
-console.log(view.summary.running, view.turns.length);
-```
+The last argument of a call holds its options:
 
-## Session views and watches
+<Tabs>
+  <Tab title="TypeScript">
+    | Option | Accepted by | Meaning |
+    | --- | --- | --- |
+    | `signal` | Every call | An `AbortSignal` that cancels it |
+    | `timeoutMs` | Every call but watches and streams | The time limit of one attempt |
+    | `author` | Writes, except tokens, exec and terminals | `{ id, name? }`: the user of your app that the write is for |
+    | `idempotencyKey` | Writes that take no message | Makes a repeat from another process safe; see [Retries](/server-sdk/errors-and-retries#retries) |
+    | `retryForMs` | `send`, `stop`, `compact`, `answer`, and a session's create with a message | How long to go on trying, in place of `maxRetries` |
+  </Tab>
+  <Tab title="Go">
+    Cancel a call through its `context.Context`. Writes take these options after the request:
 
-Paddock serves each session's view, its threads, turns, items, tasks, queue and markers, so no SDK and no app folds the log. `session.get()` returns the session alone, `session.view()` the session with a snapshot of its view, `history` pages older turns, and `session.watch()` pushes the current state, then every change, and resumes after a disconnect from an opaque `Cursor`. `agent.watch()` pushes the agent with its live version and its sandbox's state, and agent-level markers, and `agent.sessions.watch()` the agent's sessions, then every change of them. The server SDK reads and watches exactly as the client does; see [Watch sessions and agents](/frontend-sdk/client/live-state) for the objects, the frames, and the cursors, of which only a `Position` compares, and only within one session.
+    | Option | Meaning |
+    | --- | --- |
+    | `paddock.WithAuthor(author)` | The user of your app that the write is for |
+    | `paddock.WithIdempotencyKey(key)` | Makes a repeat from another process safe; see [Retries](/server-sdk/errors-and-retries#retries) |
+  </Tab>
+</Tabs>
 
-## Raw events
+## Types
 
-The agent's event log is the server SDK's alone: a browser reads views, never events. `agent.events.list()` pages the log and `agent.events.stream()` follows it, resuming from the last seq it delivered; `session.events` does the same for one session's events. They are for audits, exports, integrations and debugging. See [Read and follow the log](/server-sdk/messages/stream).
+Both packages export the type of every request and response. Accept values you do not know: a newer server can send item types, events and enum values that your SDK version has no name for. They reach you as they are and raise no error.
 
-```ts events.ts
-import { Paddock } from "@paddockai/server";
-
-const paddock = new Paddock();
-for await (const event of paddock.session("ses_01h455vb4pex5vsknk084sn02q").events.list({ types: ["session.turn.ended"] })) {
-  console.log(event.seq, event.type);
-}
-```
-
-## Conventions
-
-- **Requests are the generated types.** A call takes the route's request type, such as `CreateAgentRequest`, and returns its response type. Go uses pointers for nullable fields, with `paddock.Ptr` to take the address of a literal.
-- **Unions stay open.** An item, marker, frame or event of a kind the SDK does not know is an unknown member, never an error. TypeScript narrows a raw event on `ev.type === "message.created"`, a message on `m.kind === "assistant.text"`, and an item on `item.message` or `item.type`; in Go, `ev.Decode()` decodes an event's data, `DecodeData()` an item's or a marker's, and a message has the fields of its `Kind`.
-- **Options last.** Every TypeScript method takes `RequestOptions` (`signal`, `timeoutMs`) last. A message write (`send`, `stop`, `compact`, `answer`, and `sessions.create` with a message) takes `MessageOptions`, which adds [`retryForMs`](/server-sdk/errors-and-retries#retries); every other write, `sessions.create` without a message included, takes `WriteOptions`, which adds `idempotencyKey`; only `tokens.create`, `exec` and `terminals` take neither. Both also take `author`, `{ id, name? }`, the end user the write is made for, sent as the `Paddock-Author` header (`AuthorOption`; the client SDK has none). The SDK retries every write except `tokens.create` and `exec`; when retrying across processes, pass the same `messageId` for message writes and the same `idempotencyKey` for other writes.
-- **Every generated type** is exported: from `@paddockai/server` and from package `paddock`.
-- **IDs.** `newMessageId()` and `newAgentId()` in TypeScript, `paddock.NewMessageID()` and `paddock.NewAgentID()` in Go mint IDs you may supply.
-
-## SDK pages
-
-- [Authentication](/server-sdk/authentication), [errors and retries](/server-sdk/errors-and-retries), [pagination](/server-sdk/pagination)
-- [Projects](/server-sdk/projects), [templates](/server-sdk/templates/create), [agents](/server-sdk/agents/create), [commits](/server-sdk/agents/commits), [the inbox](/server-sdk/inbox/entries-and-events), [sessions](/server-sdk/sessions/create-and-list), [messages and events](/server-sdk/messages/send), [questions](/server-sdk/questions/answer), [the sandbox](/server-sdk/sandbox/files), [tokens](/server-sdk/tokens/create), [models](/server-sdk/models/list)
+In Go, an optional field is a pointer, and `paddock.Ptr(v)` makes one from a literal. An update tells three cases apart: leave a field out to keep its value, `paddock.Set(v)` to change it, and `paddock.Null[T]()` to clear it. Data that depends on a type has a method that decodes it: `Decode` on an event, `DecodeData` on an item or a marker, and `DecodeConfig` on a sandbox provider.

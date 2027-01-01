@@ -1,83 +1,85 @@
 ---
 title: "Limits"
-description: "Sizes, counts, and timeouts of requests, an agent's directory, its inbox and its sandbox, and what happens past each."
+description: "The size, count and time limits of requests, agents, folders, webhooks and sandboxes, and the error you get past each."
 ---
 
-A value of your input outside its range, such as `limit` or `ttlSeconds`, is `400 invalid_request` with `details.field` naming it; those ranges are part of the API. A value marked "by default" is a default of the implementation, which a release may change; rely only on the error a request past it gets. A body over a size limit is `413 payload_too_large`, and a count over a limit, such as too many execs at once, is `429 rate_limited`.
+Past a size limit, a request fails with `413 payload_too_large`. Past a count, it fails with `429 rate_limited`. A value outside its range is `400 invalid_request`, with the field in `details.field`.
 
 ## Requests
 
 | Limit | Value |
 | --- | --- |
-| A JSON request body | 1 MiB by default |
-| A list page | `limit` 50 by default, at most 200 |
-| An event page | `limit` 100 by default, at most 1,000 |
-| An `Idempotency-Key` | 1 to 255 printable ASCII characters; recognized for 24 hours by default |
-| A client token's lifetime | 60 to 86,400 seconds |
+| JSON body of a request | 1 MiB |
+| Items on a page of a list | 50 by default, at most 200 |
+| Events on a page | 100 by default, at most 1,000 |
+| Rows in a usage answer | 10,000 |
+| Idempotency key | 1 to 255 printable ASCII characters, kept for 24 hours |
+| Lifetime of a client token | 60 to 86,400 seconds, 3,600 by default |
+| Agents in one client token | 100 |
 
-## Agents, sessions, and messages
-
-| Limit | Value |
-| --- | --- |
-| Metadata of an agent or a session | Keys 1 to 128 bytes; the whole object up to 16 KiB as JSON by default |
-| A session's external id | 1 to 500 bytes of UTF-8 without control characters |
-| Attachments of one message | At most 10; 20 MiB a file and 32 MiB together by default |
-| A question's wait | `askUserTimeout`; 24 hours by default when the config has none |
-| Idle time before an agent sleeps | The agent's own `idleSleepSeconds`, else its sandbox provider's: 300 to 86,400 seconds, or never; by default 10 minutes on E2B and InstaBox, never on SSH and the local provider |
-
-## The directory of an agent
-
-A commit past one of these is refused, whoever makes it, and the live version stays. The same holds for a template version.
+## Agents, sessions and messages
 
 | Limit | Value |
 | --- | --- |
-| What one commit adds | 25 MiB |
-| All files of a version together | 100 MiB and 10,000 files |
+| Metadata of an agent or session | 16 KiB as JSON; keys of 1 to 128 bytes |
+| External id of a session | 1 to 500 bytes |
+| Text of a message sent through the API | 100,000 bytes |
+| Attachments of a message | 10 files, 20 MiB each, 32 MiB together |
+| Time a question waits | 24 hours, or `askUserTimeout` |
+| Idle sleep | 300 to 86,400 seconds, or never; see [Idle sleep](/guides/sandbox-providers#idle-sleep) |
+| Name of a project or sandbox provider | 1 to 200 characters |
+| Name of a model provider | 1 to 32 of `a-z`, `0-9` and `-` |
+| Models of a model provider | 100 |
+
+## The .paddock folder
+
+A commit or template version past one of these is refused.
+
+| Limit | Value |
+| --- | --- |
+| Files one commit adds | 25 MiB |
+| All files of a version | 100 MiB and 10,000 files |
 | `paddock.yaml` | 256 KiB |
-| One skill with all its files | 4 MiB |
-| One function with the files it imports; its npm packages do not count | 2 MiB |
-| A file's path, and each name in it | 1,024 bytes, and 255 bytes |
-| The name of a template, a skill, an MCP server, a marketplace or an inbox entry | 1 to 64 of `[a-z0-9-]`, not starting or ending with `-` |
-
-And around it:
-
-| Limit | Value |
-| --- | --- |
-| A [commit from your code](/guides/agent-directory#change-it-from-your-code), as a request | 5 MiB; send a larger file to the workspace with the [files API](/guides/files) |
-| The diff a commit is returned with | 1 MiB; a longer one is cut |
-| A template version's upload | 25 MiB, compressed |
-| A template version's `message` | 16 KiB |
-| The index `memory/MEMORY.md`, as a session gets it | Its first 32,768 bytes, up to the last full line; Claude Code loads the index itself |
-| A secret's value | 1 byte to 16 KiB of UTF-8 |
+| One skill | 4 MiB |
+| One function with the files it imports, without npm packages | 2 MiB |
+| Path of a file | 1,024 bytes, and 255 bytes for each name in it |
+| Name of a template, skill, MCP server, marketplace, webhook or schedule | 1 to 64 of `a-z`, `0-9` and `-`, without `-` at the start or end |
+| Value of a secret, or of a variable in `env` | 16 KiB |
+| A commit sent through the API | 5 MiB |
+| Diff returned with a commit | 1 MiB; the rest is cut |
+| Upload of a template version | 25 MiB, compressed |
+| `message` of a template version | 16 KiB |
+| `memory/MEMORY.md` as sessions read it at their start | The first 32 KiB. Claude Code reads it itself, with its own limit |
 
 ## Files and the sandbox
 
 | Limit | Value |
 | --- | --- |
-| One file write | 100 MiB by default |
-| Exec timeout | `timeoutSeconds` 1 to 3,600; 60 when unset |
-| Output that the SDKs' `exec.run` returns | 1 MiB each of `stdout` and `stderr` |
-| Execs running at once, per agent | 16 by default |
-| Terminals per agent | 32 by default |
-| Terminal scrollback | 1 MiB by default |
-| Clients attached to one terminal | 8 by default |
-| File watches per agent | 16 by default |
+| One file write | 100 MiB |
+| Time of a command | 60 seconds by default, at most 3,600 |
+| Output that `exec.run` returns | 1 MiB each of `stdout` and `stderr` |
+| Commands at the same time, per agent | 16 |
+| Terminals, per agent | 32 |
+| Output a terminal keeps | 1 MiB |
+| Clients of one terminal | 8 |
+| File watches, per agent | 16 |
 
-## Inbox
+## Webhooks and schedules
 
 | Limit | Value | Past it |
 | --- | --- | --- |
-| Open entries of an agent | 100 | The commit is refused |
-| A request's body; its headers | 5 MiB; 64 KiB | `413` to the sender |
-| Requests to one address | 10 per second, in bursts of up to 100 | `429` to the sender |
-| Request bodies that one instance of the server takes in at a time | 256 MiB, 64 MiB of them for bodies up to 64 KiB | The request waits; after 30 seconds the sender gets `503` |
-| Events waiting, per agent | 1,000, and 200 MiB | `429` to the sender |
-| The time a sender waits for the function's answer | 2 seconds | The sender gets an empty `200`, and the event is handled all the same |
-| One run of a function | 60 seconds | It is ended, and has failed |
-| Functions of one agent that run at once | 4 for events, one of each entry, and 4 for `GET` and `OPTIONS` requests | The others wait |
-| Messages one run sends | 20, each 256 KiB | The run fails |
-| The body of a function's answer | 1 MiB | The run fails |
-| What a run prints | 64 KiB | The last 64 KiB are kept |
-| Failed events kept, per entry | 1,000, 200 MiB, and 30 days | The oldest are dropped |
-| Finished events kept, per entry | 1,000 | The oldest are deleted |
-| Records of events in `status/inbox/`, per entry | 1,000, and 200 MiB | The oldest are removed |
+| Webhooks and schedules of an agent | 100 | The commit is refused |
+| Body and headers of a request | 5 MiB and 64 KiB | The sender gets `413` |
+| Requests to one address | 10 per second, up to 100 at once | The sender gets `429` |
+| Waiting events, per agent | 1,000 and 200 MiB | The sender gets `429` |
+| Time the sender waits for an answer | 2 seconds | The sender gets an empty `200`. The function still runs |
+| One run of a function | 60 seconds | The run is ended and has failed |
+| Functions at the same time, per agent | 4, each of another webhook or schedule. `GET` and `OPTIONS` requests have 4 more | The others wait |
+| Messages sent by one run | 20 | The run fails |
+| Text of a message sent by a function | 256 KiB | The run fails |
+| Body of a function's answer | 1 MiB | The run fails |
+| Output a run prints | 64 KiB | Only the last 64 KiB are kept |
+| Failed events kept, per webhook or schedule | 1,000, 200 MiB and 30 days | The oldest are removed |
+| Finished events kept, per webhook or schedule | 1,000 | The oldest are removed |
+| Event records in `status/inbox/`, per webhook or schedule | 1,000 and 200 MiB | The oldest are removed |
+| Request bodies one server takes in at the same time | 256 MiB, 64 MiB of it for bodies up to 64 KiB | The request waits. After 30 seconds the sender gets `503` |

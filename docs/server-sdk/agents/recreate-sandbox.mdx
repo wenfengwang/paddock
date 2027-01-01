@@ -1,12 +1,9 @@
 ---
 title: "Recreate a lost sandbox"
-description: "Replace a lost sandbox with a new one: the agent's directory comes back, what was only in the sandbox is gone, and sessions start new conversations."
+description: "Give an agent a new sandbox after its sandbox is gone, and know what comes back."
 ---
 
-A sandbox that is proven gone is `lost`, and every sandbox operation is `409 conflict(sandbox_lost)`. Paddock never replaces it by itself: recreate it, and the agent gets a new sandbox.
-
-- **What comes back.** The agent, its sessions and its log are kept. Its [directory](/guides/agent-directory) comes from the server with its whole history: the instructions, the skills, the config, and the inbox entries with their addresses. The setup script runs again.
-- **What is gone.** Everything that was only in the sandbox: the workspace, `memory/`, changes that were not committed, and every conversation's harness state. Each session's next turn opens a new conversation that begins with a `system` message saying so, and messages still queued are delivered there.
+A sandbox is `lost` when its machine is gone, for example because it was deleted at the provider. Paddock does not replace it on its own, because files are gone with it. Recreate it when you are ready.
 
 ## Example
 
@@ -36,12 +33,13 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	agent, err := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Get(ctx)
+	handle := client.Agent("agt_01h455vb4pex5vsknk084sn02q")
+	agent, err := handle.Get(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}
 	if agent.Sandbox.State == paddock.AgentSandboxStateLost {
-		if err := client.Agent(agent.ID).RecreateSandbox(ctx); err != nil {
+		if err := handle.RecreateSandbox(ctx); err != nil {
 			log.Fatal(err)
 		}
 	}
@@ -51,7 +49,15 @@ func main() {
 
 ## Result
 
-The call appends `agent.sandbox.recreated` when the new sandbox is made, and is then answered with `202`; the sandbox wakes after that. It is `409 conflict` while the sandbox is not lost.
+The call returns when the new sandbox is made, and the sandbox then starts. It gives `409 conflict`, reason `not_lost`, when the sandbox is not lost.
+
+| Comes back | Is gone |
+| --- | --- |
+| The agent's directory with its history, and its inbox addresses | Files in the workspace |
+| Its sessions with everything they show | `memory/` and changes that were not committed |
+| Messages that were waiting, which are delivered | What each harness remembers of its conversation |
+
+The setup script runs again. Each session goes on with a new conversation, and the agent is told so at its start.
 
 ## API reference
 

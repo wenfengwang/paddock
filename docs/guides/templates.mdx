@@ -1,71 +1,60 @@
 ---
 title: "Templates"
-description: "Publish a directory as a template and create agents from it: what a version holds, how to publish one, what each agent gets, and how agents hear of a newer version."
+description: "Publish a folder as a template, create agents from it, and bring the agents that exist up to date."
 ---
 
-A template is where an agent begins. You publish a directory once, and every agent you create from it starts with a copy of its files: the instructions, skills, model, webhooks and schedules. From then on the copy is the agent's own. You and the agent change it with [commits](/guides/agent-directory), and no two agents have to stay the same.
+A **template** is a folder that new agents start from. You publish it once, and every agent that you create from it gets a copy of its files: instructions, skills, tools, webhooks and schedules. From then on the copy is the agent's own.
 
-You do not need a template. An agent created without one starts almost empty, and you commit its files. Make a template when you create more than one agent of a kind, such as one for each customer.
+You do not need one for a single agent. Make a template when you create several of a kind, such as one for each customer.
 
-## Start one
+## Write one
 
 ```bash
-paddock init agents/support-bot
+paddock init support-bot
 ```
-
-This writes a directory that you can publish as it is:
 
 ```text
-agents/support-bot/
-  paddock.yaml         the list of everything that is on
-  AGENTS.md            the standing instructions
-  inbox/deploys.ts     a webhook
-  inbox/weekly.ts      a schedule
+support-bot/
+├── paddock.yaml        what is on
+├── AGENTS.md           the standing instructions
+└── inbox/
+    ├── deploys.ts      a webhook
+    └── weekly.ts       a schedule
 ```
 
-It has the layout of an [agent's directory](/guides/agent-directory#what-is-in-it), without the parts that Paddock writes. Change what you like, and add skills or more functions. [paddock.yaml](/guides/agent-directory#paddock-yaml) has every field. A template needs two of them: `name` and `harness`.
+It has the layout of [the `.paddock` folder](/guides/agent-directory#files). `paddock.yaml` needs a `name` and a `harness` here. Set `config.model` to a [model of your project](/guides/models), and change the rest as you like.
 
-| Flag | Meaning |
-| --- | --- |
-| `--name NAME` | The template's name. Without it, the directory's name, made `[a-z0-9-]` |
-| `--harness claude-code\|codex\|pi\|native` | The default harness. Without it, `claude-code` |
-| `--minimal` | Only `paddock.yaml` and `AGENTS.md` |
+`--harness codex` or `--harness pi` picks another harness, and `--minimal` leaves out the webhook and the schedule. `paddock init` never overwrites a file.
 
-`paddock init` never overwrites a file. For `--harness native`, add `model` and `permission_mode: bypass` under `config`, because [Native](/harnesses/native) does not run without them.
-
-## Publish a version
+## Publish it
 
 ```bash
-paddock templates create agents/support-bot --message "Ignore issues opened by bots"
+paddock templates create support-bot
 ```
 
-The first version of a name is `1`, and each new one takes the next number. A version never changes.
+```text
+created support-bot@1 (4 files)
+```
 
-- **What it holds.** `paddock.yaml`, every file it names, each skill's whole directory, what the inbox functions import, and `package.json` with its lock file. The command prints which files of the directory it left out, so you notice a skill you forgot to list.
-- **What is checked.** Everything a [commit](/guides/agent-directory#what-a-commit-has-to-pass) is checked for, but nothing runs: each function is bundled on your machine to find a mistake before anything is sent. Its types are not checked.
-- **What the message is for.** The agents made from an earlier version read it. Say what changed and why they would want it, in at most 16 KiB.
-- **When nothing changed**, there is no new version. The command prints the latest one and says that it is unchanged.
-- **Secrets.** A version lists the names of the secrets an agent needs, and holds no value.
+On the [local server](/platform/cli#local-server), add `--local` to this and every other command on this page but `paddock init`.
 
-A program can publish as well: [create a template version](/server-sdk/templates/create) with the server SDK.
+Publish again after a change, and the template gets version 2. A version never changes. Say with `--message` what is new, because the agents that exist read it.
 
-## Create an agent from it
+A version holds `paddock.yaml`, the files it names, and what the inbox functions import. The command prints the files that it left out, so you notice a skill that you forgot to list. It makes the same [checks](/guides/agent-directory#when-a-commit-is-refused) as a commit, except that it does not run your functions.
+
+## Create agents from it
 
 <CodeGroup>
 ```ts TypeScript
 import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
-const created = await paddock.project("prj_01h455vb4pex5vsknk084sn02q").agents.create({
+const agent = await paddock.project("prj_01h455vb4pex5vsknk084sn02q").agents.create({
   template: "support-bot",
   config: { env: { CUSTOMER: "acme" } },
   secrets: { SLACK_SIGNING_SECRET: { value: "slack_secret_example" } },
 });
-console.log(created.id, created.template);
-
-for await (const entry of paddock.agent(created.id).inbox.list()) {
-  console.log(entry.name, entry.url);
-}
+console.log(agent.id, agent.template);
 ```
 
 ```go Go
@@ -85,7 +74,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	created, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").Agents.Create(ctx, paddock.CreateAgentRequest{
+	agent, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").Agents.Create(ctx, paddock.CreateAgentRequest{
 		Template: paddock.Ptr("support-bot"),
 		Config:   &paddock.LayerConfigInput{Env: map[string]string{"CUSTOMER": "acme"}},
 		Secrets:  map[string]paddock.AgentSecretInput{"SLACK_SIGNING_SECRET": {Value: "slack_secret_example"}},
@@ -93,28 +82,28 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(created.ID, created.Template.Name, created.Template.Version)
-
-	for entry, err := range client.Agent(created.ID).Inbox.List(ctx, paddock.ListOptions{}) {
-		if err != nil {
-			log.Fatal(err)
-		}
-		if entry.URL != nil {
-			fmt.Println(entry.Name, *entry.URL)
-		}
-	}
+	fmt.Println(agent.ID, agent.Template.Name, agent.Template.Version)
 }
 ```
 </CodeGroup>
 
-- **The version.** `support-bot` takes the latest version, and `support-bot@3` takes that one.
-- **Secrets.** Every name under `secrets` in the template's `paddock.yaml` needs a value here. Without one, the create is `400 invalid_request`, and `details.missing` lists the names. See [Secrets](/guides/secrets).
-- **What differs for this agent.** `config` is a commit of yours on top of the template's files. Its `env` replaces the template's as a whole, so give every variable that the agent needs; `rules` does the same. Any other file you change with a commit afterwards.
-- **Webhooks and schedules.** When the template has inbox entries, the agent's sandbox starts right away, and each webhook gets an address of its own. Give it to the sender, for example the settings of this customer's Slack app. Only the function shows that an entry is a schedule, so until the sandbox has loaded it, in the first seconds, a schedule has an address too.
+- **`template`** takes the latest version, or a fixed one as `support-bot@3`.
+- **`secrets`** needs a value for every name that the template's `paddock.yaml` lists. The error names the missing ones.
+- **`config`** is what differs for this agent. Its `env` replaces the template's `env` as a whole.
 
-## When you publish a newer version
+Each webhook gets an address of its own in each agent. Read it with [`agent.inbox.list()`](/guides/inbox#webhooks).
 
-An agent that exists keeps what it has. A newer version is not merged for it, because by then the agent may have changed the same files for its own users. The agent is told, and decides itself. A session called `template` gets a message, within about ten minutes when the agent is awake, or else when it next wakes:
+From the command line, use `paddock agents create --template support-bot`. To try a template on GitHub without a clone, give its directory. This publishes it to your project first:
+
+```bash
+paddock agents create --url https://github.com/wenfengwang/paddock/tree/main/examples/basic
+```
+
+The repository has two templates to start from: [`basic`](https://github.com/wenfengwang/paddock/tree/main/examples/basic), a general agent, and [`hello`](https://github.com/wenfengwang/paddock/tree/main/examples/hello), which writes and runs one small script per request.
+
+## Update agents that exist
+
+A new version does not change an agent that exists, because the agent may have changed the same files. It is told instead, in a session named `template`, and decides what to take:
 
 ```text
 [Template support-bot has version 4. You have version 3]
@@ -125,13 +114,9 @@ Details: git -C ~/.paddock diff template-3 template-4
 Whether and how to follow is up to you. You have version 4 once template-4 is in your history, as after git -C ~/.paddock merge template-4.
 ```
 
-The second line is your message. Both versions are in the agent's repository as tags. So the agent sees what you changed with `git diff`, takes all of it with `git merge template-4`, which keeps its own changes, or writes only the part it wants.
+The second line is your `--message`. An agent that is awake hears of it within about ten minutes, and a sleeping one when it next wakes. An agent with [self-changes off](/guides/self-improvement#turn-it-off) is not told.
 
-- Publishing wakes no agent. One that slept through three versions hears of the last one only.
-- `agent.get()` returns `template` with the `name`, the `version` the agent has, and the `latest` there is. An agent has a version once its tag is in the history of the live commit. One that wrote only a part of it by hand still has the older version.
-- An agent whose [self-changes are off](/guides/agent-directory#turn-self-changes-off) gets no message. It stays as it is until you commit to it.
-
-**A change that every agent must have does not go through the template.** Commit it to each agent. This one moves every agent of the template to another model and leaves the rest of its files alone:
+**To change every agent for certain, commit to each one.** This moves all agents of a template to another model:
 
 <CodeGroup>
 ```ts TypeScript
@@ -175,17 +160,10 @@ func main() {
 ```
 </CodeGroup>
 
-Publish the change as a version too, so that new agents start with it.
+Publish the change as a version too, so that new agents start with it. `agent.template` shows the version that an agent has and the latest that there is.
 
-## Read and delete
+## List and delete
 
-`templates.list()` returns every template at its latest version, and `templates.get(name)` one of them. `templates.listVersions(name)` and `templates.getVersion(name, 3)` read older versions, `templates.listFiles(name, 3)` lists the files of one, and `templates.readFile(name, 3, path)` returns one of them. In the CLI, `paddock templates list` prints the templates, and `paddock templates get support-bot@3` a version with its secrets and its files.
+`paddock templates list` prints your templates, and `paddock templates get support-bot@3` prints the files and secrets of one version. `paddock templates delete support-bot` deletes the template with all its versions. The agents keep their copies.
 
-`templates.delete(name)` deletes a template with all its versions, and `templates.deleteVersion(name, 3)` one version. No agent is affected, because each has its own copy. The number of a deleted version is never used again. Delete a project's templates before you delete the project.
-
-## SDK pages
-
-- [Create a template version](/server-sdk/templates/create)
-- [List and get templates](/server-sdk/templates/list-and-get)
-- [Template versions](/server-sdk/templates/versions)
-- [Create an agent](/server-sdk/agents/create)
+Your backend can do all of this with the server SDK: [create](/server-sdk/templates/create), [list and get](/server-sdk/templates/list-and-get), and [versions](/server-sdk/templates/versions).

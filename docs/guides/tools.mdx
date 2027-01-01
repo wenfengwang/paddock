@@ -1,0 +1,111 @@
+---
+title: "Tools"
+description: "Give an agent MCP servers, plugins and skills, in paddock.yaml, from your code, or by asking the agent."
+---
+
+Every agent can run commands and edit files. You give it more with three kinds of tools:
+
+| | What it adds | Claude Code | Codex | Pi |
+| --- | --- | --- | --- | --- |
+| [MCP server](#mcp-servers) | Tools of another system, such as your issue tracker | Yes | Yes | Yes |
+| [Plugin](#plugins) | A package made for one harness | Yes | Yes | Yes |
+| [Skill](#skills) | Written steps for one kind of task | Yes | Yes | Yes |
+
+All of them are listed under `config` in [`paddock.yaml`](/guides/paddock-yaml), and every session has them from its next turn. You can also ask the agent, "add the MCP server of our issue tracker", and it commits the change itself. You supply the keys that a tool needs, as [secrets](/guides/secrets).
+
+To add a tool to one session only, see [Configuration](/guides/configuration#one-session).
+
+## MCP servers
+
+An MCP server is either an address (`http`) or a program in the sandbox (`stdio`):
+
+```yaml paddock.yaml
+harness: claude-code
+instructions: AGENTS.md
+config:
+  mcp_servers:
+    - name: tracker
+      kind: http
+      url: https://mcp.example.com/mcp
+      headers:
+        Authorization: Bearer ${secrets.TRACKER_TOKEN}
+    - name: database
+      kind: stdio
+      command: npx
+      args: ["-y", "@acme/database-mcp"]
+      env:
+        DATABASE_URL: ${secrets.DATABASE_URL}
+secrets:
+  - name: TRACKER_TOKEN
+  - name: DATABASE_URL
+```
+
+`${secrets.NAME}` takes the value of a secret, in `url`, `headers`, `args` and `env`. Never write a key into the file: the agent can read it, and it stays in the history.
+
+From the command line, one server is one command, and the change is a commit like any other:
+
+```bash
+paddock config mcp set tracker '{"kind":"http","url":"https://mcp.example.com/mcp"}' --agent AGENT
+```
+
+**When a server does not work**, the session runs without its tools. The error is in `status/agent.json`, where the agent finds it:
+
+```json
+{ "name": "tracker", "state": "failed", "error": "getaddrinfo ENOTFOUND mcp.example.com" }
+```
+
+- A URL is `https`, or `http` to `localhost`, `127.0.0.1` or `::1`.
+- `http` means streamable HTTP. If a server also has an older SSE address, give the streamable one, often `/mcp`. Only Claude Code can use an SSE address.
+- The name `paddock` is taken. That server gives every session two tools: `session_send` sends a message to another session of the agent, and `inbox_rerun` runs [failed events](/guides/inbox#when-a-function-fails) again.
+
+## Plugins
+
+A plugin is made for one harness. On Claude Code and Codex it comes from a **marketplace**, a public Git repository that you list beside it:
+
+```yaml paddock.yaml
+harness: claude-code
+instructions: AGENTS.md
+config:
+  marketplaces:
+    - name: acme
+      source: acme/agent-plugins
+  plugins:
+    - name: release-tools
+      source: acme
+```
+
+The `source` of a marketplace is `owner/repo` on GitHub, or the URL of a Git repository. A plugin without a `source` comes from the harness's own marketplace.
+
+Pi has no marketplaces. There, the `source` of a plugin is a package, such as `npm:name`.
+
+## Skills
+
+A skill is a directory with a `SKILL.md`: when to use it, and the steps. The model sees the description, and reads the rest when a task needs it.
+
+```markdown skills/release/SKILL.md
+---
+name: release
+description: How to cut a release of acme/web. Use it when someone asks for a release.
+---
+
+1. Run `npm test`. Stop if a test fails.
+2. Raise the version in `package.json` and commit.
+3. Tag the commit with `v` and the version, and push the tag.
+```
+
+List it in `paddock.yaml` under the same name, and commit both files:
+
+```yaml paddock.yaml
+harness: claude-code
+instructions: AGENTS.md
+config:
+  skills:
+    - name: release
+      path: skills/release
+```
+
+The directory can also hold scripts and other files that the steps use. An agent can write skills itself: after it has done something once, ask it to save the steps as a skill.
+
+## Turn a tool off
+
+Set `enabled: false` on an MCP server, a plugin or a skill to keep it in the file without using it.

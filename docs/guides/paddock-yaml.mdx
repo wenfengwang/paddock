@@ -1,0 +1,139 @@
+---
+title: "paddock.yaml reference"
+sidebarTitle: "paddock.yaml"
+description: "Every field of paddock.yaml: the harness, instructions, config, secrets and inbox entries of an agent or a template."
+---
+
+`paddock.yaml` is at the root of the [`.paddock` folder](/guides/agent-directory) and lists everything that is on. Every field is optional unless the table says otherwise, and an unknown field is refused. Paths are relative to the folder and stay inside it.
+
+```yaml paddock.yaml
+name: code-maintainer
+description: Maintains Acme's web app
+harness: claude-code
+instructions: AGENTS.md
+environment:
+  setup: setup.sh
+config:
+  model: claude-opus-5-5
+  effort: high
+  permission_mode: workspace
+  rules:
+    allow: ["Bash(npm *)"]
+    deny: ["Bash(git push --force*)"]
+  env:
+    NODE_ENV: production
+  mcp_servers:
+    - name: docs
+      kind: http
+      url: https://mcp.example.com/mcp
+      headers:
+        Authorization: Bearer ${secrets.DOCS_TOKEN}
+  marketplaces:
+    - name: acme
+      source: acme/agent-plugins
+  plugins:
+    - name: release-tools
+      source: acme
+  skills:
+    - name: release
+      path: skills/release
+  ask_user_timeout: 3600
+secrets:
+  - name: DOCS_TOKEN
+    description: Reads the internal docs
+inbox:
+  deploys: inbox/deploys.ts
+  weekly: inbox/weekly.ts
+```
+
+## Top level
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `name` | [Name](#names) | The name of a [template](/guides/templates), which requires it. It changes nothing in an agent's own folder |
+| `description` | Text, at most 1,000 characters | What a template is for. It changes nothing in an agent's own folder |
+| `harness` | `claude-code`, `codex`, `pi` or `native` | The harness of a session that is created without one. Required in a template, and when `inbox` has an entry |
+| `instructions` | Path | The Markdown file with the standing instructions |
+| `environment.setup` | Path | A [script](/guides/agent-directory#setup-script) that prepares a new sandbox |
+| `config` | [Mapping](#config) | What every session runs with |
+| `secrets` | [List](#secrets) | The names of the secrets that the agent uses |
+| `inbox` | Name to path, at most 100 | The [webhooks and schedules](/guides/inbox). Each path is a `.ts`, `.mts`, `.js` or `.mjs` file |
+
+## config
+
+A session can have [values of its own](/guides/configuration#one-session) that go before these. A field that a harness does not have fails for sessions of that harness only.
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `model` | Model ID | The model, by its ID in your project's [catalog](/guides/models) |
+| `small_model` | Model ID | The model of small background tasks. Claude Code only |
+| `effort` | `low`, `medium`, `high`, `xhigh` or `max` | How much the model thinks. A model may offer only some of them |
+| `speed` | `standard` or `fast` | The model's speed, where it has more than one |
+| `permission_mode` | `bypass`, `auto` or `workspace` | What runs without asking. Pi and Paddock Harness have only `bypass`. See [Permission modes](/guides/permission-modes) |
+| `rules.allow`, `rules.deny` | Lists of text | What runs without asking, and what never runs, in the harness's own syntax. Claude Code and Codex only |
+| `env` | Names to text | [Environment variables](#environment-variables) |
+| `mcp_servers` | [List](#mcp-servers) | MCP servers |
+| `marketplaces` | [List](#plugins-and-marketplaces) | Where plugins come from. Claude Code and Codex only |
+| `plugins` | [List](#plugins-and-marketplaces) | Plugins of the harness. Not on Paddock Harness |
+| `skills` | [List](#skills) | Skills |
+| `ask_user_timeout` | Seconds, at least 1 | How long a [question](/guides/questions) waits for its answer. Without it, 86,400, which is 24 hours |
+
+### Environment variables
+
+`env` sets variables for the agent's sessions, its terminal and its functions. A name has at most 128 letters, digits and `_`, and does not start with a digit. A value is plain text of at most 16 KiB.
+
+A value cannot refer to a secret, because each secret is already a variable of its own name. These names are refused, because Paddock sets them:
+
+- `HOME`, `PATH`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`
+- `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL`
+- `OPENAI_API_KEY`, `OPENAI_BASE_URL`
+- Every name that starts with `PADDOCK_`
+
+### MCP servers
+
+| Field | For | Meaning |
+| --- | --- | --- |
+| `name` | Both | Required. A [name](#names) other than `paddock` |
+| `kind` | Both | Required. `stdio` starts a program in the sandbox, and `http` calls an address |
+| `command` | `stdio` | Required. The program |
+| `args` | `stdio` | Its arguments |
+| `env` | `stdio` | Environment variables of this program alone |
+| `url` | `http` | Required. `https`, or `http` to `localhost`, `127.0.0.1` or `::1` |
+| `headers` | `http` | Headers of every request |
+| `enabled` | Both | `false` turns the server off |
+
+`args`, `env`, `url` and `headers` take the value of a secret as `${secrets.NAME}`. Write `$${` for a literal `${`.
+
+### Plugins and marketplaces
+
+| Field of a plugin | Meaning |
+| --- | --- |
+| `name` | Required. Its name in the marketplace: 1 to 128 letters, digits, `_`, `.` and `-` |
+| `source` | The name of a marketplace. Without it, the harness's own. On Pi, the package's source, such as `npm:name` |
+| `enabled` | `false` turns the plugin off |
+
+| Field of a marketplace | Meaning |
+| --- | --- |
+| `name` | Required. The [name](#names) that plugins refer to |
+| `source` | Required. A public Git repository: `owner/repo` on GitHub, or its URL, such as `https://github.com/acme/plugins` |
+
+### Skills
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Required. The [name](#names) of the skill, the same as in its `SKILL.md` |
+| `path` | Required. The directory that holds its `SKILL.md` |
+| `enabled` | `false` turns the skill off |
+
+## secrets
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Required. The name of the secret, which is also its environment variable |
+| `description` | What it is for, for whoever sets the value |
+
+The file holds only names. You set each value [on the agent](/guides/secrets). A name is in `secrets` or in `config.env`, not in both.
+
+## Names
+
+The name of a template, an inbox entry, a skill, an MCP server or a marketplace is 1 to 64 lowercase letters, digits and `-`. It neither starts nor ends with `-`, and no two entries of a list share one.

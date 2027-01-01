@@ -7,11 +7,10 @@ paddock's user-facing documentation at docs.paddockai.dev: a [Mintlify](https://
 | Need | Start here |
 |---|---|
 | Navigation, tabs, theme, and the API reference's endpoints | [docs.json](docs.json) |
-| The Platform tab: get started, build, patterns, harnesses, reference | [index.mdx](index.mdx), [quickstart.mdx](quickstart.mdx), [concepts.mdx](concepts.mdx), [guides/](guides/), [patterns/](patterns/), [harnesses/](harnesses/), [platform/](platform/) |
-| The Frontend SDK tab: the client | [frontend-sdk/](frontend-sdk/) |
+| The Documentation tab: get started, build an agent, build an app, harnesses and models, sandbox, run Paddock, patterns, reference | [index.mdx](index.mdx), [quickstart.mdx](quickstart.mdx), [concepts.mdx](concepts.mdx), [react-quickstart.mdx](react-quickstart.mdx), [guides/](guides/), [patterns/](patterns/), [harnesses/](harnesses/), [platform/](platform/) |
+| The Frontend SDK tab: the client and the React hooks | [frontend-sdk/](frontend-sdk/) |
 | The Server SDK tab, by API area | [server-sdk/](server-sdk/) |
 | The API reference: its introduction and the page on inbox addresses, which are not part of the API | [api-reference/](api-reference/) |
-| Examples | [examples/](examples/) |
 | The checks of every code sample | [test/](test/) |
 
 ## Rules
@@ -22,9 +21,16 @@ paddock's user-facing documentation at docs.paddockai.dev: a [Mintlify](https://
 - **Handwritten SDK pages.** The pages under `frontend-sdk/` and `server-sdk/` are written by hand, never generated from Go doc, TypeDoc, or docstrings.
 - **Mintlify config.** Keep `docs.json` to the schema at `https://mintlify.com/docs.json` (`mint validate` rejects unknown keys); a new page goes into `navigation` or it is hidden. The theme is Mintlify's default; its colors, logo (`logo/`), and favicon are the website's. Files that are not pages are listed in `.mintignore`.
 
+## Writing
+
+- **One owner for each fact.** A guide says what to do and why; the reference page of a field, command, hook, limit or call owns its details, and other pages link there.
+- **The reader has never seen Paddock.** Define a term at first use and keep to it. Lead with the task and a working sample, then what the reader needs to know; edge cases come last. Short sentences, at most four in a paragraph.
+- **Nothing but the present.** No history, no design reasoning, no names of internal components unless the reader operates them.
+- **Claude Code, Codex and Pi lead.** Paddock Harness is experimental: it has its own page and its place in reference tables, not in introductions.
+
 ## Code Samples
 
-- **Complete files.** Every sample is a complete file a reader can copy and run: its header (`package main` in Go, the imports in TypeScript), every import, the client it constructs, and an entry point (`func main` in Go; top-level code in TypeScript). A name the reader supplies, such as the function that fetches a token from their backend, is declared with `declare function`. It never relies on a name declared elsewhere. The checks enforce this on every page outside `examples/`.
+- **Complete files.** Every sample is a complete file a reader can copy and run: its header (`package main` in Go, the imports in TypeScript), every import, the client it constructs, and an entry point (`func main` in Go; top-level code in TypeScript). A name the reader supplies, such as the function that fetches a token from their backend, is declared with `declare function`. It never relies on a name declared elsewhere. The checks enforce this on every page.
 - **Language tabs.** A server-side sample is one `<CodeGroup>` with TypeScript and Go tabs, in that order, fenced as `ts TypeScript` and `go Go`. A sample of what only the TypeScript SDK has, such as the handle tree, session views and watches, is one `ts` block. Text that differs by language goes in `<Tabs>` with the same two titles. Frontend samples are `ts` on `@paddockai/client`, or `tsx` on `@paddockai/react` for a React component, and a client page may show the backend route that mints its tokens as `ts` on `@paddockai/server`.
 - **Functions of an agent.** A sample of an inbox function is one block titled with its path, `ts inbox/<name>.ts`, without type annotations, as an agent writes it: paddock runs functions without checking their types. The checks read its default export as a `Handler` of `@paddockai/primitives/sources`. Where [design/spec/351](../design/spec/351-agent-directory.md) section 5 has the same function, the sample is its code word for word.
 - **No comments.** Samples carry no comments; what a reader needs goes in the text around them.

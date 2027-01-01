@@ -1,0 +1,67 @@
+---
+title: "Scrolling"
+description: "Keep the newest text in view while the agent writes, and load earlier turns without a jump, with useStickToBottom."
+---
+
+`useStickToBottom()` from `@paddockai/react-dom` makes a message list behave as people expect. It follows the newest text, stops when someone scrolls up to read, and loads earlier turns near the top.
+
+```tsx message-list.tsx
+"use client";
+
+import { useRef } from "react";
+import { useTimeline, type Entry } from "@paddockai/react";
+import { useStickToBottom } from "@paddockai/react-dom";
+
+declare function Row(props: { entry: Entry }): React.ReactNode;
+
+export function MessageList() {
+  const viewport = useRef<HTMLDivElement>(null);
+  const { viewportProps, contentRef, loadMoreProps, following, scrollToBottom } = useStickToBottom(viewport);
+  const { entries } = useTimeline();
+  return (
+    <>
+      <div ref={viewport} {...viewportProps} aria-label="Messages" style={{ height: 480, overflowY: "auto" }}>
+        <div ref={contentRef}>
+          <button {...loadMoreProps}>Load earlier messages</button>
+          {entries.map((entry) => (
+            <div key={entry.id}>
+              <Row entry={entry} />
+            </div>
+          ))}
+        </div>
+      </div>
+      {!following && <button onClick={scrollToBottom}>Jump to the newest</button>}
+    </>
+  );
+}
+```
+
+Two things must hold:
+
+- The element in `viewport` is the one that scrolls. It needs a limited height and `overflow-y: auto`.
+- The rows are direct children of the element with `contentRef`. Only the button may come before them.
+
+## useStickToBottom
+
+`useStickToBottom(scrollRef, { threadId })` must be inside a `SessionScope`. Without `threadId` it follows the main conversation. Give a thread's ID for the list of a [subagent](/frontend-sdk/react/conversation#usethread).
+
+It returns a `StickToBottom`:
+
+| Field | Meaning |
+| --- | --- |
+| `contentRef` | The `ref` of the element around the rows |
+| `viewportProps` | Props for the scrolling element. They make it reachable by keyboard and tell screen readers that it is a log |
+| `loadMoreProps` | Props for a button that loads earlier turns. It is hidden when there are none |
+| `following` | Whether the list follows the newest text |
+| `scrollToBottom()` | Goes to the bottom and follows again |
+
+## How it behaves
+
+- **It follows** from the start, and whenever the content grows.
+- **It stops** when the person scrolls up, by wheel, touch or keyboard.
+- **It follows again** when they scroll back to the bottom, press End, or send a message with `useComposer()`, and after `scrollToBottom()`.
+- **It loads earlier turns** when they scroll near the top. What they are reading stays in place.
+
+The button does the same as scrolling to the top, for people who use a keyboard or a screen reader. Scrolling is never animated.
+
+On React Native, use the platform's list instead, such as an inverted `FlatList` with `loadMore` of `useTimeline()` in `onEndReached`.

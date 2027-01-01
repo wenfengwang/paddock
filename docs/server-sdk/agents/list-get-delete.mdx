@@ -1,9 +1,10 @@
 ---
-title: "List, get, update, and delete agents"
-description: "List the project's agents, read one, change its metadata, its self-changes switch, its sandbox provider and its idle sleep, and delete it with its log."
+title: "List, get, update and delete agents"
+sidebarTitle: "List, get, update, delete"
+description: "Find the agents of a project, read one, change its metadata and sandbox settings, and delete it."
 ---
 
-An `Agent` says what the agent is, which version of its directory runs, and what its sandbox does now; [Create an agent](/server-sdk/agents/create#result) lists its fields. `update` changes what belongs to the agent but is not in its directory. The directory's files change with [commits](/server-sdk/agents/commits).
+Use these calls to show your agents, attach your own data to them, and remove them. What an agent is, such as its instructions, changes with a [commit](/server-sdk/agents/commits) instead.
 
 ## Example
 
@@ -12,13 +13,11 @@ An `Agent` says what the agent is, which version of its directory runs, and what
 import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
-for await (const a of paddock.project("prj_01h455vb4pex5vsknk084sn02q").agents.list()) {
-  console.log(a.id, a.commit, a.sandbox.state);
-}
+for await (const a of paddock.project("prj_01h455vb4pex5vsknk084sn02q").agents.list()) console.log(a.id, a.metadata, a.sandbox.state);
 
 const handle = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
-const agent = await handle.update({ metadata: { title: "Login fix", draft: null }, selfEdit: false, idleSleepSeconds: null });
-console.log(agent.metadata, agent.selfEdit, agent.sandbox.idleSleepSeconds);
+const agent = await handle.update({ metadata: { title: "Login fix", draft: null }, idleSleepSeconds: 900 });
+console.log(agent.metadata, (await handle.get()).sandbox.state);
 await handle.delete();
 ```
 
@@ -39,16 +38,23 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	agent, err := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Update(ctx, paddock.UpdateAgentRequest{
+	for a, err := range client.Project("prj_01h455vb4pex5vsknk084sn02q").Agents.List(ctx, paddock.AgentListOptions{}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(a.ID, a.Metadata, a.Sandbox.State)
+	}
+
+	handle := client.Agent("agt_01h455vb4pex5vsknk084sn02q")
+	agent, err := handle.Update(ctx, paddock.UpdateAgentRequest{
 		Metadata:         paddock.Set(map[string]any{"title": "Login fix", "draft": nil}),
-		SelfEdit:         paddock.Set(false),
-		IdleSleepSeconds: paddock.Null[int64](),
+		IdleSleepSeconds: paddock.Set[int64](900),
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(agent.Metadata, agent.SelfEdit)
-	if err := client.Agent(agent.ID).Delete(ctx); err != nil {
+	fmt.Println(agent.Metadata)
+	if err := handle.Delete(ctx); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -59,14 +65,25 @@ func main() {
 
 | Call | Meaning |
 | --- | --- |
-| `project.agents.list()` | The project's agents, newest first. In a list, `sandbox.holds` is always `null` |
-| `agent.get()` | One agent, with its sandbox as it is now |
-| `agent.update({ metadata, selfEdit, sandboxProvider, idleSleepSeconds })` | Changes what you give and leaves the rest |
-| `metadata` | Merges into the agent's: keys up to 128 bytes, the whole object up to 16 KiB by default. `null` removes a key |
-| `selfEdit` | Whether the agent may change its own directory. `false` [takes effect at once](/guides/agent-directory#turn-self-changes-off) |
-| `sandboxProvider` | The [sandbox provider](/guides/sandbox-providers) of the agent's next sandbox. The one it has stays. An SSH provider that another agent uses is `409 conflict(sandbox_provider_in_use)` |
-| `idleSleepSeconds` | The agent's own idle sleep: 300 to 86,400 seconds, or `0` for never. `null` brings back the provider's |
-| `agent.delete()` | Deletes the agent, its directory, its log and its sessions. Its [inbox addresses](/api-reference/inbox-addresses) answer `404` and its client tokens stop working at once, and its id is never used again. A webhook you registered with a platform stays registered there. Watches and streams following it end with `end`, reason `deleted`. It does not wait for the sandbox: Paddock deletes that afterwards, and until then it is one of its provider's [orphans](/guides/sandbox-providers#orphans), so an agent whose provider cannot be reached is deleted all the same |
+| `project.agents.list()` | The project's agents, newest first |
+| `agent.get()` | One agent |
+| `agent.update(request)` | Changes the fields you give |
+| `agent.delete()` | Deletes the agent with its directory, its sessions, its log and its sandbox |
+
+`update` takes these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `metadata` | Merged into the agent's. A key set to `null` is removed. At most 16 KiB in all by default |
+| `selfEdit` | Whether the agent may [change itself](/guides/self-improvement#turn-it-off) |
+| `idleSleepSeconds` | 300 to 86,400, `0` for never, or `null` for the provider's |
+| `sandboxProvider` | Where the agent's next sandbox runs. The sandbox it has stays where it is |
+
+## Result
+
+`get`, `update` and `list` return an [`Agent`](/server-sdk/agents/create#result).
+
+A deleted agent's [inbox addresses](/api-reference/inbox-addresses) answer `404` and its client tokens stop working at once. Remove the webhooks you registered with other services yourself. Paddock deletes the sandbox a little later, also when its provider cannot be reached at the moment.
 
 ## API reference
 

@@ -1,9 +1,9 @@
 ---
 title: "List and get templates"
-description: "List the project templates at their latest versions and read one."
+description: "List the templates of a project and read one, each at its latest version."
 ---
 
-A template is read at its latest version. To create an agent, name a version as `name@N`, or the template alone, `name`, for the latest one.
+List the templates your project can create agents from, for example to offer them in your app.
 
 ## Example
 
@@ -13,11 +13,10 @@ import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
 const templates = paddock.project("prj_01h455vb4pex5vsknk084sn02q").templates;
-for await (const t of templates.list()) {
-  console.log(`${t.name}@${t.version}`, t.harness, t.model);
-}
-const latest = await templates.get("code-maintainer");
-console.log(`${latest.name}@${latest.version}`, latest.message);
+for await (const t of templates.list()) console.log(`${t.name}@${t.version}`, t.description);
+
+const one = await templates.get("code-maintainer");
+console.log(one.harness, one.model, one.message);
 ```
 
 ```go Go
@@ -37,21 +36,19 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	for t, err := range client.Project("prj_01h455vb4pex5vsknk084sn02q").Templates.List(ctx, paddock.ListOptions{}) {
+	templates := client.Project("prj_01h455vb4pex5vsknk084sn02q").Templates
+	for t, err := range templates.List(ctx, paddock.ListOptions{}) {
 		if err != nil {
 			log.Fatal(err)
 		}
-		model := "the harness's default model"
-		if t.Model != nil {
-			model = *t.Model
-		}
-		fmt.Printf("%s@%d %s %s\n", t.Name, t.Version, t.Harness, model)
+		fmt.Printf("%s@%d\n", t.Name, t.Version)
 	}
-	latest, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").Templates.Get(ctx, "code-maintainer")
+
+	one, err := templates.Get(ctx, "code-maintainer")
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Printf("%s@%d %s\n", latest.Name, latest.Version, latest.CreatedAt)
+	fmt.Println(one.Harness, one.CreatedAt)
 }
 ```
 </CodeGroup>
@@ -60,12 +57,18 @@ func main() {
 
 | Call | Meaning |
 | --- | --- |
-| `list` | Every template of the project, each at its latest version |
-| `get(name)` | One template at its latest version |
+| `list()` | Every template of the project, at its latest version |
+| `get(name)` | One template, at its latest version |
 
 ## Result
 
-A `Template` is `{ name, version, harness, model, description, digest, createdAt, message }`. `message` is what the publisher said changed in this version, or `null`.
+| Field of a `Template` | Meaning |
+| --- | --- |
+| `name`, `description` | From its `paddock.yaml` |
+| `version` | The latest version's number |
+| `harness`, `model` | What its agents run. `model` is `null` when the template names none |
+| `message` | What the publisher said changed, or `null` |
+| `digest`, `createdAt` | The digest of the files, and when the version was made |
 
 ## API reference
 

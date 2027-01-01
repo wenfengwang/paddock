@@ -1,61 +1,73 @@
 ---
-title: "Overview"
-description: "@paddockai/client: the Paddock API from a browser or an app, through agent and session handles, with client tokens your backend mints per scope."
+title: "Frontend SDK"
+sidebarTitle: "Overview"
+description: "Show agents and talk to them from a browser or a mobile app, with a TypeScript client and React hooks."
 ---
 
-A browser or a mobile app never holds the deployment credential. Your backend mints short-lived [client tokens](/platform/authentication#client-tokens) with the server SDK, and `@paddockai/client` uses them to call the part of the API a token may call: it reads an agent and its sandbox state, creates and lists sessions, sends with or without attachments, stops, compacts and answers, watches a session's view and an agent's changes, and, with the grants, reads and writes files and attaches terminals.
+The Frontend SDK connects your user interface directly to Paddock. Your backend only hands out short-lived **client tokens**, so your credential never reaches a browser.
 
-The client has the same shape as the [server SDK](/server-sdk/overview), with a subset of it. It follows the resource tree:
+| Package | Use it for |
+| --- | --- |
+| `@paddockai/client` | Any frontend: reading, sending, and watching sessions live |
+| `@paddockai/react` | React and React Native: hooks that hold a session's state and keep it current |
+| `@paddockai/react-dom` | React in a browser: hooks for scrolling and for the message box |
 
-```text
-client.agent(agentId)      get, watch, usage, models, harnesses,
-                           sessions (create, list, watch, follow),
-                           session(id), files, terminals
-client.session(sessionId)  get, view, update, delete, send, stop, compact, answer,
-                           history, getTurn, threads, getThread, tasks, getTask,
-                           watch, readAttachment, usage, config
-```
+<Columns cols={2}>
+  <Card title="React quickstart" icon="react" href="/react-quickstart">
+    Build a chat in a Next.js app
+  </Card>
+  <Card title="Installation" icon="download" href="/frontend-sdk/installation">
+    Packages, requirements and React Native
+  </Card>
+</Columns>
 
-`client.agent(id)` and `client.session(id)` are local handles: making one sends no request and gets no token. A read returns plain data with no methods, true at the moment of the read; for state that stays current, use `watch`. Agent ids and session ids are unique across a deployment, so a handle needs no agent first. The client knows no project: it serves your app's end users, who work with agents and sessions, while a project is your unit as the operator. Project-wide data, such as the sessions across agents, the project's model catalog and its usage, is read by your backend with the server SDK. The client has no raw events and none of the agent's management: those are the server SDK's too.
+## A first example
 
-One `PaddockClient` serves a whole front end and any number of agents and sessions. Each token is valid for a set of agents or one session, so the client asks your `token(scope)` callback for the scope of each call, and keeps, refreshes and replaces one token per scope; see [Connect with client tokens](/frontend-sdk/client/connect).
-
-Paddock serves each session's view, its threads, turns, items, tasks and questions, and pushes it with `watch`: the client folds no log, and neither does your app. The view carries facts only; labels, how a tool is shown, grouping and layout are your app's.
-
-## A minimal example
+Your backend needs a [route that returns client tokens](/frontend-sdk/client/connect#the-backend-route). Then a browser can send a message and print the answer:
 
 ```ts chat.ts
-import { PaddockClient, PaddockError, newMessageId, type ClientToken, type Item, type TokenScope } from "@paddockai/client";
+import { PaddockClient, newMessageId, type ClientToken, type TokenScope } from "@paddockai/client";
 
 async function token(scope: TokenScope): Promise<ClientToken> {
   const res = await fetch("/api/paddock-token", { method: "POST", body: JSON.stringify(scope) });
-  if (res.status === 403) {
-    throw new PaddockError({ status: 403, code: "forbidden", message: "Access denied", retryable: false });
-  }
   if (!res.ok) throw new Error(`token: ${res.status}`);
   return (await res.json()) as ClientToken;
 }
 
 const client = new PaddockClient({ baseUrl: "https://paddock.example.com", token });
-
 const session = client.session("ses_01h455vb4pex5vsknk084sn02q");
-const watch = session.watch();
-await session.send({ text: "What did you change?", messageId: newMessageId() });
 
-const print = (item: Item) => {
-  if (item.message?.kind === "assistant.text") console.log(item.message.text);
-};
+const watch = session.watch();
+await session.send({ messageId: newMessageId(), text: "What did you change?" });
 
 for await (const update of watch) {
-  if (update.kind === "snapshot") update.session.turns.forEach((turn) => turn.items.forEach(print));
-  if (update.kind === "item") print(update.item);
+  if (update.kind === "item" && update.item.message?.kind === "assistant.text") {
+    console.log(update.item.message.text);
+  }
 }
 ```
 
-## Pages
+## What the client can do
 
-- [Installation](/frontend-sdk/installation)
-- [Connect with client tokens](/frontend-sdk/client/connect)
-- [Send, stop, and answer](/frontend-sdk/client/send-and-stop)
-- [Watch sessions and agents](/frontend-sdk/client/live-state)
-- [Files and terminals](/frontend-sdk/client/files)
+Make one `PaddockClient` for your whole app. From it you get handles. Making a handle sends no request.
+
+| On `client.agent(id)` | |
+| --- | --- |
+| `get()`, `watch()` | The agent and its sandbox, [once or live](/frontend-sdk/client/live-state#watch-an-agent) |
+| `sessions.create()` | [Start a session](/frontend-sdk/client/send-and-stop#start-a-session) |
+| `sessions.list()`, `.follow()`, `.watch()` | [The agent's sessions](/frontend-sdk/client/live-state#watch-the-sessions-of-an-agent) |
+| `session(id)` | A session handle that uses the agent's token |
+| `files`, `terminals` | [Files and terminals](/frontend-sdk/client/files) |
+| `models()`, `harnesses()` | The models it can use, and the commands and subagents each harness offers |
+| `usage()` | What it [used](/guides/usage) |
+
+| On `client.session(id)` | |
+| --- | --- |
+| `watch()`, `view()`, `get()` | [The session, live or once](/frontend-sdk/client/live-state) |
+| `history()`, `threads()`, `tasks()`, `getTurn()`, `getThread()`, `getTask()` | [Older and single objects](/frontend-sdk/client/live-state#read-older-turns) |
+| `send()`, `stop()`, `compact()`, `answer()` | [Talk to the agent](/frontend-sdk/client/send-and-stop) |
+| `readAttachment()` | [A file sent with a message](/guides/attachments) |
+| `update()`, `delete()`, `config` | [Change or delete the session](/frontend-sdk/client/send-and-stop#change-or-delete-a-session) |
+| `usage()` | What it [used](/guides/usage) |
+
+Everything else belongs to your backend and the [server SDK](/server-sdk/overview): creating agents, commits, secrets, running commands, the raw event log, and lists across agents.

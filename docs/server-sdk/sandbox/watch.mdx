@@ -1,9 +1,9 @@
 ---
-title: "File watch"
-description: "Stream the changes to the files under a path of an agent's sandbox, with a resync after every gap."
+title: "Watch files"
+description: "Get a notice each time a file changes in an agent's sandbox, to keep a file tree or a preview current."
 ---
 
-A file watch streams the changes under a path, the workspace by default. Its first frame, and the first after any gap, is a resync: read again what you show. It neither wakes the sandbox nor keeps it awake. See [File watch](/guides/sandbox#file-watch).
+Watch a directory while the agent works in it, and update what you show. The [watch](/guides/sandbox#file-watch) does not wake the sandbox and does not keep it awake.
 
 ## Example
 
@@ -12,12 +12,10 @@ A file watch streams the changes under a path, the workspace by default. Its fir
 import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
-const watch = paddock.agent("agt_01h455vb4pex5vsknk084sn02q").files.watch({ path: "app" });
-for await (const event of watch) {
-  if (event.kind === "change" && event.change === "deleted") {
-    console.log("gone:", event.path);
-    watch.close();
-  }
+const files = paddock.agent("agt_01h455vb4pex5vsknk084sn02q").files;
+for await (const event of files.watch({ path: "app" })) {
+  if (event.kind === "resync") console.log("read the directory again");
+  if (event.kind === "change") console.log(event.change, event.path, event.to);
 }
 ```
 
@@ -38,13 +36,15 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	for ev, err := range client.Agent("agt_01h455vb4pex5vsknk084sn02q").Files.Watch(ctx, "app") {
+	for event, err := range client.Agent("agt_01h455vb4pex5vsknk084sn02q").Files.Watch(ctx, "app") {
 		if err != nil {
 			log.Fatal(err)
 		}
-		if ev.Change != nil && ev.Change.Change == "deleted" {
-			fmt.Println("gone:", ev.Change.Path)
-			break
+		if event.Resync {
+			fmt.Println("read the directory again")
+		}
+		if event.Change != nil {
+			fmt.Println(event.Change.Change, event.Change.Path)
 		}
 	}
 }
@@ -55,11 +55,17 @@ func main() {
 
 | Parameter | Meaning |
 | --- | --- |
-| `path` | Relative to the workspace or absolute; default the workspace |
+| `path` | The directory, relative to the workspace or absolute. Default: the workspace |
+| `signal` | Ends the watch. You can also call `close()` on it. In Go, cancel the context or break out of the loop |
 
 ## Result
 
-Events: `resync`, and `change` with `{ path, change, to }`, `change` `created`, `modified`, `deleted`, or `moved`; both paths are absolute. Changes are coalesced per path over 100 ms. The SDKs reconnect a dropped watch, starting again with a resync.
+| Event | What to do |
+| --- | --- |
+| `resync` | Read the directory again with [`files.list`](/server-sdk/sandbox/files). It is the first event, and comes again after each gap, such as a lost connection |
+| `change` | Apply `change` to `path`: `created`, `modified`, `deleted`, or `moved` with the new path in `to` |
+
+Paths are absolute. Several changes to one path within 100 ms arrive as one.
 
 ## API reference
 

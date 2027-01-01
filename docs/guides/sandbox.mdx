@@ -1,52 +1,40 @@
 ---
-title: "Sandbox primitives"
-description: "Read the agent's sandbox state and idle sleep, and run commands, open terminals that outlive their clients, and watch files in it, the same machine the agent works in."
+title: "Sandbox"
+description: "See when an agent's sandbox sleeps and wakes, and run commands, open terminals and watch files in the machine the agent works in."
 ---
 
-## The agent sandbox
+Every agent has one **sandbox**: a Linux machine with its files and tools, shared by all its sessions. Paddock creates it when the agent first needs it, puts it to sleep when it is idle, and deletes it with the agent. Your application can work in the same sandbox: run a command, open a terminal, watch files.
 
-Every agent has exactly one sandbox, shared by all its sessions, and Paddock manages its whole life: it creates it on the agent's sandbox provider when the agent first needs it, wakes it when there is work or an operation below, puts it to sleep when it has been idle, and destroys it with the agent. There is no call to wake or sleep it. You read it as the agent's read-only `sandbox` field, from `agent.get()`, and `agent.watch()` pushes the agent each time it changes:
+To choose where sandboxes run, see [Sandbox providers](/guides/sandbox-providers). To read and write files, see [Files](/guides/files).
 
-| Field | Meaning |
+## Sleep and wake
+
+You never start or stop a sandbox. It sleeps when it has had no work for its [idle sleep](/guides/sandbox-providers#idle-sleep), and wakes for the next message, webhook, schedule, file operation, command or terminal. Its files are always kept. On E2B and InstaBox its running processes are kept too; on an SSH machine and the local server a sleep ends them.
+
+Work is a queued message, a running turn, subagent or task, and a webhook or schedule event that waits. A question that waits for a person is not work, so the sandbox may sleep until the answer comes.
+
+`agent.get()` returns the sandbox's state, and [`agent.watch()`](/guides/streaming#views) tells you when it changes:
+
+| Field of `sandbox` | Meaning |
 | --- | --- |
-| `state` | `sleeping` (waking shows as `sleeping` too), `awake` (pausing or restarting shows as `awake`), or `lost`, proven gone. It is live |
-| `provider` | The provider instance the current sandbox runs on. It can differ from the agent's `sandboxProvider` until the next sandbox is made |
-| `holds` | What keeps the awake sandbox awake: `exec` (a running exec), `pty` (a terminal with a client attached), `activity` (the hold period after a file operation or terminal input or output), `commit` (a commit made in the sandbox that is on its way to the server, or a new version that Paddock [tries](/guides/agent-directory#a-version-that-does-not-start)), `setup` (the running [setup script](/guides/agent-directory#the-setup-script)). `null` when it is not awake or the daemon did not answer, and always in a list |
-| `idleSleepSeconds` | The idle sleep in effect: the agent's own, else its provider's |
+| `state` | `sleeping`, `awake`, or `lost` when the sandbox no longer exists |
+| `provider`, `scope` | The provider it runs on |
+| `holds` | What keeps it awake besides the agent's work: `exec`, `pty`, `activity`, `commit` or `setup` |
+| `idleSleepSeconds` | The idle sleep in effect |
 
-The agent also has what you set, read back as you set it: `sandboxProvider`, and `idleSleepSeconds`, the agent's own idle sleep, 300 to 86400 seconds or `0` for never, or `null` to use its provider's. Set them when you create the agent and change them with `agent.update` (see [Update an agent](/server-sdk/agents/list-get-delete)) or `paddock agents update AGENT --idle-sleep SECONDS|none`; `idleSleepSeconds: null` returns to the provider's. A change of the provider applies when the next sandbox is made: the first one, or the one that replaces a lost sandbox. A sandbox sleeps after `idleSleepSeconds` with no work and no hold. Work is a queued message, an open turn, a child thread running a turn, or a running task, in any session, or an [inbox](/guides/inbox) event that waits or runs; a question waiting for an answer is not work. A sandbox that only an inbox event woke sleeps sooner, 30 seconds after its last event.
+What your application does in the sandbox wakes it and can keep it awake:
 
-Each transition is an event of the log and a marker in `agent.watch()`, and all but `woke` and `slept` are markers in every session's view too, with the type `agent.sandbox.` and its name: `woke` (with its `trigger`: `message`, `inbox`, `commit` for a commit that changes an inbox function, `file`, `exec`, `pty` for a terminal opened, attached or closed, or `fork` for the first wake of a forked agent), `slept`, `lost`, `recreated`, `rolled_back`, `rebooted` (with `daemon_hung` or `cold_boot`), and `failed`, when Paddock stops trying to run the sandbox until the next wake asked for, with its `reason`: `refused` (the deployment refused to start or wake the sandbox, with its reason in `message`; nothing started; a file operation, exec or terminal that needed the wake fails with `403 forbidden(sandbox_refused)` carrying the same reason) or `daemon_hung` (the agent's daemon did not come back after 3 restarts within an hour, or its restart needs an external change, such as restoring a missing daemon release; `message` explains why. The sandbox was put to sleep and each session's running turn ended `interrupted`). Queued messages and inbox events wait either way, and the next message, event, file operation, exec or terminal tries again. `recreateSandbox()` is allowed only while the sandbox is `lost`, else `409 conflict(not_lost)`; it makes a new sandbox on the agent's `sandboxProvider`. The [agent's directory](/guides/agent-directory) comes back from the server, everything else in the old sandbox is gone, and each session's next turn starts a new harness conversation.
-
-A wake can also fail before the daemon comes back, without a `failed` marker. Paddock retries temporary failures automatically. If a credential, configuration or release needs repair, fix it and send a new message or answer. It asks for another wake once the backoff ends. A file operation, exec or terminal request during the backoff returns `wake_failed` with `details.retryAt`; repeat the request after that time.
-
-An `awake` sandbox can still be finishing a resume, for example after E2B rotates a run. If the resume needs a repair, Paddock stops retrying and alerts the operator. A file operation, exec or terminal operation that would wake a sleeping sandbox returns `wake_failed` with the reason and `details.retryAt`. For a missing `paddockd` release, restore the exact version named in the error. After that time, [list a directory](/guides/files#paths) to retry the same resume without changing the configuration or sending a message. A new message or answer also asks for a retry. No `failed` marker is written: the provider may already be running the sandbox.
-
-## Exec, terminals, and file watch
-
-An application built around an agent shows the agent's workspace: an editor, a diff, a terminal, Git. These must read and run in the same sandbox the agent works in, or the file the editor shows is not the file the agent just changed. Beside the [files API](/guides/files), Paddock serves three primitives, and your application builds Git views, terminals, and checkpoints on them:
-
-| Primitive | What it does |
-| --- | --- |
-| Exec | Runs a command at a working directory; returns or streams its output and exit code |
-| Terminal | A shell or command with a pseudo-terminal that outlives the clients attached to it, with scrollback |
-| File watch | Streams the changes to the files under a path |
-
-They act on the agent, not on a session, and write no events. Paddock serves them itself rather than letting your application reach the sandbox provider, because the provider's key controls every sandbox of the deployment, because Paddock must know about each use to wake the sandbox and keep it awake, and because your application should not depend on which provider runs the agent.
-
-A command and a terminal have the variable of every [secret](/guides/secrets) of the agent. When the daemon does not come up in the sandbox, they start without the secrets after ten seconds, so that you can look for the reason: the first line on `stderr`, or in the terminal, says so and names the directory of the daemon's logs.
-
-There is no port proxy. A server you start in the sandbox is reached at the address the sandbox provider gives its port, outside Paddock's API.
+| Operation | Wakes it | Keeps it awake |
+| --- | --- | --- |
+| Run a command | Yes | While the command runs |
+| Open, attach to or close a terminal | Yes | While a client is attached, and for a while after the last input or output |
+| Read or write a file | Yes | For a while after it |
+| List terminals, or get one | No. Fails with `503 unavailable` while it sleeps | No |
+| Watch files | No | No |
 
 ## Exec
 
-`POST /agents/{agentId}/exec` runs one command, not through a shell: use `["bash", "-lc", "..."]` for one. It takes `command`, `cwd` (relative to the workspace or absolute; default the workspace), `env` (added to the login environment), `stdin`, and `timeoutSeconds` (default 60, at most 3,600; the command is then killed with `SIGKILL`).
-
-It answers with a stream: `stdout` and `stderr` frames as output arrives and last `exit`; closing the stream kills the command and everything it started. `exec.stream` in the SDKs gives you the frames, and `exec.run` waits for the end and returns `{ exitCode, signal, stdout, stderr, truncated, durationMs }`, each output cut at 1 MiB, with `truncated`. Output is text: bytes that are not UTF-8 are replaced, so binary output goes through a file. An exec runs once per request and is never retried by the SDKs: a command that must not run twice checks its own effect first.
-
-An exec ends when its command does. A program the command left in the background goes on, but its output is closed one second later at the latest, so start a dev server with its output in a file: `["bash", "-lc", "npm run dev > dev.log 2>&1 &"]`. A program that needs no file can run in a [terminal](#terminals) instead.
-
-This Git view runs `git status` and `git diff` in the agent's checkout:
+`exec.run` runs one command and returns its output. `exec.stream` gives you the output as it arrives.
 
 <CodeGroup>
 ```ts TypeScript
@@ -104,17 +92,18 @@ func main() {
 ```
 </CodeGroup>
 
-Exec is what an application builds on: `git status --porcelain=v2` and `git diff` for a diff view, `rg` and `find` for search, `mv` to move a file, hidden refs for checkpoints, `kill` for a process.
+- **No shell.** The command runs directly. For pipes and variables, run `["bash", "-lc", "…"]`.
+- **Working directory.** `cwd` is relative to the workspace, which is the default.
+- **Timeout.** A command is killed after 60 seconds. `timeoutSeconds` raises that to at most 3,600.
+- **Output** is text, and `exec.run` cuts `stdout` and `stderr` at 1 MiB each and sets `truncated`. Write binary or long output to a file.
+- **Background programs** go on after the command ends. Send their output to a file: `npm run dev > dev.log 2>&1 &`.
+- **No retries.** The SDKs never repeat an exec. If the connection breaks, the command is killed.
+
+The command sees the agent's [secrets](/guides/secrets) as environment variables. Paddock sends the agent no note of what you changed. If it has to know, send it a message.
 
 ## Terminals
 
-A terminal is a shell or command running in the sandbox with a pseudo-terminal. You open it with an ID of your own, 1 to 64 of `[A-Za-z0-9_-]`, with `PUT /agents/{agentId}/terminals/{terminalId}`, so a terminal tab of your app and its terminal share one identity: opening an ID that exists with the same request returns it, and with a different request is `409 conflict`. It runs `command`, or the sandbox user's login shell, at `cwd`, with `env`, `cols`, and `rows`.
-
-Attaching is a WebSocket, `GET /agents/{agentId}/terminals/{terminalId}/attach`, with the subprotocol `paddock.terminal.v1`. A browser cannot set `Authorization` on a WebSocket, so it also offers its token as a second subprotocol, `bearer.<token>`; the SDKs do this for you. The server first sends the scrollback, the last 1 MiB of output, so a client that attaches again redraws the screen, and then live output. Output and input are binary frames; `resize` from the client and `exit` from the server are JSON text frames. Several clients may attach at once: each gets the output, and their input interleaves.
-
-A terminal's `foreground` is the process in the terminal's foreground, `{ pid, name }`, when it is not the terminal's own process: a command its shell runs, such as a build or `vim`. It is `null` while the shell waits at its prompt. A terminal tab that polls `GET /agents/{agentId}/terminals/{terminalId}` can show that a command runs, and the poll neither wakes nor holds the sandbox.
-
-A terminal lives until its process exits or a client closes it with `DELETE`, which ends everything it started. What a shell that exits left in the background goes on without the terminal. It survives every client disconnecting, a daemon restart, and, on E2B and InstaBox, a sleep; on SSH machines and the local server every wake starts every process again, which ends it. A reboot, a cold boot, a rollback, a loss, or a recreate ends it with every other process, and its ID is then unknown (`404`).
+A terminal is a shell that keeps running when its viewer disconnects. You give it an id of your own, such as the id of a tab in your app. Opening the same id again returns the same terminal.
 
 <CodeGroup>
 ```ts TypeScript
@@ -180,20 +169,21 @@ func main() {
 ```
 </CodeGroup>
 
-`paddock terminal AGENT [ID]` attaches your own console to a terminal the same way.
+On attach, you first receive the last 1 MiB of output, so a reconnecting client can redraw the screen. Several clients can attach at once; they see the same output and share the input.
+
+`foreground` in `terminals.get()` is the program that runs in the shell, such as `vim`, and `null` at the prompt. Use it to label a tab.
+
+A terminal ends when its shell exits, when you close it, or when the sandbox loses its processes: a restart, a loss, or a sleep on an SSH machine or the local server. Its id is then unknown, and you open it again.
+
+From your own console, run `paddock terminal AGENT`. In a browser, use [`@paddockai/client`](/frontend-sdk/client/files).
+
+<Accordion title="Attach without an SDK">
+Open a WebSocket to `GET /v1/agents/{agentId}/terminals/{terminalId}/attach` with the subprotocol `paddock.terminal.v1`. A browser cannot send an `Authorization` header there, so it offers its token as a second subprotocol, `bearer.<token>`. Input and output are binary frames. A resize from the client and the exit from the server are JSON text frames.
+</Accordion>
 
 ## File watch
 
-`GET /agents/{agentId}/file-watch?path=` is a server-sent event stream of the changes under a path, the workspace by default:
-
-| Frame | Meaning |
-| --- | --- |
-| `resync` | Read again what you show. Always the first frame, and after any gap |
-| `change` | `{ path, change, to }`: `change` is `created`, `modified`, `deleted`, or `moved`, and `to` is set only for `moved`. Both paths are absolute |
-
-Changes are coalesced per path over 100 ms. A gap, when the watch overflowed, the sandbox's file server restarted, or the sandbox slept and woke or was rolled back, is always followed by `resync`, so a client never trusts a stale tree. A watch neither wakes the sandbox nor keeps it awake: on a sleeping sandbox the stream stays open and silent, and resumes with `resync` when the sandbox wakes. The SDKs reconnect a dropped watch, and the new connection starts with `resync`.
-
-A watch covers every directory under its path. If the machine runs out of inotify watches, it fails with `rate_limited` and a message that names the directory: watch a smaller directory, or raise `fs.inotify.max_user_watches` on the machine.
+A watch streams the changes under a path:
 
 <CodeGroup>
 ```ts TypeScript
@@ -237,57 +227,27 @@ func main() {
 ```
 </CodeGroup>
 
-## Wake and hold
+`resync` means "read again what you show". It comes first, and after any gap: a dropped connection, or a sleep. A change is `created`, `modified`, `deleted` or `moved`, with absolute paths, and `to` holds the new path of a move. Changes of one path within 100 ms arrive as one.
 
-| Operation | Wakes a sleeping sandbox | Keeps it awake |
-| --- | --- | --- |
-| Exec | Yes | While it runs |
-| Open, attach to, or close a terminal | Yes | While a client is attached, and a hold period after its latest input or output |
-| List or get terminals | No: `503 unavailable` while it is not awake | No |
-| File watch | No | No |
-| Every file operation | Yes | A hold period after it |
+While the sandbox sleeps, the watch stays open and silent. A watch covers every directory below its path. If it fails with `rate_limited` and names a directory, watch a smaller one.
 
-A lost sandbox refuses every operation with `409 conflict(sandbox_lost)`.
+## Access
 
-## Who may use them
+Your backend's credential can use all of this. A [client token](/platform/authentication#client-tokens) needs the grant `terminal` for commands and terminals, and `files:read` for a watch. The client SDK has no exec; use a terminal there.
 
-A deployment credential may use the primitives the auth plugin allows its identity. A [client token](/platform/authentication#client-tokens) needs the `terminal` grant for terminals and for exec, and `files:read` for a watch, which only a token for the whole agent can hold. The client SDK has no exec, so a browser runs commands in a terminal.
+Paddock does not expose the sandbox's ports. To reach a server that the agent started, use the address your sandbox provider gives the port.
 
-## Limits
+## When the sandbox fails
 
-| Limit | Value |
+| What you see | What it means |
 | --- | --- |
-| Exec timeout | 60 seconds by default, at most 1 hour |
-| Output that `exec.run` returns | 1 MiB each of `stdout` and `stderr` |
-| Execs running at once, per agent | 16 |
-| Terminals per agent | 32 |
-| Terminal scrollback | 1 MiB |
-| Clients attached to one terminal | 8 |
-| File watches per agent | 16 |
+| `503 unavailable(wake_failed)` | The sandbox could not wake. Paddock tries again; repeat your request after `details.retryAt` |
+| `403 forbidden(sandbox_refused)` | The deployment does not allow this agent to run, for example because of its plan. The message says why |
+| An `agent.sandbox.failed` marker | Paddock stopped trying to start it. The marker has the reason, and the next message or operation tries again |
+| `state` is `lost`, `409 conflict(sandbox_lost)` | The provider no longer has the sandbox. Messages wait |
 
-A request past a count is `429 rate_limited`, and past a size `413 payload_too_large`.
+To continue after a loss, [recreate the sandbox](/server-sdk/agents/recreate-sandbox). The [.paddock folder](/guides/agent-directory) comes back from the server. Other files are gone, and each session starts a new harness conversation.
 
-## Differences between sandbox providers
+Each change of the sandbox is also an [event](/guides/streaming#events), `agent.sandbox.woke` for example.
 
-The primitives, the files API and the agent's directory are the same on every sandbox provider. What differs is what the agent can read and what survives a sleep. Paddock's own credentials expire on every provider, after an hour, or a day for the model credential, and are issued again every 30 minutes while the sandbox is awake, so one the agent reads is good only until it expires:
-
-| | E2B | InstaBox | Local server | SSH |
-| --- | --- | --- | --- | --- |
-| A secret bound to hosts | The provider adds its header to each request outside the sandbox; the value never enters the sandbox | Its variable holds the real value, in the environment of the harness and every command it runs and in its MCP servers' configuration, so the agent can read it; git over HTTPS gets a `basic` header's value from a credential helper | As on InstaBox | As on InstaBox |
-| Paddock's own credentials | The provider adds them outside the sandbox; the sandbox holds placeholders | In files under `/etc/paddock/credentials` that only root reads; the sandbox user has passwordless `sudo`, so the agent can become root and read them | In the agent's directory, which the agent, running as you, can read | As on InstaBox: in files under `/etc/paddock/credentials` that only root reads; the sandbox user has passwordless `sudo` |
-| Root | The sandbox user has passwordless `sudo` | The sandbox user has passwordless `sudo` | No root: the agent runs as you | The sandbox user has passwordless `sudo` |
-| Processes across a sleep | Kept: a terminal, a running command and a harness waiting on a question carry on when the sandbox wakes | Kept, as on E2B | Stopped: each wake starts every process again, which ends every terminal and command | Stopped, as on the local server: each wake starts every process again, which ends every terminal and command and interrupts a turn waiting on a question |
-
-On every provider, the harness sends model requests to its session's route on `127.0.0.1`. The daemon checks the session token and forwards the request to the model endpoint. On E2B, the provider adds the model credential outside the sandbox. Elsewhere, the daemon reads it from its file for each request.
-
-When the daemon learns that the sandbox resumed, it uses fresh upstream connections for new model requests. It does not restart harnesses or close your tools' connections. A remote peer may still drop a connection during sleep. A request already in progress or sent before the daemon learns of the resume can fail; the daemon does not replay it.
-
-## What the agent sees
-
-Nothing directly. A `git commit` you run through exec changes the workspace as a file write does: the agent sees the result the next time it looks, and no event tells it. Send the agent a message when it should know.
-
-## SDK pages
-
-- [Exec](/server-sdk/sandbox/exec)
-- [Terminals](/server-sdk/sandbox/terminals)
-- [File watch](/server-sdk/sandbox/watch)
+How many commands, terminals and watches can run at once is in [Limits](/platform/limits).

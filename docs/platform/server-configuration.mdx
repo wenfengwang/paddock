@@ -1,51 +1,53 @@
 ---
 title: "Server configuration"
-description: "The keys of paddock-server.yaml, the one file that configures paddock-api, paddock-gateway, paddock-runtime, the model endpoint and paddock server."
+description: "Every key of paddock-server.yaml, the file that configures a local server, the Docker image and the separate services."
 ---
 
-A deployment of your own runs three services, `paddock-api`, `paddock-gateway` and `paddock-runtime`, and the model endpoint, `paddock models serve`, through which every harness calls its models. Each is its own process, and all of them share one PostgreSQL database. Inside each sandbox, `paddockd` runs beside the agent. The [local server](/platform/cli#local-server), `paddock server`, runs all of them in one process.
+A Paddock server reads all its settings from one file, `paddock-server.yaml`. This page lists every key. To get a server running first, see [Self-hosting](/guides/self-hosting).
 
-Every one of these binaries reads its settings from one YAML file, `paddock-server.yaml`, and from nothing else: no service reads an environment variable for its settings. This page describes every key of the file, grouped by the service that reads it.
+This is a complete file for the local server with Claude models:
+
+```yaml
+deployment:
+  name: local
+  public_url: http://127.0.0.1:8080
+database:
+  embedded: { port: 15432, password: "…" }
+keys:
+  token: ["…"]
+  runtime: ["…"]
+  encryption: "…"
+  deployment_secret: "…"
+server:
+  listen: { http: "127.0.0.1:8080", grpc: "127.0.0.1:9443" }
+gateway:
+  public_addr: "127.0.0.1:9443"
+models:
+  public_url: http://127.0.0.1:8080/models
+  providers:
+    - { name: anthropic, kind: anthropic, api_key: "sk-ant-example" }
+  catalog:
+    claude-sonnet-5-5: { provider: anthropic, context_window: 1000000 }
+sandbox:
+  providers:
+    - { name: local, kind: local, default: true }
+```
+
+The first start of a local server or a container writes this file with new keys, without a model provider. An existing file is never changed.
 
 ## The file
 
-### Where a binary finds it
-
-Every binary takes one flag, `--config PATH`, and nothing else locates the file:
-
-| Binary | Default of `--config` |
+| Program | Where it reads the file |
 | --- | --- |
+| `paddock server` | `~/.paddock/paddock-server.yaml`, or the home that `--home` names |
+| The `paddockai/paddock` image | `/var/lib/paddock/paddock-server.yaml` |
 | `paddock-api`, `paddock-gateway`, `paddock-runtime`, `paddock models serve` | `/etc/paddock/paddock-server.yaml` |
-| `paddock server` | `<home>/paddock-server.yaml`, where the home is `--home`, `~/.paddock` by default |
 
-The file is read once, when a binary starts. A change takes effect when the services restart. On Kubernetes, restart them when the file changes, for example by putting the file's hash in an annotation of the pod template. `paddock server` applies a changed file with `paddock server restart`.
+`--config PATH` names another file.
 
-### It is a secret
-
-The file holds the database's credentials, every signing and sealing key, and the providers' API keys. A binary refuses to start when the file's mode grants any permission to others. On one machine the file has mode `0600`; `paddock server` writes it so. On Kubernetes, keep it in a Secret under the key `paddock-server.yaml`, and mount it read-only at `/etc/paddock` for the service's user and group only; the `paddockai/paddock-server` image runs as user `10001`, and `fsGroup` gives the pod that group:
-
-```yaml
-spec:
-  securityContext:
-    fsGroup: 10001
-  containers:
-    - name: gateway
-      image: paddockai/paddock-server
-      command: ["paddock-gateway"]
-      volumeMounts:
-        - name: config
-          mountPath: /etc/paddock
-          readOnly: true
-  volumes:
-    - name: config
-      secret:
-        secretName: paddock-gateway-config
-        defaultMode: 0440
-```
-
-### Checks at start
-
-A binary checks the whole file before it does anything else. The file must match the schema `internal/platform/config/paddock-server.schema.json` of the Paddock repository everywhere, whichever service reads it: an unknown or misspelled key is an error, and so is a value of the wrong type or format. Each binary then requires the keys it reads itself. It reports every problem at once, one line each starting with the key's path and in the order of the paths, and exits with a non-zero status:
+- **It is a secret.** It holds keys, so a program refuses a file that other users of the machine can read. Use mode `0600`, or `0440` with a group.
+- **It is read at the start.** After a change, run `paddock server restart`, or restart the services.
+- **It is checked as a whole.** An unknown key or a wrong value stops the start, and every problem is printed with its key. The file can have at most 1 MiB.
 
 ```text
 database.url: must be a PostgreSQL URL, postgres://…
@@ -53,79 +55,103 @@ gateway.public_addr: required
 models.catalog.claude-opus-5-5.provider: not in models.providers
 ```
 
-Formats are checked at start; an internal address is never dialed at start, so the services can start in any order.
+In the tables below, "Required by" names the services that do not start without the key. Except for `keys` and `sandbox`, a service accepts and ignores keys it does not read.
 
-Some settings are valid but leave part of the deployment unusable. A service logs each such warning that concerns it once, at `WARN`, when it starts, and `paddock server start` and `status` print them:
+## Deployment
 
-- no model in `models.catalog` is bound to a provider, so agents can only use the models of the providers a project adds;
-- `gateway.public_addr` or `models.public_url` is a loopback address while `sandbox.providers` has an `e2b` or `instabox` instance, whose sandboxes cannot reach it; the [runtime's own check](#checks-when-the-runtime-starts) then stops the start.
-
-### What the services need
-
-- **git.** The gateway keeps each agent's directory in a git repository and runs the `git` program on its `PATH` for it, version 2.38 or later. The `paddockai/paddock-server` image has it. Without it, the gateway and `paddock server` do not start, and the error says how to install one.
-- **Memory.** The api and the gateway bundle the functions of a template and of a commit in a process of its own, which may take 512 MiB, two at once. Give a container of either service about 1.5 GiB as its memory limit.
-- **A temporary directory.** The gateway keeps copies of the agents' repositories under `TMPDIR`, by default `/tmp`, up to about 1 GiB, and does not start when it cannot write there. It makes a copy that is lost again from the database.
-
-### Value formats
-
-| Format | Rule |
-| --- | --- |
-| Origin URL | An absolute `http` or `https` URL of a host and an optional path prefix, such as `https://api.example.com` or `https://example.com/paddock`. It never ends in `/v1`: the API's paths are under `/v1`, which the SDKs and the CLI add |
-| host:port | A host and a port from 1 to 65535, such as `gateway:9090` |
-| Listen address | `[host]:port`; without a host it listens on every interface, as in `:8080` |
-| Key | 32 bytes in standard base64, 44 characters ending in `=` |
-| Key list | A YAML list of keys, newest first. The first is the base64 of a 32-byte Ed25519 seed, which signs every new token. Each later entry is the public key of an earlier seed, still accepted until the tokens it signed expire. To rotate, put a new seed first and replace the previous seed with its public key, which the service that signs logs when it starts |
-| Name | 1 to 32 of `a-z`, `0-9` and `-`, unique within its list |
-
-A list is always a YAML list, never a string of values separated by commas.
-
-## Every service
-
-| Key | Required | Default | Meaning |
+| Key | Required by | Default | Meaning |
 | --- | --- | --- | --- |
-| `deployment.name` | The runtime | | The deployment's name: a lowercase letter, then lowercase letters, digits and `-`, at most 63 characters. The runtime writes it into each sandbox's metadata and lists only its own deployment's sandboxes by it |
-| `deployment.log_level` | no | `info` | `debug`, `info`, `warn` or `error`: the lowest level written to the log, which goes to standard error |
-| `database.url` | yes | | The deployment's PostgreSQL, a `postgres://` URL. A password in it is percent-encoded, so `@` is `%40`. Every service uses the same database. Pool settings may go in the URL's query; without `pool_max_conns`, each service's pool holds at most 8 connections, and closes one idle for a minute |
+| `deployment.name` | runtime | | Marks this deployment's sandboxes at the provider. A lowercase letter, then lowercase letters, digits and `-`, at most 63 in all |
+| `deployment.public_url` | gateway | | The address of the API, without `/v1`. Agents' webhook addresses start with it |
+| `deployment.log_level` | | `info` | `debug`, `info`, `warn` or `error` |
 
-At startup, the api, gateway and runtime create their tables in an empty database or apply pending migrations in order. If the recorded versions and names don't match the start of a migration set, the service stops before applying any file in that set. Check the database and binary you selected against the set and versions named in the error. If the database has all the binary's migrations plus newer ones, upgrade the binary.
+## Database
 
-## Keys and which service holds them
+| Key | Required by | Default | Meaning |
+| --- | --- | --- | --- |
+| `database.url` | every service | | A `postgres://` URL, the same for every service. Percent-encode special characters in the password |
+| `database.embedded.port` | `paddock server` without `database.url` | | The port of the included PostgreSQL, on `127.0.0.1` |
+| `database.embedded.password` | `paddock server` without `database.url` | | Its password |
 
-| Key | Format | Meaning |
+`database.embedded` is only for `paddock server`, and not together with `database.url`. Each service opens at most 8 connections; add `?pool_max_conns=20` to the URL to change that.
+
+## Keys
+
+| Key | Value | What it protects |
 | --- | --- | --- |
-| `keys.token` | Key list | The keys of the client tokens the api issues |
-| `keys.runtime` | Key list | The keys of the machine credentials the runtime issues to daemons, to the gateway and to the model endpoint |
-| `keys.runtime_public` | List of public keys | The public keys of `keys.runtime`: the same list in the same order, with each seed replaced by its public key. For a service that only verifies machine credentials and so holds no seed |
-| `keys.encryption` | Key | The AES-256-GCM key that seals model provider keys, sandbox provider configurations and agent secrets at rest |
-| `keys.deployment_secret` | At least 32 characters | The deployment credential the default auth plugin accepts. See [Projects and the auth plugin](/platform/projects-and-auth-plugin) |
+| `keys.token` | List of keys | Signs client tokens |
+| `keys.runtime` | List of keys | Signs the credentials of the sandboxes |
+| `keys.runtime_public` | List of public keys | Checks those credentials, without being able to sign. Not together with `keys.runtime` |
+| `keys.encryption` | One key | Encrypts provider keys and agent secrets in the database |
+| `keys.deployment_secret` | 32 characters or more | The [deployment credential](/platform/authentication#deployment-credential) of the default auth plugin |
 
-A file never has both `keys.runtime` and `keys.runtime_public`. Every service reads the same keys from one form of the file, but a service reads only some of them. Give each service a file of its own with only the keys it reads, so that none holds a key it does not use:
+Create a key with `openssl rand -base64 32`, and the deployment secret with `openssl rand -base64 32 | tr '+/' '-_' | tr -d '='`.
+
+When each service has its own file, give it only these:
 
 | Service | Its keys |
 | --- | --- |
-| `paddock-api` | `keys.token`, `keys.encryption`, and `keys.deployment_secret` with the default auth plugin |
-| `paddock-gateway` | `keys.runtime_public` |
-| `paddock-runtime` | `keys.runtime` |
-| `paddock models serve` | `keys.encryption`, `keys.runtime_public` |
-| `paddock server` | `keys.token`, `keys.runtime`, `keys.encryption`, `keys.deployment_secret` |
+| `paddock-api` | `token`, `encryption`, `deployment_secret` |
+| `paddock-gateway` | `runtime_public` |
+| `paddock-runtime` | `runtime` |
+| `paddock models serve` | `encryption`, `runtime_public` |
+| `paddock server` | `token`, `runtime`, `encryption`, `deployment_secret` |
 
-The gateway and the model endpoint also accept `keys.runtime` in place of `keys.runtime_public`, and derive the public keys from it. Apart from the keys and `sandbox`, every service's file can hold the same sections: a key a service does not read is accepted and ignored. Only the runtime's file and `paddock server`'s hold `sandbox`; every other service refuses it, and the api reads the instances from the runtime.
+`paddock-runtime` logs the public key of its first `keys.runtime` entry when it starts; put that in `keys.runtime_public`.
 
-## Where the services reach each other
+**To rotate** `keys.token` or `keys.runtime`, put a new key first in the list and replace the old one with its public key, which the service logs at its start. Keep the old entry for a day, until the tokens it signed have expired. Update `keys.runtime_public` in the same way. `keys.encryption` cannot be rotated.
 
-Each service has a section, `api`, `gateway`, `runtime` or `models`, with up to three kinds of address: `listen`, where the process listens; `internal_addr`, where the other services dial it; and `public_addr` or `public_url`, where everything outside the deployment reaches it, such as sandboxes, browsers and the senders of webhooks. Each value is written once, in its own service's section, and every service that needs it reads it from there.
+## Addresses
 
-The internal APIs ask for no credential, and their answers include secrets. Keep the ports of `api.listen.grpc`, `gateway.listen.grpc` and `runtime.listen.grpc` closed to everything outside the deployment, sandboxes included. Sandboxes need only `gateway.listen.daemon`.
+Two addresses must be reachable from the sandboxes, besides `deployment.public_url`:
 
-| Key | Read by | Default | Meaning |
-| --- | --- | --- | --- |
-| `api.internal_addr` | gateway, runtime, model endpoint | `api:9090` | Where the services dial the api's internal API |
-| `gateway.internal_addr` | api, runtime | `gateway:9090` | Where the services dial the gateway's internal API |
-| `runtime.internal_addr` | api, gateway | `runtime:9090` | Where the services dial the runtime's internal API |
+| Key | Required by | Meaning |
+| --- | --- | --- |
+| `gateway.public_addr` | runtime | `host:port` where a sandbox connects to the gateway |
+| `models.public_url` | runtime | The URL where harnesses send model calls. For `paddock server`, its HTTP address followed by `/models` |
 
-## The public API behind one origin
+On port 443, the sandbox uses TLS to `gateway.public_addr`. Let your proxy end TLS and pass HTTP/2 (gRPC) on to `gateway.listen.daemon`, or to `server.listen.grpc` of `paddock server`. On any other port the connection is not encrypted.
 
-The api and the gateway serve the public API together, each its own paths, and clients reach both at one origin, `deployment.public_url`. A reverse proxy at that origin sends each request to `api.listen.http` or `gateway.listen.http`. The first row that a path matches names its service, where `*` is one segment and `/**` is any number of segments, or none:
+- For E2B and InstaBox, neither may be a loopback address; the server does not start with one.
+- For E2B, `gateway.public_addr` must use port 443, and the two must have different host names.
+
+### Listeners and internal addresses
+
+These are for separate services. Each service listens on its own, and the others find it at its internal address:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `api.listen.http` | `:8080` | The API's paths of `paddock-api` |
+| `api.listen.grpc` | `:9090` | Internal calls |
+| `api.internal_addr` | `api:9090` | Where the other services reach the api |
+| `gateway.listen.http` | `:8080` | The API's paths of `paddock-gateway` |
+| `gateway.listen.grpc` | `:9090` | Internal calls |
+| `gateway.listen.daemon` | `:9443` | Connections from the sandboxes |
+| `gateway.internal_addr` | `gateway:9090` | Where the other services reach the gateway |
+| `gateway.instance_addr` | The first IP address of the host, with the port of `gateway.listen.grpc` | Where other instances of the gateway reach this one |
+| `runtime.listen.http` | `:8080` | Health check only |
+| `runtime.listen.grpc` | `:9090` | Internal calls |
+| `runtime.internal_addr` | `runtime:9090` | Where the other services reach the runtime |
+| `models.listen` | `:4000` | Model calls |
+
+<Warning>
+The three internal gRPC ports ask for no credential, and their answers hold secrets. Close them to everything outside the deployment, the sandboxes included.
+</Warning>
+
+### Paddock server
+
+`paddock server` has one process and two listeners, and refuses the keys of the table above:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `server.listen.http` | `127.0.0.1:8080` | The API, and model calls at `/models` |
+| `server.listen.grpc` | `127.0.0.1:9443` | Connections from the sandboxes |
+
+To change a port, change it also in `deployment.public_url`, `models.public_url` and `gateway.public_addr`.
+
+### Paths for a reverse proxy
+
+`paddock-api` and `paddock-gateway` serve the API together, at one address. Your proxy sends each request to the service in the first row that matches. `*` is one part of a path, and `/**` is any number of parts, or none:
 
 | Path | Service |
 | --- | --- |
@@ -144,144 +170,40 @@ The api and the gateway serve the public API together, each its own paths, and c
 | `/v1/agents/*/watch/**` | `paddock-gateway` |
 | `/v1/**` | `paddock-api` |
 
-A service answers `404 not_found` for a path of the other one.
+The services answer CORS themselves, for every origin. Do not add CORS headers in the proxy.
 
-## paddock-api
+## Models
 
-| Key | Required | Default | Meaning |
-| --- | --- | --- | --- |
-| `api.listen.http` | no | `:8080` | The public HTTP listener, which serves [the api's paths](#the-public-api-behind-one-origin) |
-| `api.listen.grpc` | no | `:9090` | The internal gRPC listener the other services call |
-| `models.providers` | no | none | The deployment's model provider instances, described [below](#model-providers) |
-| `models.catalog` | no | empty | The [model facts and bindings](#model-catalog) the api uses for the model list and template validation |
+`models.providers` holds the vendors and their keys, and `models.catalog` the models you offer from them. Every project can use these models. Give both to `paddock-api` and to `paddock models serve`, with the same content.
 
-A deployment's own api binary with its own auth plugin reads the same file, without `keys.deployment_secret`, and that plugin's configuration as the plugin decides.
+| Field of `models.providers` | Required | Meaning |
+| --- | --- | --- |
+| `name` | Yes | 1 to 32 lowercase letters, digits and `-`. Shown in the usage |
+| `kind` | Yes | `anthropic`, `openai` or `gemini` |
+| `api_key` | Yes | The vendor's key |
+| `base_url` | | Another vendor with the same API, without `/v1` or `/v1beta`. The default is the official address |
 
-## paddock-gateway
+Each key of `models.catalog` is a model id as the vendor writes it. It cannot contain `/` or spaces. A model is offered only when its entry has a `provider`:
 
-| Key | Required | Default | Meaning |
-| --- | --- | --- | --- |
-| `deployment.public_url` | yes | | The public API's origin URL. The gateway builds the addresses of [inbox](/guides/inbox) entries from it |
-| `gateway.listen.http` | no | `:8080` | The public HTTP listener, which serves [the gateway's paths](#the-public-api-behind-one-origin) |
-| `gateway.listen.grpc` | no | `:9090` | The internal gRPC listener |
-| `gateway.listen.daemon` | no | `:9443` | The listener of the daemons' streams |
-| `gateway.instance_addr` | no | the host's first non-loopback IP address, with the port of `gateway.listen.grpc` | Where the other gateway instances dial this one. Set it when that address is not the one other instances reach |
-| `gateway.daemon_release_version` | no | none: daemons do not update themselves | The `paddockd` release every daemon updates itself to, of letters, digits, `.`, `+` and `-`. Without it, a sandbox whose `paddockd` speaks another protocol version than the gateway cannot connect. Requires `runtime.daemon_releases_url` |
-| `runtime.daemon_releases_url` | with `gateway.daemon_release_version` | | Where daemon releases are published, as `<url>/<version>/paddockd` |
+| Field of an entry | Meaning |
+| --- | --- |
+| `provider` | The `name` of an entry in `models.providers` |
+| `context_window` | Tokens the model can hold |
+| `max_input_tokens` | The vendor's separate limit for the input, if it has one |
+| `max_output_tokens` | The most tokens of one answer |
+| `non_streaming_max_output_tokens` | A lower limit for answers that are not streamed |
+| `reasoning` | `true` or `false`: whether the model reasons |
+| `efforts` | The effort levels, lowest first: of `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
+| `default_effort` | The level the vendor uses when none is set; one of `efforts` |
+| `speeds` | Of `standard`, `fast`, `ultrafast` |
 
-## paddock-runtime
+Every field is optional. The harnesses use the facts, for example to compact a long conversation in time. Leave out what you do not know. An entry without `provider` gives its facts to a project's own provider with the same model. The generated file lists common models in this way: to offer one, add its `provider`.
 
-| Key | Required | Default | Meaning |
-| --- | --- | --- | --- |
-| `runtime.listen.http` | no | `:8080` | The HTTP listener, for the health check |
-| `runtime.listen.grpc` | no | `:9090` | The internal gRPC listener |
-| `gateway.public_addr` | yes | | Where a sandbox's daemon reaches the gateway, as host:port. The runtime writes it into each sandbox and names its host in the gateway credential |
-| `models.public_url` | yes | | The origin URL where the harnesses in a sandbox reach the model endpoint |
-| `runtime.daemon_releases_url` | with an `e2b` or `instabox` instance, or with `gateway.daemon_release_version` | | Where the runtime verifies and repairs the installed `paddockd`, at `<url>/<version>/paddockd` |
-| `runtime.provider_blocked_cidrs` | no | none | IP ranges, as CIDRs, that the runtime never connects to for a sandbox provider instance. Link-local and cloud metadata ranges are always blocked |
-| `sandbox.providers` | no | none | The deployment's sandbox provider instances, [below](#sandbox-provider-instances) |
+`models.shutdown_seconds` is the time `paddock models serve` takes at most to finish running calls when it is stopped: 2 to 86,400, by default 20. Give your process manager a longer limit than that.
 
-A sandbox of a remote kind, `e2b` or `instabox`, must reach `gateway.public_addr` and `models.public_url`, so neither is a loopback address. On E2B, `gateway.public_addr` uses port 443, on another host than `models.public_url`; with one host for both, every wake of an E2B sandbox fails.
+### Build a catalog
 
-Keep every `paddockd` version still installed on E2B, InstaBox or SSH available, including versions on sleeping sandboxes. On resume or reboot the runtime verifies the installed version and reinstalls that same version if the binary is missing or changed. A `404` fails the check even if the self-update target is available. Restore the version named in the error at `<runtime.daemon_releases_url>/<version>/paddockd` or correct the release URL. Once the wake backoff expires, send a message or request a file operation to wake the sandbox again. A temporary failure such as `503` is retried automatically.
-
-### Sandbox provider instances
-
-Each entry of `sandbox.providers` is a sandbox provider instance every project can use, beside those a project adds over the API. It is shown in each project's sandbox provider list as read-only, without its secret fields, and an agent names it by its `name` in `sandboxProvider`.
-
-| Field | Kinds | Required | Default | Meaning |
-| --- | --- | --- | --- | --- |
-| `name` | every | yes | | The instance's name |
-| `kind` | every | yes | | `e2b` or `instabox`; `local` only in `paddock server` |
-| `default` | every | no | `false` | The instance of an agent that names none. At most one instance has it; with none, such an agent is refused at create |
-| `idle_sleep_seconds` | every | no | `600` on `e2b` and `instabox`, `0` on `local` | How long a sandbox stays awake with no work: `0` for never, or 300 to 86400 |
-| `api_key` | `e2b`, `instabox` | yes | | The provider's API key |
-| `image` | `e2b`, `instabox` | yes | | The sandbox image: an E2B template, or an InstaBox snapshot |
-| `domain` | `e2b` | no | `e2b.app` | The E2B domain; the E2B API is at `api.<domain>` |
-| `endpoint` | `instabox` | no | `https://api.instabox.sh` | The InstaBox API, an `https` URL |
-
-### Checks when the runtime starts
-
-When `paddock-runtime` starts, it checks every instance of `sandbox.providers` before it serves, so an instance that cannot work is found at start and not at its first wake. `paddock server` runs the same checks for each instance of kind `e2b` or `instabox`; a `local` instance has none. For each instance it checks:
-
-1. **The addresses a sandbox reaches.** `gateway.public_addr` is host:port, and `models.public_url` is an `http` or `https` URL, neither on a loopback host such as `localhost`, `127.0.0.1` or `::1`, nor on `0.0.0.0` or `::`. For an `e2b` instance, `gateway.public_addr` also uses port 443.
-2. **The instance's fields.** The fields build a provider: `api_key` and `image` are set, and `idle_sleep_seconds` is `0` or 300 to 86400.
-3. **The daemon releases.** `runtime.daemon_releases_url` is set. The runtime asks for a release only at a wake, when it knows which version the sandbox has.
-4. **The provider's API.** The runtime makes one call that only reads, with the instance's `api_key`: on E2B it lists sandboxes at `api.<domain>`, on InstaBox it lists machines at `endpoint`. It gives the call 15 seconds.
-
-A failed check 1, 2 or 3 stops the start. The runtime checks every instance first, then logs one `exiting` line at `ERROR` that holds every problem, one per failed instance, each starting with the instance's path and naming the key at fault, and exits with a non-zero status:
-
-```text
-config: sandbox.providers[0]: gateway.public_addr is 127.0.0.1:9443, a loopback address that a sandbox of kind e2b cannot reach
-```
-
-`paddock server start` prints the same error in the terminal.
-
-A failed check 4 does not stop the start, so a short outage at a vendor does not keep the deployment down. The runtime logs it at `WARN`, starting with the instance's path and name, such as `sandbox.providers[0] (e2b-main):`, naming the field at fault: `config.apiKey` for a key the vendor refuses, `config.domain` or `config.endpoint` for an API that refuses the call or does not answer. The instance is still served.
-
-## Upgrade a deployment
-
-1. **Build the sandbox image again** with [`scripts/build-sandbox-image.sh`](/platform/cli#the-configuration-file) of the new release, under a new `--name`. A new sandbox starts the `paddockd` that is in its image.
-2. **Publish that `paddockd`** under `runtime.daemon_releases_url`, beside the versions that sandboxes still have. Then run `setup-machine.sh` with it on each [SSH machine](/guides/ssh-machines#set-the-machine-up).
-3. **Deploy the services and the model endpoint** with the new `image` in `sandbox.providers` and the new version in `gateway.daemon_release_version`. The daemons of the sandboxes that exist then update themselves, each once its agent is quiet. A provider that a project added gets its new `image` [through the API](/guides/sandbox-providers#change-a-provider).
-
-## The model endpoint
-
-`paddock models serve` runs the model endpoint of a hosted deployment. Every model request of every harness goes through it: it checks the agent's machine credential, forwards the request to the provider's vendor with the provider's key, and records usage.
-
-| Key | Required | Default | Meaning |
-| --- | --- | --- | --- |
-| `models.listen` | no | `:4000` | Where the model endpoint listens |
-| `models.shutdown_seconds` | no | `20` | Total time in seconds for the standalone endpoint to shut down, from 2 to 86400 |
-| `models.providers` | no | none | The deployment's model providers |
-| `models.catalog` | no | empty | The same [catalog](#model-catalog) as the api, for routing and translation |
-
-It also reads `database.url`, `api.internal_addr`, `keys.encryption`, which opens the keys of the providers a project adds, and `keys.runtime_public`.
-
-Give the process manager a termination grace period longer than any pre-stop hook **plus** `models.shutdown_seconds`. This budget starts on the stop signal, not when a request starts. The endpoint stops accepting new requests and lets active calls finish, reserving a quarter of the budget (at most 5 seconds) for cleanup and usage writes. With the default budget this leaves 15 seconds for responses.
-
-If time runs out, the endpoint cancels unfinished calls, logs the interruption and exits with an error. It does not replay a generation. A streamed `200` alone does not mean the answer is complete: check for the protocol's final event.
-
-### Model providers
-
-Each entry of `models.providers` is a model provider every project can use, beside those a project adds over the API. Its models are in every project's model catalog, named by their bare id, such as `claude-opus-5-5`; a model of a project's provider is named `name/model`.
-
-| Field | Required | Default | Meaning |
-| --- | --- | --- | --- |
-| `name` | yes | | The provider's name, recorded with its usage |
-| `kind` | yes | | `anthropic` (the Anthropic Messages API), `openai` (the OpenAI Responses API) or `gemini` (the Gemini API). Every harness runs every provider's models |
-| `api_key` | yes | | The vendor's API key |
-| `base_url` | no | `https://api.anthropic.com` for `anthropic`, `https://api.openai.com` for `openai`, `https://generativelanguage.googleapis.com` for `gemini` | The vendor's origin URL, without `/v1`, or `/v1beta` for `gemini`; set it for another vendor of the kind's API |
-
-### Model catalog
-
-`models.catalog` is an object in the server file, **not a file path**. Its keys are original model ids without spaces or `/`. Only entries with a `provider` open deployment routes. List connection details separately in `models.providers`, without a `models` field. A duplicate id or a provider name missing from that list prevents startup.
-
-```yaml
-models:
-  providers:
-    - { name: primary, kind: openai, api_key: "your-vendor-key" }
-  catalog:
-    vendor-text-2:
-      provider: primary
-      context_window: 128000
-      max_input_tokens: 112000
-      max_output_tokens: 8192
-      efforts: [low, medium, high]
-      default_effort: medium
-      speeds: [standard]
-    other-text: {context_window: 64000}
-```
-
-Here every project can select `vendor-text-2`. A project can still add `other-text` to its own provider `team` and select `team/other-text`; it gets the recorded window without a deployment route. Without any deployment bindings the server warns and only project models are available. List order follows `models.providers`, then the written order of ids in `models.catalog` for each provider.
-
-All facts are optional. Token limits must be positive; provide an input limit only if the vendor specifies one. Set `non_streaming_max_output_tokens` for a lower non-streaming limit. The adapters get the lower limit. List `efforts` lowest first, including vendor-only values such as `minimal`; `default_effort` describes a vendor default, not a setting to force. Nonempty `efforts` imply reasoning. `reasoning: true` with `efforts: []` describes reasoning without fixed levels; `reasoning: false` cannot accompany an effort. Use `null` for unknown choices and `[]` for known empty choices in `efforts` and `speeds`.
-
-### Prepare a catalog offline
-
-Use the separate `paddock-admin` binary. In the release directory `https://dl.paddockai.dev/paddock/vVERSION/`, take `paddock-admin-OS-ARCH` (Linux or macOS: `linux` or `darwin`, `amd64` or `arm64`), `paddock-models.yaml` and `SHA256SUMS`. Verify their checksums and make the binary executable as `paddock-admin`. The regular installer does not install it. The draft contains facts but no providers. Use a copy, or start with an empty mapping (`{}`).
-
-For the example above, save the fields under `vendor-text-2` as `entry.yaml`, starting at `provider: primary`. Then run:
+`paddock-admin` writes a catalog from a list of model facts. Download `paddock-admin-OS-ARCH`, `paddock-models.yaml` and `SHA256SUMS` from `https://dl.paddockai.dev/paddock/v0.3.2/`, check the sums, and make the program executable. It works offline and changes no server.
 
 ```bash
 cp paddock-models.yaml models.yaml
@@ -289,47 +211,46 @@ paddock-admin models set vendor-text-2 --file models.yaml --from entry.yaml
 paddock-admin models build --file models.yaml --provider primary --out catalog.json
 ```
 
-`set` replaces just `local.vendor-text-2` in the draft. `build` needs only the names of the deployment instances; repeat `--provider` for each. It writes the object to place under `models.catalog`. With no provider bindings, omit `--provider` to build facts only. `build` does not read the deployment file or check account access, and neither command contacts a service or changes a running server.
+`entry.yaml` holds the fields of one catalog entry. `--provider` names each provider of your file. Copy the result to `models.catalog`.
 
-To import a snapshot, have a separate job save `https://models.dev/api.json` as `models.dev.json`. Bind each instance explicitly to its source key. The following example imports from `openai`, overrides one output limit, and withholds one id:
+To take the models from [models.dev](https://models.dev), save `https://models.dev/api.json` and add `--source FILE`. In `models.yaml`, `sources` connects your provider to a vendor there, `local` overrides facts, and `exclude` leaves models out:
 
 ```yaml
-sources: {primary: openai}
+sources: { primary: openai }
 local:
-  vendor-text-2: {max_output_tokens: 8192}
-exclude: {primary: [vendor-text-1]}
+  vendor-text-2: { max_output_tokens: 8192 }
+exclude: { primary: [vendor-text-1] }
 ```
 
-```bash
-paddock-admin models build --file models.yaml --source models.dev.json --provider primary --out catalog.json
+## Sandbox providers
+
+Every project can use the providers in `sandbox.providers`. Put this section only into the file of `paddock-runtime` or `paddock server`; the other services refuse it.
+
+| Field | Kinds | Meaning |
+| --- | --- | --- |
+| `name` | All; required | 1 to 32 lowercase letters, digits and `-`. An agent names the provider by it |
+| `kind` | All; required | `e2b`, `instabox`, or `local`, which only `paddock server` accepts |
+| `default` | All | `true` for the provider of agents that name none. At most one; default `false` |
+| `idle_sleep_seconds` | All | The [idle sleep](/guides/sandbox-providers#idle-sleep): 300 to 86,400, or `0` for never. Default 600, for `local` 0 |
+| `api_key` | `e2b`, `instabox`; required | The provider's key |
+| `image` | `e2b`, `instabox`; required | The E2B template or InstaBox snapshot; see [Sandbox images](/guides/self-hosting#sandbox-images) |
+| `domain` | `e2b` | Default `e2b.app` |
+| `endpoint` | `instabox` | Default `https://api.instabox.sh` |
+
+Three more keys concern the sandboxes:
+
+| Key | Meaning |
+| --- | --- |
+| `runtime.daemon_releases_url` | Where you serve `paddockd`, as `URL/VERSION/paddockd`. Required with `e2b` or `instabox`, and needed for SSH machines |
+| `gateway.daemon_release_version` | The version that sandboxes update their `paddockd` to. Without it they do not update. Requires `runtime.daemon_releases_url` |
+| `runtime.provider_blocked_cidrs` | Address ranges the server never connects to for a sandbox provider. Default none |
+
+Set `provider_blocked_cidrs` when people you do not trust can add providers, so that they cannot reach your network: `[127.0.0.0/8, ::1/128, 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, fc00::/7]`. Link-local and cloud metadata addresses are always blocked.
+
+At the start, the server checks each `e2b` and `instabox` entry. A wrong address or a missing releases URL stops the start:
+
+```text
+config: sandbox.providers[0]: gateway.public_addr is 127.0.0.1:9443, a loopback address that a sandbox of kind e2b cannot reach
 ```
 
-New eligible text models are included automatically. The importer requires text input and text-only output, skipping deprecated models and those explicitly lacking tool support. It copies documented limits, reasoning support, effort options and fast or ultrafast modes, not prices, vendor parameters or credentials. Local fields win; lists replace whole lists. A local entry without `provider` does not create a route. Exclusions apply last, even to local additions, preserving the facts. If two instances still offer an id, resolve the conflict with an exclusion. The ids come in lexical order; to offer the models in another order, rearrange them in the server file. A failed build leaves the last output intact. If a download fails, keep the previous configuration or explicitly select a saved snapshot.
-
-### Install during maintenance
-
-Only a deployment operator with control of the files and services can install the configuration. Review additions and removals, validate the combined file (at most 1 MiB), and retain the previous configuration and matching secrets. Block new work including scheduled and queued requests, drain active turns, then block model calls and verify that requests and streams on all replicas have drained. If you cannot confirm this, cancel the change.
-
-On a single machine, replace the file atomically in its protected directory, mode `0600`, and run `paddock server restart`. This restarts the local stack, including local sandboxes. For separate services, keep traffic and catalog reads paused while restarting all model endpoints, then all api replicas, with read-only configuration. Verify each replica is ready with the same catalog, instance names and protocols before reopening. On failure restore the previous files and secrets, restart and verify again while isolated. There is no live reload; existing sessions get new parameters when their adapter next opens with refreshed model information.
-
-## paddock server
-
-`paddock server` runs every service and the model endpoint in one process and reads every key they read, with these differences:
-
-| Key | Required | Default | Meaning |
-| --- | --- | --- | --- |
-| `server.listen.http` | no | `127.0.0.1:8080` | The one HTTP listener, which serves `/v1` and the model endpoint at `/models` |
-| `server.listen.grpc` | no | `127.0.0.1:9443` | The one gRPC listener, which serves the daemons and nothing else |
-| `database.embedded.port` | when `database.url` is not set | | The port of the embedded PostgreSQL, on `127.0.0.1` |
-| `database.embedded.password` | when `database.url` is not set | | The embedded PostgreSQL's password |
-
-- `database.url` may be left out, and the server then runs its embedded PostgreSQL. A file with both `database.url` and `database.embedded` is an error.
-- `listen` and `internal_addr` in a service section, `models.listen` and `models.shutdown_seconds` are errors: the services share the process and its lifetime.
-- `keys.runtime` holds the seeds; `keys.runtime_public` is not used.
-- A sandbox instance of kind `local` is accepted, and only here.
-
-The hosted binaries in turn refuse `server` and `database.embedded`. The first `paddock server start` or `run` on a home without a file writes one, with new keys; [the CLI reference](/platform/cli#the-configuration-file) shows it. A sandbox of a remote kind, `e2b` or `instabox`, needs `runtime.daemon_releases_url`, and public addresses it can reach in place of the starter file's loopback ones.
-
-## paddockd
-
-`paddockd` reads its settings from `/etc/paddock/daemon.env`, which the runtime writes into each sandbox: the agent, and the gateway's address from `gateway.public_addr`. The one setting you can choose is `PADDOCK_LOG_LEVEL`: `debug`, `info`, `warn` or `error`, default `info`, the level of `paddockd.log`. Set it in the environment that starts `paddockd`, or add it to `daemon.env`, where it lasts until the runtime next starts the sandbox and writes the file anew. The other `PADDOCK_` variables in a sandbox are set by Paddock for its own processes.
+A provider that refuses the key or does not answer is only logged as a warning.

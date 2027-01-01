@@ -1,15 +1,15 @@
 ---
 title: "Model providers"
-description: "Add, test, change, and delete your project's model providers."
+description: "Give a project its own key for Anthropic, OpenAI or Gemini models, test it, and change it."
 ---
 
-A model provider holds your own key for one model API, and its models become project models named `provider/model`. See [Bring your own provider](/guides/models#bring-your-own-provider). Creating a provider, and changing its key or base URL, verifies the key first; `test` verifies the stored key again and records the outcome as the provider's `status`.
+Add a model provider to use [your own API key](/guides/models) for a project. Its models are then named `provider/model`, such as `acme/claude-sonnet-5-5`.
 
 ## Example
 
 <CodeGroup>
 ```ts TypeScript
-import { Paddock, PaddockError } from "@paddockai/server";
+import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
 const providers = paddock.project("prj_01h455vb4pex5vsknk084sn02q").modelProviders;
@@ -20,13 +20,8 @@ await providers.create({
   models: ["claude-sonnet-5-5"],
 });
 const test = await providers.test("acme");
-console.log(test.ok, test.models, test.error);
-try {
-  await providers.delete("acme");
-} catch (e) {
-  if (PaddockError.is(e) && e.reason === "model_in_use") console.log("used by", e.details.agentId ?? e.details.template);
-  else throw e;
-}
+console.log(test.ok, test.error);
+for await (const p of providers.list()) console.log(p.name, p.kind, p.status, p.models);
 ```
 
 ```go Go
@@ -46,61 +41,71 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	_, err = client.Project("prj_01h455vb4pex5vsknk084sn02q").ModelProviders.Create(ctx, paddock.CreateModelProviderRequest{
+	providers := client.Project("prj_01h455vb4pex5vsknk084sn02q").ModelProviders
+	if _, err := providers.Create(ctx, paddock.CreateModelProviderRequest{
 		Name:   "acme",
 		Kind:   paddock.CreateModelProviderRequestKindAnthropic,
 		APIKey: "sk-ant-example",
 		Models: []string{"claude-sonnet-5-5"},
-	})
+	}); err != nil {
+		log.Fatal(err)
+	}
+	test, err := providers.Test(ctx, "acme", paddock.TestProviderRequest{})
 	if err != nil {
 		log.Fatal(err)
 	}
-	test, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").ModelProviders.Test(ctx, "acme", paddock.TestProviderRequest{})
-	if err != nil {
-		log.Fatal(err)
+	fmt.Println(test.Ok, test.Models)
+	for p, err := range providers.List(ctx, paddock.ListOptions{}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(p.Name, p.Kind, p.Status, p.Models)
 	}
-	if !test.Ok {
-		log.Fatal(*test.Error)
-	}
-	fmt.Println(test.Models)
 }
 ```
 </CodeGroup>
 
-| Operation | TypeScript | Go |
-| --- | --- | --- |
-| List | `modelProviders.list()` | `ModelProviders.List(ctx, opts)` |
-| Create | `modelProviders.create(request)` | `ModelProviders.Create(ctx, req)` |
-| Read | `modelProviders.get(name)` | `ModelProviders.Get(ctx, name)` |
-| Change | `modelProviders.update(name, request)` | `ModelProviders.Update(ctx, name, req)` |
-| Delete | `modelProviders.delete(name)` | `ModelProviders.Delete(ctx, name)` |
-| Test | `modelProviders.test(name)` | `ModelProviders.Test(ctx, name, req)` |
-
-Each acts in one project: in TypeScript call them on its handle, `paddock.project(id).modelProviders`, in Go call them on `client.Project(id)`.
-
 ## Parameters
+
+| Call | Meaning |
+| --- | --- |
+| `create(request)` | Checks the key and adds the provider |
+| `list()`, `get(name)` | Reads them |
+| `update(name, request)` | Changes `baseUrl`, `apiKey` or `models`. Paddock checks a new key or address first |
+| `delete(name)` | Deletes one whose models no agent uses |
+| `test(name)` | Checks the stored key again |
 
 | Field | Meaning |
 | --- | --- |
-| `name` | The provider's name, the prefix of its models' names |
-| `kind` | `anthropic`, `openai`, or `gemini` |
-| `baseUrl` | Optional: another vendor's `https` origin URL for the kind's API, without `/v1`, or `/v1beta` for `gemini`; left out, the kind's official address |
-| `apiKey` | The provider's key; stored encrypted and never returned |
-| `models` | The model IDs to offer from this provider |
-| `testModel` | Optional: the model the key check calls |
+| `name` | 1 to 32 lowercase letters, digits and `-`. It cannot change |
+| `kind` | The API it speaks: `anthropic`, `openai` or `gemini` |
+| `apiKey` | The key. It is stored encrypted and never returned |
+| `models` | The model ids to offer. In an update, the whole list |
+| `baseUrl` | Optional. The `https` address of another vendor with the same API, without `/v1` |
+| `testModel` | Optional. The model to check the key with |
 
 ## Result
 
-A `ModelProvider`: `name`, `kind` (which says its API), `baseUrl` (`null` for the kind's official address), `keyPreview`, `models`, `status` (`ok` or `failing`), `lastError`, `statusChangedAt` (when `status` last changed), `createdAt`, and `updatedAt`.
+| Field of a `ModelProvider` | Meaning |
+| --- | --- |
+| `name`, `kind`, `baseUrl`, `models` | As you set them. `baseUrl` is `null` for the vendor's own address |
+| `keyPreview` | The first and last 4 characters of the key |
+| `status`, `lastError`, `statusChangedAt` | `ok` or `failing`, what the vendor answered, and since when |
+| `createdAt`, `updatedAt` | When it was added and last changed |
 
-`test` answers `{ ok, models, error }`: `models` holds the IDs the vendor lists, `[]` when it lists none, and is `null` when the key was checked with a one-token request instead, as for a `gemini` provider or a base URL that serves no model list, and when the check failed.
+`test` returns `{ ok, models, error }`. `models` holds the ids that the vendor lists, and is `null` when it has no list to read.
 
-Deleting a provider, or removing a model from its list, while a template version or an agent's `paddock.yaml` names one of its models is `409 conflict(model_in_use)`, with `details.template` (`name@N`) or `details.agentId`. A session's own config does not count: the delete goes through, and that session's next turn ends `failed` with reason `model_unavailable` and a `session.error.raised` item naming the model. See [Models](/guides/models#when-a-model-goes-away).
+| Error | When |
+| --- | --- |
+| `409 conflict`, reason `name_exists` | The project has a provider with this name |
+| `409 conflict`, reason `model_in_use` | An agent or a template names a model that you take away. `details` has its `agentId` or its `template` |
+| `503 unavailable`, reason `provider_unreachable` | The vendor did not answer the check |
 
 ## API reference
 
-- [List model providers](/api-reference/modelproviders/list-model-providers)
 - [Create a model provider](/api-reference/modelproviders/create-model-provider)
-- [Test a model provider](/api-reference/modelproviders/test-model-provider)
+- [List model providers](/api-reference/modelproviders/list-model-providers)
+- [Get a model provider](/api-reference/modelproviders/get-model-provider)
 - [Update a model provider](/api-reference/modelproviders/update-model-provider)
 - [Delete a model provider](/api-reference/modelproviders/delete-model-provider)
+- [Test a model provider](/api-reference/modelproviders/test-model-provider)

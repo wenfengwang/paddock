@@ -1,46 +1,69 @@
 ---
 title: "Pi"
-description: "Run sessions on Pi: a minimal harness for any model of your project, with skills and MCP, and what it does not support."
+description: "What you get when an agent runs on Pi, a small harness for models of any vendor, and which Paddock features it does not have."
 ---
 
-Pi is a minimal coding agent that runs models of many providers. Paddock runs the real Pi CLI, unmodified, at the version it pins (currently **1.6.1**), in each agent's sandbox, in its RPC mode. A session runs on Pi when it is created with `harness: "pi"`, or when it names no harness and `harness` in the agent's [`paddock.yaml`](/guides/agent-directory#paddock-yaml) is `pi`.
+Pi is a minimal coding agent that works with models of many vendors. Paddock runs the unmodified Pi CLI, version **1.6.1**, in the agent's sandbox.
+
+Choose it in the agent's [`paddock.yaml`](/guides/paddock-yaml), or with `harness: "pi"` when you [create a session](/server-sdk/sessions/create-and-list):
+
+```yaml paddock.yaml
+name: maintainer
+harness: pi
+config:
+  model: claude-sonnet-5-5
+```
+
+Pi needs a `model`. Without one, each turn fails with `model_unavailable`.
+
+## What you get
+
+| Feature | On Pi |
+| --- | --- |
+| Messages while it works | It reads them in the running turn |
+| Questions | Paddock adds an `ask_user` tool, whose [questions](/guides/questions) reach your app |
+| MCP servers, skills | Both. Paddock adds MCP support |
+| Plugins | Pi packages. `source` is the package, such as `npm:name` |
+| Compaction | By itself when the context fills up, or when you [ask for it](/server-sdk/messages/compact) |
+| Images | It sees PNG, JPEG, GIF and WebP up to 3.75 MiB, and opens other files by their path |
+
+## What it does not have
+
+- **Permissions.** Pi runs every tool without asking. Only the `bypass` [mode](/guides/permission-modes) works, and there are no `rules`. With another mode, no turn starts.
+- **Subagents and background tasks.** A session has one conversation, and Pi starts no turn by itself.
+- **A plan**, `small_model`, `fast` speed and `marketplaces`.
 
 ## Models
 
-Pi runs every model your project can use: the models of the deployment's providers and of the project's, of every kind. It calls an `anthropic` provider's models over the Anthropic Messages API and the others over the OpenAI Responses API, which the model endpoint translates for a `gemini` provider. See [Models](/guides/models).
+Pi runs every [model](/guides/models) of your project. It talks to Claude models through Anthropic's API and to all others through OpenAI's Responses API, which Paddock translates for Gemini.
 
-Pi uses the smaller of the model's total context window and its separate input limit, or whichever is known. If neither is known, Pi uses its own default. A smaller window lets Pi compact history earlier and can leave less room for a reply near the limit. Your automatic compaction setting and token reserve still apply. The session's `windowTokens` is the window Pi reports, which can differ from the model catalog's total.
+`effort` works when Paddock knows the model's levels. For a model it does not know, leave `effort` out.
 
-## Configuration
+## Config
 
-| Config | On Pi | Takes effect |
+| Field | On Pi | Takes effect |
 | --- | --- | --- |
-| `model` | The session's model | Restarts the session's harness |
-| `smallModel` | Not supported | |
-| `effort` | Pi's thinking level, among the levels the model offers: `low` to `max` on the Claude models, `low` to `xhigh` on `gpt-5.5`, `gemini-4-neon` and `gemini-4-hydrogen`, `low` to `high` on `gemini-4-carbon`. A model Paddock has no metadata for is registered with Pi without thinking levels, so it takes no `effort`. A session that goes on from such a model on one with levels runs at the lowest one until you set `effort` | Mid-turn |
-| `speed` | Only `standard`: Pi has no fast mode | |
-| `permissionMode` | Only `bypass`: Pi has no permission system. With another mode, [no turn starts](/guides/permission-modes#when-the-harness-refuses-a-mode-or-a-rule) | |
-| `rules` | Not supported: Pi has no rule system | |
-| `env` | The harness's environment | Restarts the session's harness |
-| `mcpServers`, `plugins`, `skills` | Pi's MCP servers, plugins, and skills | Restarts the session's harness |
-| `marketplaces` | Not supported | |
+| `model` | Its model | Restarts Pi |
+| `effort` | Its thinking level | At once |
+| `env` | Its environment variables | Restarts Pi |
+| `mcp_servers`, `plugins`, `skills` | Its own | Restarts Pi |
+| `permission_mode` | Only `bypass`, which you can leave out | |
+| `speed` | Only `standard` | |
 
-Any other field that Pi does not support fails in that session's `session.config.applied`, and the session keeps running without it.
+A restart waits until no turn runs, and the conversation goes on after it. A field that Pi does not have is refused, and the session runs without it. Only `permission_mode` and `rules` stop it.
 
-The agent's [instructions](/guides/agent-directory) and the index of its [memory](/patterns/memory) reach Pi as its user-level `AGENTS.md`, and it reads an `AGENTS.md` in the workspace beside them.
+Pi reads the agent's `AGENTS.md` and the index of its [memory](/patterns/memory) as its user-level `AGENTS.md`, and the `AGENTS.md` in the workspace as usual.
 
 ## Tools
 
-| Paddock tool | Pi tool |
+Paddock gives tools the same names on every harness, and `rawName` keeps the original:
+
+| In Paddock | In Pi |
 | --- | --- |
 | `shell` | `bash` |
 | `file_read`, `file_write`, `file_edit` | `read`, `write`, `edit` |
 | `grep`, `glob` | `grep`, `find` |
-| `mcp` | An MCP tool |
-| `other` | Anything else; `rawName` keeps Pi's name |
+| `mcp` | A tool of an MCP server |
+| `other` | Anything else, such as a plugin's tool |
 
-A tool result's `output` is the text Pi gives the model. When Pi reports `details` for the call, such as the `diff` and `patch` of an `edit`, they are the result's `report`, as Pi reports them. A result above 8 MiB is cut: first the `report`, then the end of the `output`, and in place of what is missing stands how large it was.
-
-## Threads, tasks, and questions
-
-A Pi turn runs from a prompt until Pi settles. A message sent during a turn steers it. Pi has no child threads and no background tasks. Pi asks a person through a built-in `ask_user` tool, which becomes a [question](/guides/questions).
+A result has the text that the model got in `output`, and Pi's own details, such as the diff of an edit, in `report`. A result is cut at 8 MiB.

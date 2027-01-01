@@ -1,11 +1,10 @@
 ---
-title: "Harnesses"
-description: "Read the slash commands and subagents a new session of each harness would offer on an agent, to fill your composer before any session exists."
+title: "List commands and subagents"
+sidebarTitle: "Commands and subagents"
+description: "Read the slash commands and subagents that a new session would offer, to fill a message box before the session exists."
 ---
 
-Before a conversation starts, an app's composer wants to offer what the new session will have: the slash commands after a `/` and the subagents after an `@`. Only the harness knows these lists. Its built-in commands and subagents ship in the harness itself, and the rest come from the agent's plugins and skills and from the files in the agent's workspace, such as `.claude/commands/` and `.claude/agents/`.
-
-Paddock reads them for you. The agent's daemon checks each harness outside any session, in the agent's workspace and with the agent's plugins and skills. For Native, it can read the built-in lists without a model or permission to run tools. It does so when the daemon starts, when the agent's plugins, marketplaces or skills change, when its setup script has run, and when the agent goes idle after its last turn, so files a turn wrote show up. `agent.harnesses()` returns the last answer of each harness. It never wakes the sandbox.
+Show your users what they can type after `/` and `@` before they start a session. `harnesses` returns the slash commands and subagents of each harness on one agent, its skills and plugins included. It does not wake the sandbox.
 
 ## Example
 
@@ -16,12 +15,8 @@ import { Paddock } from "@paddockai/server";
 const paddock = new Paddock();
 const { harnesses } = await paddock.agent("agt_01h455vb4pex5vsknk084sn02q").harnesses();
 const claude = harnesses.find((h) => h.harness === "claude-code");
-for (const c of claude?.commands ?? []) {
-  console.log("/" + c.name, c.description);
-}
-for (const s of claude?.subagents ?? []) {
-  console.log("@" + s.name, s.description);
-}
+for (const command of claude?.commands ?? []) console.log("/" + command.name, command.description);
+for (const subagent of claude?.subagents ?? []) console.log("@" + subagent.name, subagent.description);
 ```
 
 ```go Go
@@ -46,37 +41,31 @@ func main() {
 		log.Fatal(err)
 	}
 	for _, h := range out.Harnesses {
-		for _, c := range h.Commands {
-			fmt.Println(h.Harness, "/"+c.Name)
+		for _, command := range h.Commands {
+			fmt.Println(h.Harness, "/"+command.Name)
 		}
-		for _, s := range h.Subagents {
-			fmt.Println(h.Harness, "@"+s.Name)
+		for _, subagent := range h.Subagents {
+			fmt.Println(h.Harness, "@"+subagent.Name)
 		}
 	}
 }
 ```
 </CodeGroup>
 
-A browser reads the same lists with a client token of the agent, `client.agent(id).harnesses()`, whatever the token's grants.
-
 ## Result
 
-`harnesses` holds one entry per harness, `claude-code`, `codex`, `pi` and `native`, in that order.
+`harnesses` has one entry for each harness:
 
 | Field | Meaning |
 | --- | --- |
-| `harness` | The harness |
-| `commands` | Each slash command's `name`, without the slash, its `description`, its `argumentHint` and its `scope`, as in a session's live facts |
-| `subagents` | Each subagent's `name`, the name the harness calls it by, and its `description` |
-| `checkedAt` | When the daemon read the lists from the harness |
+| `harness` | `claude-code`, `codex`, `pi` or `native` |
+| `commands` | Each slash command's `name` without the slash, `description`, `argumentHint` and `scope` |
+| `subagents` | Each subagent's `name` and `description` |
+| `checkedAt` | When Paddock last read the lists |
 
-What `null` means:
+`checkedAt` and both lists are `null` until the agent's sandbox has started once. After that, a list is `null` when the harness has no such thing, as on Codex and Pi for subagents, and empty when it offers none.
 
-- `checkedAt` `null`: the harness has not been read yet, and both lists are `null`. The first read happens when the agent's sandbox first starts.
-- `checkedAt` set and a list `null`: the harness does not have that list. Codex and Pi have no subagent list. [Native](/harnesses/native) lists one built-in subagent, `general-purpose`.
-- `checkedAt` set and a list `[]`: the harness has the list and offers none. Codex and Native offer no slash commands.
-
-The lists are what a new session with no config of its own, started in the agent's workspace, would offer. A session whose own config adds plugins, or that starts in another directory with its own `.claude/commands/`, may offer more; that session's own lists are `commands` and `subagents` in its [live facts](/frontend-sdk/client/live-state#live-facts). Claude Code's MCP prompts are not in the agent's lists. A read that fails keeps the last lists and their `checkedAt`. Files changed outside a turn, such as by exec or the files API, show up at the next read.
+Paddock reads the lists again when the agent's plugins or skills change and when its work ends. A session with config of its own can offer more: see `commands` and `subagents` in the [live facts](/server-sdk/sessions/get-and-delete#live-facts) of that session.
 
 ## API reference
 

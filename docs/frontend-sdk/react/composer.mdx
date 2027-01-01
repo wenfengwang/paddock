@@ -1,0 +1,178 @@
+---
+title: "Composer"
+description: "Build the message box with useComposer and useComposerInput: drafts, new sessions, attachments, failed sends and keyboard input."
+---
+
+`useComposer()` holds the text and files of a message that is being written, and sends it. `useComposerInput()` connects it to a text field:
+
+```tsx composer.tsx
+"use client";
+
+import { useComposer } from "@paddockai/react";
+import { useComposerInput } from "@paddockai/react-dom";
+
+export function MessageBox() {
+  const composer = useComposer();
+  const { inputProps } = useComposerInput(composer);
+  return (
+    <form
+      onSubmit={(event) => {
+        event.preventDefault();
+        composer.send();
+      }}
+    >
+      <textarea {...inputProps} aria-label="Message" />
+      <button disabled={!composer.canSend}>Send</button>
+    </form>
+  );
+}
+```
+
+`send()` empties the box and shows the message in the [timeline](/frontend-sdk/react/conversation) at once. You can send while the agent works. Whether the message goes into the running turn or waits is up to Paddock.
+
+## useComposer
+
+Inside a `SessionScope`, `useComposer()` writes to that session. It returns a `Composer`:
+
+| Field | Meaning |
+| --- | --- |
+| `text`, `setText(text)` | The text |
+| `canSend` | There is text or a file, no file is over a limit, and the session is not deleted |
+| `send({ metadata })` | Sends the text and files. `metadata` is optional, and comes back in the item's `message.metadata` |
+| `attachments` | The files to send, each `{ name, data, mediaType }` |
+| `addAttachments(files)`, `removeAttachment(index)` | Add `File`s or `{ name, data, mediaType }`, or remove one |
+| `attachmentProblem` | Why the files cannot be sent, or `null` |
+| `pending` | The messages being sent or failed |
+| `retry(messageId)`, `discard(messageId)` | Send a failed message again, or remove it |
+| `error` | The error of the send that failed last, or `null` |
+
+The draft belongs to the session and is kept in the `PaddockProvider`. A person can switch to another session and come back to the unsent text. A page reload loses it.
+
+## Start a new session
+
+With an argument, `useComposer` is the box of a conversation that does not exist yet. The first send creates the session:
+
+```tsx new-conversation.tsx
+"use client";
+
+import { useComposer } from "@paddockai/react";
+import { useComposerInput } from "@paddockai/react-dom";
+
+export function NewConversation({ agentId, open }: { agentId: string; open(sessionId: string): void }) {
+  const composer = useComposer({
+    agentId,
+    session: { metadata: { source: "web" } },
+    onSessionCreated: open,
+  });
+  const { inputProps } = useComposerInput(composer);
+  const [first] = composer.pending;
+  return (
+    <div>
+      <textarea {...inputProps} aria-label="First message" />
+      {first?.state === "sending" && <p>Sending</p>}
+      {first?.state === "failed" && <button onClick={() => composer.retry(first.messageId)}>Try again</button>}
+    </div>
+  );
+}
+```
+
+| Field of `NewSession` | Meaning |
+| --- | --- |
+| `agentId` | The agent to talk to |
+| `session` | Optional. Other fields of [the new session](/guides/agents-and-sessions#create-an-agent-and-a-session), such as `harness`, `externalId`, `config` or `metadata` |
+| `onSessionCreated(sessionId)` | Called when the session exists. Show it in a `SessionScope` from then on |
+
+This form works outside a `SessionScope`. While the first message is being sent or has failed, `canSend` is false, so there is never a second session. Its draft lives in the component: changing `agentId` or unmounting starts empty.
+
+The token for it needs the `sessions:manage` grant on the agent.
+
+## Failed sends
+
+Each message in `pending` is a `PendingInput`:
+
+| Field | Meaning |
+| --- | --- |
+| `messageId` | Its ID, also the `id` of its `pending` row in the timeline |
+| `text`, `attachments`, `metadata` | What was sent. Attachments are `{ name, mediaType, size }` |
+| `state` | `sending` or `failed` |
+| `error` | Why it failed, or `null` |
+
+```tsx pending-row.tsx
+import { useComposer } from "@paddockai/react";
+
+export function PendingRow({ id }: { id: string }) {
+  const { pending, retry, discard } = useComposer();
+  const message = pending.find(({ messageId }) => messageId === id);
+  if (!message) return null;
+  return (
+    <div>
+      <p>{message.text}</p>
+      {message.state === "failed" && (
+        <>
+          <button onClick={() => retry(id)}>Try again</button>
+          <button onClick={() => discard(id)}>Remove</button>
+        </>
+      )}
+    </div>
+  );
+}
+```
+
+The composer tries for 30 seconds. A message fails at once if Paddock refuses it, or after that time without an answer. `retry` uses the same message ID, so the agent never gets a message twice.
+
+`discard` only removes the row. If the message did reach Paddock after all, it appears in the conversation.
+
+## Attachments
+
+Add files from a file input with `addAttachments`. Files that are pasted or dropped are added by `useComposerInput`:
+
+```tsx attachments.tsx
+import type { Composer } from "@paddockai/react";
+
+const problems = {
+  too_many: "You can attach up to 10 files.",
+  file_too_large: "A file can be at most 20 MiB.",
+  total_too_large: "All files together can be at most 32 MiB.",
+};
+
+export function Attachments({ composer }: { composer: Composer }) {
+  return (
+    <div>
+      <input
+        type="file"
+        multiple
+        aria-label="Attach files"
+        onChange={(event) => {
+          composer.addAttachments(Array.from(event.target.files ?? []));
+          event.target.value = "";
+        }}
+      />
+      {composer.attachments.map((file, index) => (
+        <button key={index} onClick={() => composer.removeAttachment(index)}>
+          Remove {file.name}
+        </button>
+      ))}
+      {composer.attachmentProblem && <p>{problems[composer.attachmentProblem]}</p>}
+    </div>
+  );
+}
+```
+
+`attachmentProblem` has the type `AttachmentProblem`, with the three values above. It checks Paddock's default limits. See [Attachments](/guides/attachments) for what the agent gets.
+
+## useComposerInput
+
+`useComposerInput(composer)` from `@paddockai/react-dom` handles the keyboard, pasting and dropping. It returns a `ComposerInput`:
+
+| Field | Meaning |
+| --- | --- |
+| `inputProps` | Props to spread on a `<textarea>` or `<input>`. They include `value` and a `ref` |
+| `focus()` | Focuses the field. Call it directly in a click handler, so that iOS Safari opens the keyboard |
+
+- Enter sends when `canSend` is true. Shift+Enter starts a new line.
+- Enter never sends while someone composes text with an input method, such as for Chinese or Japanese.
+- Pasted and dropped files become attachments. Pasted text works as usual.
+
+If you need your own `onKeyDown` or similar, call the one from `inputProps` inside it.
+
+The argument has the type `ComposerInputSource`: `text`, `setText`, `canSend`, `send` and `addAttachments`. The result of `useComposer()` fits as it is.

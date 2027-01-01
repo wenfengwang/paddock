@@ -1,20 +1,18 @@
 ---
-title: "Models and BYOK"
-description: "Run agents on the deployment's model providers, or on your own Anthropic, OpenAI and Gemini providers with your own keys, and choose a model for an agent or for one session."
+title: "Models and providers"
+description: "List the models an agent can run, choose one for an agent or a session, and add your own Anthropic, OpenAI or Gemini key."
 ---
 
-A harness needs a model, and the model needs a provider and a key. Paddock keeps the key out of the sandbox: every harness reaches models only through Paddock's model endpoint, which routes each request by the model name it carries. A model comes from a model provider, configured in one of two places:
+An agent runs a model that a **model provider** serves. A provider is a vendor's API with a key for it. Paddock keeps the key outside the sandbox: a harness calls Paddock's model endpoint, which adds the key and forwards the call.
 
-| Provider | Named | Key |
+| Provider | Who adds it | How its models are named |
 | --- | --- | --- |
-| **The deployment's providers**: `models.catalog` bindings to `models.providers` in its [configuration file](/platform/cli#the-configuration-file) | Its bare id, such as `claude-opus-5-5` | The deployment's |
-| **Your project's providers** | `provider/model`, such as `acme/claude-sonnet-5-5` | Yours, stored encrypted in Paddock |
+| **Of the deployment** | Whoever runs the Paddock server, in its [configuration file](/platform/server-configuration#models) | The vendor's id: `claude-opus-5-5` |
+| **Of your project** | You, with your own key | `provider/model`: `acme/claude-sonnet-5-5` |
 
-## The catalog
+## List the models
 
-A project's catalog has the models of the deployment's providers and of the project's; nothing else lists a model, so with no provider in either place the catalog is empty. Every harness runs every model of the catalog, whatever its provider's kind: a request in the harness's own API goes to a provider of the same API unchanged, and the model endpoint translates it for a provider of another API (see [Models across APIs](#models-across-apis)). The [model list](/server-sdk/models/list#result) reports the vendor's context window, independent input limit, output limit, reasoning levels and default, and speeds by original model id. An unknown fact is `null`. These facts don't tell you which settings a harness, route or account accepts.
-
-`models.list` returns the catalog, each model with its `provider`, the provider's name, and its `scope`, `deployment` or `project`; the deployment's models come first. A browser reads the same catalog through an agent its token reaches, `client.agent(id).models()` (`GET /agents/{agentId}/models`), the catalog of the agent's project; the project's catalog route, `GET /projects/{projectId}/models`, and the provider routes take only a deployment credential. Models keep their original ids, with no aliases; the model a session's harness last reported it runs is in the `live` of `session.view()`.
+The models of both kinds of provider are your project's **catalog**:
 
 <CodeGroup>
 ```ts TypeScript
@@ -53,69 +51,74 @@ func main() {
 ```
 </CodeGroup>
 
-## Choose a model
+`scope` is `deployment` or `project`. Each entry also has the vendor's context window, output limit, effort levels and speeds; see [List models](/server-sdk/models/list). With no provider in either place, the catalog is empty and an agent cannot answer.
 
-`model` and `smallModel` are fields of the [config](/guides/configuration). The agent's are `config.model` and `config.small_model` in its `paddock.yaml`, and every session runs them, unless it has a model of its own. When neither the agent nor the session sets one, the external CLIs keep the model they run. [Native](/harnesses/native) requires an explicit model. It does not fall back to a default or keep an earlier turn's model.
+A browser lists the same models with `client.agent(id).models()`, so a user of your app can pick one.
 
-A session's harness starts on the session's model. A model set later is checked against the harness when it is applied: a model the harness rejects, such as one Claude Code cannot confirm with a request to it, is in `refused` of `session.config.applied`, and the harness keeps its previous model, or on Pi one that Pi chooses itself. Paddock starts no turn on it: before each turn it checks that the harness runs the session's `model` and `smallModel` and applies them again if not, and when that fails the turn ends `failed` with reason `model_unavailable` in the session's view, with a `session.error.raised` item carrying the harness's answer, before the harness is asked. The next message tries again; a turn already running keeps the model it started on. A Claude Code session switches model mid-turn, from the next step; a Codex session at its next turn. `smallModel` is the model behind Claude Code's small-model alias (`claude-haiku-5-5` by default); Codex, Pi and Native have none.
+## Add your own provider
 
-[Native](/harnesses/native#context-and-recovery) applies a new model or effort at the next main-thread turn, even while background work runs. An existing subagent keeps its own model and effort when the main thread continues it.
+Give the provider a name, its API, the key and the models you want from it. The CLI reads the key from an environment variable, or from standard input with `--api-key-stdin`:
 
-## Bring your own provider
+```bash
+paddock model-providers create acme --kind anthropic \
+  --models claude-sonnet-5-5 --api-key-env ANTHROPIC_API_KEY
+```
 
-A model provider holds your key for one API, and the models you choose from it become project models, named `provider/model`:
+Its model is then `acme/claude-sonnet-5-5`, at once and for every agent of the project. Your backend can do the same with [`modelProviders`](/server-sdk/models/providers).
 
 | Kind | API | Default base URL |
 | --- | --- | --- |
 | `anthropic` | Anthropic Messages | `https://api.anthropic.com` |
 | `openai` | OpenAI Responses | `https://api.openai.com` |
-| `gemini` | The Gemini API | `https://generativelanguage.googleapis.com` |
+| `gemini` | Gemini API | `https://generativelanguage.googleapis.com` |
 
-`baseUrl` is optional for every kind: left out, the provider uses the vendor's official address. Another vendor that serves the same API, such as one with an Anthropic-compatible or Responses-compatible endpoint, is a provider of that kind with its own `baseUrl`: an `https` origin URL, without the API's `/v1`, or `/v1beta` for `gemini`, which Paddock adds. Paddock connects to it directly, for the check of the key as for every call, and refuses private and link-local addresses.
+For another vendor with a compatible API, set `baseUrl` to its public `https` address, without `/v1` or `/v1beta`. Paddock refuses private addresses.
 
-Manage providers with a server SDK's `modelProviders` (see [Model providers](/server-sdk/models/providers)), the CLI's [`paddock model-providers`](/platform/cli#model-and-sandbox-providers), or the HTTP API, with a deployment credential. Creating a provider, or changing its key or base URL, checks the key with a request to the provider, and `POST /projects/{projectId}/model-providers/{name}/test` checks it again. A provider's `status` is `ok` or `failing`, with `lastError` while failing and `statusChangedAt`, when it last changed. Real calls set it too: a `401` or `403` from the vendor marks the provider `failing`, and its next `2xx` marks it `ok` again; other errors leave it. A `failing` provider still serves calls.
+Paddock checks the key with the vendor when you create a provider and when you change its key or base URL. After that, `status` follows the real calls: a `401` or `403` makes it `failing`, with `lastError`, and the next successful call makes it `ok`. A `failing` provider still gets calls.
 
-```bash
-curl $PADDOCK_BASE_URL/v1/projects/$PADDOCK_PROJECT/model-providers \
-  -H "Authorization: Bearer $PADDOCK_CREDENTIAL" \
-  -H "Content-Type: application/json" \
-  -d '{"name": "acme", "kind": "anthropic", "apiKey": "sk-ant-example", "models": ["claude-sonnet-5-5"]}'
+## Choose a model
+
+Set `model` in the agent's [`paddock.yaml`](/guides/paddock-yaml), and every session runs it:
+
+```yaml
+config:
+  model: claude-opus-5-5
 ```
 
-A model of a provider the project does not have is refused when it is named. A provider's name is 1 to 32 characters of `[a-z0-9-]`, unique in the project and fixed; a name taken is `409 conflict(name_exists)`, and an unreachable provider at creation is `503 unavailable(provider_unreachable)`, or `400 invalid_request` naming `baseUrl` when it has its own.
+To change it from your code, or for one session only, see [Configuration](/guides/configuration). When neither the agent nor the session names a model, Claude Code, Codex and Pi use their own default, which your providers must serve. [Paddock Harness](/harnesses/native) needs a named model.
 
-## Models across APIs
+Paddock checks before each turn that the harness runs the model you set. If it does not, the turn ends `failed` with reason `model_unavailable`, and the harness does not see the message. Correct the model and send again.
 
-Each harness calls the model endpoint in one API: Claude Code in Anthropic Messages, Codex and Native in OpenAI Responses, and Pi in Anthropic Messages for an `anthropic` provider's models and in OpenAI Responses for the others. When the provider's API is another, the endpoint translates the request and the answer, so Claude Code runs GPT and Gemini models, Codex and Native run Claude and Gemini models, and Pi runs Gemini models. A session's harness is fixed when it is created, and its model can change to any model of the catalog; sessions of one agent can use models of different vendors at once.
+## Use a model of another vendor
 
-What differs on a translated call:
+Every harness can run every model of the catalog. When the harness and the provider use different APIs, the model endpoint translates: Claude Code can run a GPT model, and Codex can run Claude. Some things differ on a translated call:
 
-- There is no fast mode: `speed: fast` is not offered for such a model, and the request runs at standard speed.
-- Vendor features with no counterpart in the other API are dropped, such as the server-side safety check of Claude Code's `auto` mode. Without it, Claude Code blocks every action that needs the check, so `auto` mode needs a Claude model; with GPT or Gemini, use `bypass` or `workspace` (see [Claude Code](/harnesses/claude-code)).
-- A model's reasoning does not carry over through Codex's conversation: Codex shows a vendor's reasoning summaries, and the next request reasons afresh.
-- When Claude Code uses an OpenAI provider, both `commentary` and `final_answer` arrive as ordinary text. Anthropic Messages has no field for the OpenAI `phase`, so the next request cannot restore it. If you need those labels at the model endpoint, use a harness that speaks Responses to that provider, such as Codex.
-- If an OpenAI provider rejects an input with `context_length_exceeded`, Paddock signals that the prompt is too long so Claude Code can try to compact the conversation instead of retrying the same input. A message alone is not enough to identify this error. Recovery is not guaranteed if output has started or the summary request is also too large.
-- An OpenAI provider never stores a translated request's response.
-- When Claude Code uses an OpenAI provider, Paddock sends system instructions as `developer` messages in their original order. On models that support explicit cache breakpoints, marked input and tool results can carry `prompt_cache_breakpoint`. Check that any relay you use accepts these fields before deploying. If it rejects them, Paddock does not strip them and retry. The same rules apply to deployment and project providers.
-- Codex runs a model it does not know on its own default settings for unknown models. When it asks Claude to reason without choosing an effort, Paddock leaves the effort to Claude and requests adaptive thinking where supported; an older Claude model, which thinks only within a token budget, then doesn't think. With an effort, such a model gets a budget, and the output limit must leave room for both the minimum budget and the answer; otherwise the request fails with `400`.
+- **Speed.** `speed: fast` is not available.
+- **Permissions.** Claude Code's `auto` mode needs a Claude model. With another one, use `workspace` or `bypass`; see [Permission modes](/guides/permission-modes).
+- **Reasoning.** In Codex, a translated model's reasoning is shown but is not sent back with the next request.
+- **Effort.** An older Claude model thinks only within a token budget. In Codex it thinks only when you set an effort.
+- **Vendor features** without a counterpart in the other API are left out.
 
-Usage is recorded for translated calls as for any other, under the model id the harness asked for.
+For a relay of your own in front of OpenAI, accept `developer` messages and `prompt_cache_breakpoint`, which Claude Code's translated calls can contain.
 
-## When a model goes away
+## Remove a model or a provider
 
-Deleting a provider, or removing a model from its `models`, is refused with `409 conflict(model_in_use)` while a template version or an agent's `paddock.yaml` names one of its models. `details` names one of them: `template` as `name@N`, or `agentId`; a deleted agent does not count. Change the agent's model, or delete the template version, first.
+Paddock refuses to remove a model that a template version or an agent's `paddock.yaml` names: `409 conflict(model_in_use)`, with the template or agent in `details`. Change that model first.
 
-A session's own config does not count. The delete goes through, the session's config is left as it is and still names the model, and the session's next turn ends `failed` with reason `model_unavailable` in its view, with a `session.error.raised` item naming the model, before the harness is asked. Change the session's model, or the agent's, to go on.
+A model that only a session's own config names can be removed. That session's next turn then fails with `model_unavailable` until you give it another model.
 
-## Failures
+## When a model call fails
 
-A model call that fails is a `session.error.raised` item of the turn in the session's view, with its `type`: `model_unavailable`, `rate_limited`, `auth_failed` or `context_too_long` when the harness reports the failure with a typed signal (an HTTP status field, Codex's error code, Claude Code's error field, or a Responses error code or type from Native), and `harness_failed` otherwise, with the harness's message unchanged. Pi reports model errors only as text, so they are `harness_failed`. Harnesses retry temporary errors themselves and record each retry with `retrying: true`; a turn that still fails ends `failed` with the error type as its reason. A failed turn is never retried by Paddock: send again when the cause is fixed.
+The harness retries temporary errors itself. If the turn still fails, its reason says why:
 
-For `live.facts.context`, Paddock asks Claude Code for a summary so automatic updates don't hold up messages or model changes waiting for token counts. The session view, watch and React's `useLive` show the last report, including `breakdown` and `memoryFiles` when Claude Code supplies them. Reading it doesn't request a new count or wake the sandbox.
+| Reason | What to do |
+| --- | --- |
+| `model_unavailable` | Choose a model the catalog has |
+| `auth_failed` | Check the provider's key |
+| `rate_limited` | Wait, or raise the limit with the vendor |
+| `context_too_long` | Compact the session, or start a new one |
+| `harness_failed` | Read the error in the session's view. Pi reports every model error this way |
 
-The model endpoint asks Claude Code not to retry a failed count. Counts don't contribute to generation usage, and generation keeps its normal retry policy.
+Paddock does not repeat a failed turn. Send a message when the cause is fixed.
 
-## SDK pages
-
-- [List models](/server-sdk/models/list)
-- [Model providers](/server-sdk/models/providers)
+Each call counts in the project's [usage](/guides/usage) under the model's name.

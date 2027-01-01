@@ -1,13 +1,15 @@
 ---
 title: "Paddock Harness"
-description: "Run a session directly in Go or choose native in Paddock Framework. Steer running commands, delegate work, and resume after a restart."
+description: "Run an agent on Paddock's own experimental harness, which moves running commands to the background when you write, or embed it in Go."
 ---
 
-Paddock Harness (**Experimental**) lets you send a message while a command runs, delegate work to subagents, and search earlier messages after compaction. Use it [on its own in Go](#embed-native-in-go) or [in a framework session](#run-with-paddock-framework), where its name is `native`.
+<Note>
+Paddock Harness is experimental. For production work, use [Claude Code](/harnesses/claude-code), [Codex](/harnesses/codex) or [Pi](/harnesses/pi).
+</Note>
 
-## Run with Paddock Framework
+Paddock Harness is a small harness written for long-running agents. Write to it while a command runs, and it moves the command to the background and answers you. It can also search what it compacted away. Its name in Paddock is `native`, and you can [embed it in a Go program](#use-it-in-go) without a Paddock server.
 
-Choose `harness: "native"` when you [create a session](/server-sdk/sessions/create-and-list), or make it the default in `paddock.yaml`. The daemon runs the same harness in a separate process per session in the agent's sandbox. There's no additional CLI to install.
+It needs a `model` and the `bypass` permission mode, in the config of the agent or of the session:
 
 ```yaml paddock.yaml
 name: helper
@@ -17,87 +19,86 @@ config:
   permission_mode: bypass
 ```
 
-Set a model from your project's [catalog](/guides/models) and explicitly choose the `bypass` [permission mode](/guides/permission-modes). Both can come from the agent's [config](/guides/configuration) or the session's own. In a request the fields are `config.model` and `config.permissionMode`.
+A turn fails with `harness_failed` without `bypass`, and with `model_unavailable` without a model.
 
-You can create the session without these settings. When you send a message or request compaction, Native checks the merged config. Without `bypass` the turn fails with `harness_failed`. With `bypass` but no model it fails with `model_unavailable`. Native never uses an earlier turn's permission or model to fill in a missing setting.
+<Warning>
+`bypass` lets every tool run without approval. On the [local server](/guides/self-hosting#local-server), tools run with your own account's access to your machine.
+</Warning>
 
-`bypass` lets tools run without approval or workspace restrictions. On the [local server](/platform/cli#local-server), tools run with your account's access to the machine. Use Native only for work you trust.
+## What you get
 
-## Models and tools
-
-Native uses OpenAI Responses. In a framework session, the adapter supplies the model endpoint and session credentials. The endpoint translates requests for Anthropic and Gemini providers and [counts usage](/guides/usage), including compaction. Native accepts only the `effort` levels the model offers. It uses the smaller of the model's context window and input limit, or whichever is known. If neither is known, there is no automatic compaction threshold.
-
-When the provider limits the rate or is unavailable, the connection is cut, or the model has not begun to answer within 5 minutes, Native sends the request again, up to five times. Each retry is a `session.error.raised` item with `retrying: true` in the session's view.
-
-The harness reads the session's system prompt, the agent's [instructions](/guides/agent-directory) with the index of its [memory](/patterns/memory), and an `AGENTS.md` in the workspace. It can read, write, edit and search files, run Bash, use skills, and call MCP tools, including Paddock's own `session_send` and `inbox_rerun`. It can use `AskUser` to ask you a [question](/guides/questions) and wait for the answer. It does not support a small model, fast mode, permission rules, plugins or marketplaces.
-
-## Steering and shell tasks
-
-Suppose the main thread is waiting for `Bash` to finish a test suite. [Send a message](/server-sdk/messages/send) such as “While the tests run, explain the changes.” Native moves the running command to the background and gives your message to the model immediately, in the same turn. The command keeps running with its original timeout. Its tool call returns the task ID. Each remaining call in the same batch gets a result explaining that Native skipped it, linked to the original call ID.
-
-Use the same send for every message. During another tool or a streaming model request, the model takes your input at the next step. A [manual compaction](/server-sdk/messages/compact) takes no other input.
-
-The model can also start `Bash` with `run_in_background: true`. Either way, the command becomes a `shell` task in the [session view](/frontend-sdk/client/live-state). The main thread can check the task's state and latest output with `TaskOutput` without waiting for it to finish, or stop it with `TaskStop`. Both take the `task_id` returned by `Bash`.
-
-## Subagents
-
-The main thread can use `Agent` to start a `general-purpose` subagent. It has its own conversation but works in the same directory, so file changes are shared. These are tool arguments for the model, not fields on a session send:
-
-| Argument | Meaning |
+| Feature | On Paddock Harness |
 | --- | --- |
-| `prompt` | The assignment. Include the context the child needs. |
-| `description` | Optional short description of the work. |
-| `model`, `effort` | Default to the main thread's settings. A different model without an explicit effort uses its own default. |
-| `run_in_background` | By default the main thread waits. Set to `true` to let it continue while the child works. |
-| `read_only` | Restrict the child to `Read`, `Grep`, `Glob` and `Skill`. This does not change the session's permission mode. |
+| Messages while it works | It reads them at the next step. A `Bash` command that the agent waits for goes on in the background |
+| Subagents | Each is a thread. They share the workspace, and cannot start subagents of their own |
+| Background commands | Each is a task, which the agent can check and stop |
+| Work that ends in the background | Starts a turn with `origin: "harness"`, whose `triggers` name everything that ended |
+| Questions | `AskUser` becomes a [question](/guides/questions) in your app |
+| MCP servers, skills | Both |
+| Search in old context | `History` finds earlier messages and tool output of the main conversation after a compaction |
+| Images | It sees PNG, JPEG, GIF and WebP up to 3.75 MiB, and opens other files by their path |
 
-A child can run only foreground tools. It cannot ask the user a question, search history, delegate, send messages to other threads or manage background work.
+It does not have plugins, marketplaces, `rules`, `small_model`, `fast` speed, slash commands or web tools.
 
-A successful run leaves the child `idle`. To continue it, the main thread calls `SendMessage` with the `thread_id` returned by `Agent` and a `message`. This starts another turn on the same child, keeping its context, tool restrictions and foreground or background mode. Your own messages always go to the main thread.
+## Models and config
 
-## Completion and stops
+It runs every [model](/guides/models) of your project over OpenAI's Responses API, which Paddock translates for Claude and Gemini models. When the model's vendor is overloaded or does not answer within 5 minutes, it tries again up to five times.
 
-When a background command or subagent finishes, Native reports the result automatically. The model doesn't need to poll. Once the main thread is idle, Native starts a separate turn with `origin: "harness"`. Its `triggers` list can cover several completions. Each entry has a `kind` (`task` or `thread`), `id` and `outcome`. That turn cannot launch more background work on its own, but your message can still move a foreground Bash command to the background.
-
-[Stop the turn](/server-sdk/messages/stop) to cancel the main thread's foreground work, including a child it is waiting for. Background work keeps running. To [stop just one child or task](/server-sdk/messages/stop-thread-or-task), use its `threadId` or `taskId` as the stop target. A targeted stop leaves the main turn running and does not itself trigger a follow-up turn.
-
-## Context and recovery
-
-Native summarizes earlier context as the model's window fills. You can also [request a compact](/server-sdk/messages/compact). The main thread's `History` tool can still search its own user messages, replies and tool output from before compaction. It does not read other threads or sessions, credential settings or hidden reasoning. Keep secrets out of messages and tool output: Native cannot recognize every credential in arbitrary text.
-
-`History` returns the latest 10 entries by default, oldest first. Each has an `index`, `role` and `text`, plus `tool` for tool output. `query` matches literal text (up to 512 bytes), ignoring case. `start` reads forward from an entry's original index, starting at 1, even when filtering. `limit` sets the page size, up to 50 entries. A response is at most 32 KiB, with excerpts around matches in long entries.
-
-[Change the model or effort](/guides/models#choose-a-model) for the next main-thread turn without waiting for background work to finish. An existing child keeps its original model and effort, even on a later `SendMessage`. When switching models, Native keeps conversation text and pairs each tool call with its result. It omits the previous model's private reasoning and reports context usage as unknown until the new model measures it.
-
-If the selected model rejects a summary request with `context_too_long`, Native can summarize smaller groups of complete steps, within the turn's request limit. A tool call stays with its result. If a single step is too large, compaction fails and the history stays intact. Native never switches back to the old model on its own.
-
-The framework's event log records which messages were accepted and how turns ended. The harness keeps a private transcript in the session's home for restoring model context. After a restart, Native reopens that transcript when the framework continues the conversation. If a process was lost or a tool may have run without saving a result, Native tells the model the outcome is unknown. It does not rerun the command or tool call.
-
-## Embed Native in Go
-
-The [standalone Go example](https://github.com/wenfengwang/paddock/tree/main/harness) uses the Apache-2.0 module `go.paddockai.dev/harness`. It needs no Paddock server, daemon, or platform account. The host calls your model service directly and provides the tools and local store. You don't need to implement `Model`, `Tools`, or `Store`.
-
-Call `harness.Open(ctx, cfg)` with these `harness.Config` fields:
-
-| Field | What to supply |
+| Field | Takes effect |
 | --- | --- |
-| `Model` | The model ID your service accepts. |
-| `BaseURL`, `Token` | The base URL of a Responses service and its bearer token if required. The driver appends `/v1/responses` to the base URL. |
-| `Dir` | An existing working directory. This is not a sandbox: tools run with your process's access. |
-| `PermissionMode` | Set `"bypass"` explicitly. There is no default grant. |
-| `Home` | Optional local state directory, default `~/.paddock-harness`. The host reads `AGENTS.md` from the home and working directories. |
-| `Servers`, `SkillDirs` | Optional HTTP or stdio MCP servers and local skill directories. Each skill directory contains a `SKILL.md`. |
+| `model`, `effort` | Next turn of the main conversation. A subagent keeps its own |
+| `env`, `mcp_servers`, `skills` | Restarts the harness when nothing runs |
+| `permission_mode` | Only `bypass` |
 
-`Open` returns an idle `Session`. Read `Events()` throughout its lifetime. `Start` accepts input; wait for the main thread's `TurnEnded` to learn the outcome. When background work finishes and the main thread is idle, the session starts a turn for the results by itself. Call `Close` when done. To resume after a restart, set `ResumeID` to the conversation ID from `TurnStarted` and reuse the same home.
+It reads the agent's `AGENTS.md` with the index of its [memory](/patterns/memory), and the `AGENTS.md` in the workspace.
 
-For a separate worker process, `harness.Serve` exposes the same host over the harness's own process protocol.
+## Tools
+
+| In Paddock | In Paddock Harness |
+| --- | --- |
+| `shell` | `Bash` |
+| `file_read`, `file_write`, `file_edit` | `Read`, `Write`, `Edit` |
+| `glob`, `grep` | `Glob`, `Grep` |
+| `subagent` | `Agent` |
+| `skill` | `Skill` |
+| `mcp` | A tool of an MCP server |
+| `other` | `TaskOutput`, `TaskStop`, `SendMessage`, `History` and the rest |
+
+The agent starts a subagent with `Agent`. It can name a `model` and an `effort`, let it work in the background with `run_in_background`, or limit it to reading with `read_only`. `SendMessage` gives an idle subagent more work.
+
+## Stops and restarts
+
+[Stopping the turn](/server-sdk/messages/stop) also stops a subagent that the agent waits for. Background work goes on until you [stop it by name](/server-sdk/messages/stop-thread-or-task).
+
+After a restart, the conversation goes on from its saved state. A command that was running is not run again: the agent is told that its outcome is not known.
 
 ## Limits
 
-| Resource | Limit |
+| What | Limit |
 | --- | --- |
-| Model requests per turn, including compaction | 256 on the main thread, 64 on a child |
-| Background work | 32 running commands, running children and results the main thread has not received, together. Foreground work goes on at the limit. |
-| Remembered commands and children | 64 of each. For a new one, Native forgets the oldest that is not running, which can be an idle child. |
-| File, search and MCP calls | 10 minutes |
-| `Bash` timeout | `timeout` is in milliseconds. The default is 120 seconds; the maximum is 10 minutes in the foreground and 24 hours in the background. |
+| Model requests in one turn | 256, and 64 for a subagent |
+| Background work at once | 32 commands and subagents together |
+| `Bash` | 2 minutes by default. At most 10 minutes, or 24 hours in the background |
+| One file, search or MCP call | 10 minutes |
+| Remembered commands and subagents | 64 of each; then the oldest that has ended is forgotten |
+
+## Use it in Go
+
+The harness is a Go module of its own, `go.paddockai.dev/harness`, with the Apache 2.0 license. It calls a model service with the Responses API and needs no Paddock server. Its [README](https://github.com/wenfengwang/paddock/tree/main/harness) has a complete program and explains every option.
+
+```bash
+go get go.paddockai.dev/harness
+```
+
+`harness.Open` takes a `harness.Config` and returns a session:
+
+| Field | What to give |
+| --- | --- |
+| `Model`, `BaseURL`, `Token` | The model id, the address of the service without `/v1`, and its key |
+| `PermissionMode` | `"bypass"`. There is no default |
+| `Dir` | The directory to work in. It is no sandbox: tools have the access of your process |
+| `Home` | Where conversations are saved. Default `~/.paddock-harness` |
+| `ResumeID` | The conversation to go on with |
+| `Servers`, `SkillDirs` | MCP servers, and directories that each hold a `SKILL.md` |
+
+Send input with `Start`, read `Events` until the turn ends, and call `Close` at the end. To run it in a process of its own, use `harness.Serve`.

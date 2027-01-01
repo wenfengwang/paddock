@@ -1,57 +1,57 @@
 ---
 title: "Installation"
-description: "Install @paddockai/client and what it needs."
+description: "Install the client and React packages, and set them up for React Native."
 ---
 
 <CodeGroup>
-```bash npm
+```bash React
+npm install @paddockai/client @paddockai/react @paddockai/react-dom
+```
+
+```bash Without React
 npm install @paddockai/client
 ```
 
-```bash pnpm
-pnpm add @paddockai/client
-```
-
-```bash yarn
-yarn add @paddockai/client
+```bash React Native
+npx expo install @paddockai/client @paddockai/react react-native-get-random-values
 ```
 </CodeGroup>
 
+Use the same version of all `@paddockai` packages.
+
 ## Requirements
 
-- A runtime with `fetch`, `AbortController`, `TextEncoder`, `TextDecoder`, `crypto.getRandomValues`, and timers, and `WebSocket` for terminals: a current browser, Node.js 22 or later, or React Native 0.88 with Expo SDK 58 (below).
-- An ES module bundler or runtime. The package ships ES modules with their TypeScript types.
-- A backend that mints [client tokens](/server-sdk/tokens/create) with the server SDK and returns them from a route the client's `token(scope)` callback calls.
+- A current browser, Node.js 22 or later, or React Native with Expo.
+- React 18 or later for the React packages.
+- A backend route that returns [client tokens](/frontend-sdk/client/connect#the-backend-route).
 
-The client uses nothing else of the platform. It reads responses only through the objects your `fetch` returns, and builds idempotency keys and URLs itself, so a platform's own `Response`, `Blob`, `FormData` or `URL` never touches your data.
-
-`@paddockai/client` and `@paddockai/server` each bundle their own copy of the shared types and errors; install only the packages you import. An error from one package is not an `instanceof` the other's error class; `PaddockError.is(e)` recognizes both.
+`@paddockai/server` is for your backend only. Never import it in code that reaches a browser.
 
 ## React Native
 
-The client runs on Hermes. React Native's own `fetch` cannot stream a response body, so watches and `files.readStream` need a `fetch` that can: `expo/fetch`, which is also Expo SDK 58's global `fetch`. Hermes has no `crypto.getRandomValues`; install it once, in the app's entry file, before the first call of the client:
+Two things differ on React Native. Its own `fetch` cannot stream, so pass the one from `expo/fetch`. Its JavaScript engine lacks `crypto.getRandomValues`, so import the polyfill first in your entry file:
 
-```bash
-npx expo install react-native-get-random-values
-```
-
-```ts
+```ts client.ts
 import "react-native-get-random-values";
 import { fetch } from "expo/fetch";
 import { PaddockClient, type ClientToken, type TokenScope } from "@paddockai/client";
 
-declare function getTokenFromYourBackend(scope: TokenScope): Promise<ClientToken>;
+declare function fetchToken(scope: TokenScope): Promise<ClientToken>;
 
-const client = new PaddockClient({ baseUrl: "https://paddock.example.com", fetch, token: (scope) => getTokenFromYourBackend(scope) });
+export const client = new PaddockClient({
+  baseUrl: "https://paddock.example.com",
+  token: fetchToken,
+  fetch,
+});
 ```
 
-Hermes provides `TextEncoder` and `TextDecoder`, and React Native `AbortController` and the global `WebSocket` that terminals use. An attachment may be bytes (`data: Uint8Array`) or a `Blob`, such as `await (await fetch(uri)).blob()` from `expo/fetch`; the client reads a `Blob` whole before it sends. `expo/fetch` also reads a request body whole before it sends it: a `ReadableStream` given to `agent.files.write` is read to its end first, not streamed.
+The SDK is tested with React Native 0.88 and Expo SDK 58.
 
 ### Reconnect when the app comes back
 
-A suspended app keeps its watches, but their connections may be dead when it resumes, and a watch notices only after its idle timeout. Call `reconnect()` when the app becomes active again: the watch drops its connection and resumes from its last cursor at once.
+The system can cut the connections of an app in the background. Call `reconnect()` when the app is active again, so that a watch continues at once:
 
-```ts
+```ts foreground.ts
 import { AppState } from "react-native";
 import { PaddockClient } from "@paddockai/client";
 
@@ -63,16 +63,10 @@ AppState.addEventListener("change", (state) => {
 });
 ```
 
-The subscriptions of `agent.watch()` and `agent.sessions.watch()` have `reconnect()` too. In React, `useSession()`, `useAgent()` and `useSessions(agentId)` each return `reconnect()`; call it the same way from an effect.
+In React, `useSession()`, `useAgent()` and `useSessions()` return the same `reconnect()`.
 
-### What the React Native test covers
+### Other differences
 
-The client's React Native test loads React Native 0.88.1's and Expo SDK 58's own JavaScript: whatwg-fetch's `Response` and `Headers`, React Native's `Blob`, `File`, `FileReader`, `FormData` (with Expo's patch), `WebSocket` and `AbortController`, and Expo's `URL`, streams and `expo/fetch`. It compiles them, the client, the server SDK and `@paddockai/react` to Hermes bytecode, and runs them in Node's V8 against a real Paddock server, with stand-ins for the native modules beneath (Expo's fetch, React Native's blob store, file reader and WebSocket) and Node's timers, `TextEncoder` and `TextDecoder` in place of Hermes's own. In that setup:
-
-- A session watch receives its frames as they stream, and reconnects after a dropped stream.
-- `files.read`, `files.readStream` and `session.readAttachment` return the file's own bytes, whole and by range.
-- Attachments given as bytes and as React Native's `Blob` arrive with their message under the names given; data the client cannot read is refused before any request, with an input error that names the attachment.
-- A terminal attaches over React Native's `WebSocket`, and the server SDK's `exec.stream` streams its output.
-- `@paddockai/react`'s `useSession`, `useTimeline` and `useComposer` render with `expo/fetch`.
-
-It runs no native code and no device, so the native networking under `expo/fetch` and `WebSocket` is outside it.
+- `@paddockai/react-dom` is for browsers. Use the platform's list and `TextInput`, with the hooks of `@paddockai/react`.
+- Give an attachment as bytes or a `Blob`, such as `await (await fetch(uri)).blob()` with `expo/fetch`.
+- `expo/fetch` reads a whole request body before it sends it, so a large file written from a stream is held in memory.

@@ -1,9 +1,9 @@
 ---
 title: "Template versions"
-description: "Read every version of a template with its message, its secrets and its files, and delete versions."
+description: "List the versions of a template, read one with its secrets and files, and delete versions."
 ---
 
-A version of a template never changes. It is kept with its files and the message its publisher gave, until you delete it. It lists the names of the secrets an agent needs and holds no value; see [Secrets](/guides/secrets).
+Each upload of a template is a numbered version that never changes. Read a version to see which secrets its agents need, or what is in its files.
 
 ## Example
 
@@ -13,16 +13,16 @@ import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
 const templates = paddock.project("prj_01h455vb4pex5vsknk084sn02q").templates;
-for await (const v of templates.listVersions("code-maintainer")) {
-  console.log(v.version, v.message, v.secrets.map((s) => s.name));
-}
-for await (const f of templates.listFiles("code-maintainer", 1)) {
-  console.log(f.path, f.size);
-}
-const yaml = await templates.readFile("code-maintainer", 1, "paddock.yaml");
+for await (const v of templates.listVersions("code-maintainer")) console.log(v.version, v.message);
+
+const version = await templates.getVersion("code-maintainer", 3);
+for (const secret of version.secrets) console.log(secret.name, secret.description);
+
+for await (const file of templates.listFiles("code-maintainer", 3)) console.log(file.path, file.size);
+const yaml = await templates.readFile("code-maintainer", 3, "paddock.yaml");
 console.log(new TextDecoder().decode(yaml));
+
 await templates.deleteVersion("code-maintainer", 1);
-await templates.delete("scratch");
 ```
 
 ```go Go
@@ -43,18 +43,36 @@ func main() {
 		log.Fatal(err)
 	}
 	templates := client.Project("prj_01h455vb4pex5vsknk084sn02q").Templates
-	v1, err := templates.GetVersion(ctx, "code-maintainer", 1)
+	for v, err := range templates.ListVersions(ctx, "code-maintainer", paddock.ListOptions{}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(v.Version, v.CreatedAt)
+	}
+
+	version, err := templates.GetVersion(ctx, "code-maintainer", 3)
 	if err != nil {
 		log.Fatal(err)
 	}
-	for _, s := range v1.Secrets {
-		fmt.Println(s.Name)
+	for _, secret := range version.Secrets {
+		fmt.Println(secret.Name)
 	}
-	yaml, err := templates.ReadFile(ctx, "code-maintainer", 1, "paddock.yaml")
+
+	for file, err := range templates.ListFiles(ctx, "code-maintainer", 3, paddock.ListOptions{}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(file.Path, file.Size)
+	}
+	yaml, err := templates.ReadFile(ctx, "code-maintainer", 3, "paddock.yaml")
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println(string(yaml))
+
+	if err := templates.DeleteVersion(ctx, "code-maintainer", 1); err != nil {
+		log.Fatal(err)
+	}
 }
 ```
 </CodeGroup>
@@ -64,11 +82,17 @@ func main() {
 | Call | Meaning |
 | --- | --- |
 | `listVersions(name)` | Every version, newest first |
-| `getVersion(name, N)` | One version. Its `secrets` have the `name` and the `description` of each secret an agent needs, so your app can ask a user for the values before it [creates the agent](/server-sdk/agents/create) |
-| `listFiles(name, N)` | The path and the size of every file of the version |
-| `readFile(name, N, path)` | The bytes of one file, such as `paddock.yaml` |
-| `deleteVersion(name, N)` | Deletes one version, and with the last one the template. Agents made from it keep their files and are not affected. Its number is never used again |
-| `delete(name)` | Deletes the template and every version |
+| `getVersion(name, version)` | One version |
+| `listFiles(name, version)` | The path and size of each file |
+| `readFile(name, version, path)` | The bytes of one file |
+| `deleteVersion(name, version)` | Deletes one version. Deleting the last one deletes the template |
+| `delete(name)` | Deletes the template with all its versions |
+
+Agents made from a deleted version keep their files and go on working. A deleted version's number is not used again.
+
+## Result
+
+A `TemplateVersion` has the fields of a [`Template`](/server-sdk/templates/list-and-get#result) and `secrets`: the `name` and `description` of each [secret](/guides/secrets) an agent needs. Ask your user for the values before you [create the agent](/server-sdk/agents/create).
 
 ## API reference
 

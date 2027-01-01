@@ -1,0 +1,170 @@
+---
+title: "Conversation"
+description: "Render a session's messages, tool calls, notices and subagents with useTimeline, useTurn, useItem, useMarker and useThread."
+---
+
+A conversation is a list of rows. Each row is an `Entry`, `{ kind, id }`, and its own component reads the content by `id`:
+
+```tsx conversation.tsx
+import { useComposer, useItem, useMarker, useTimeline, useTurn, type Entry } from "@paddockai/react";
+
+export function Conversation() {
+  const { entries } = useTimeline();
+  return entries.map((entry) => <Row key={entry.id} entry={entry} />);
+}
+
+function Row({ entry }: { entry: Entry }) {
+  switch (entry.kind) {
+    case "turn":
+      return <Turn id={entry.id} />;
+    case "item":
+      return <Item id={entry.id} />;
+    case "marker":
+      return <Marker id={entry.id} />;
+    case "pending":
+      return <Pending id={entry.id} />;
+  }
+}
+
+function Turn({ id }: { id: string }) {
+  const { turn, entries } = useTurn(id);
+  return (
+    <section>
+      {entries.map((entry) => (
+        <Row key={entry.id} entry={entry} />
+      ))}
+      {turn?.state === "failed" && <p>Failed: {turn.error?.message}</p>}
+    </section>
+  );
+}
+
+function Item({ id }: { id: string }) {
+  const item = useItem(id);
+  switch (item?.message?.kind) {
+    case "user.text":
+    case "assistant.text":
+      return <p aria-busy={item.state === "streaming"}>{item.message.text}</p>;
+    case "assistant.tool_call":
+      return (
+        <p>
+          {item.message.tool}: {item.state}
+        </p>
+      );
+    default:
+      return null;
+  }
+}
+
+function Marker({ id }: { id: string }) {
+  const marker = useMarker(id);
+  return marker?.type === "agent.commit.accepted" ? <p>The agent changed: {marker.data.message}</p> : null;
+}
+
+function Pending({ id }: { id: string }) {
+  const sending = useComposer().pending.find((message) => message.messageId === id);
+  return sending ? <p>{sending.text}</p> : null;
+}
+```
+
+| `Entry.kind` | What it is | Read it with |
+| --- | --- | --- |
+| `turn` | A stretch of work, with rows of its own | `useTurn(id)` |
+| `item` | A message, tool call, question or other entry | `useItem(id)` |
+| `marker` | A notice, such as a change of the agent | `useMarker(id)` |
+| `pending` | A message that is still being sent | [`useComposer().pending`](/frontend-sdk/react/composer#failed-sends) |
+
+Use `id` as the React key. What the objects hold is described in [The objects of a view](/frontend-sdk/client/live-state#the-objects-of-a-view).
+
+## useTimeline
+
+`useTimeline()` returns the rows of the main conversation as `entries`, and the [paging fields](/frontend-sdk/react/overview#results-that-several-hooks-share).
+
+The rows are in the order to show: turns, notices and items outside a turn first, then queued messages, then messages still being sent. A message you send moves through this one list until a turn takes it.
+
+Call `loadMore()` when the person scrolls up, or let [`useStickToBottom`](/frontend-sdk/react/scrolling) do it.
+
+## useTurn
+
+`useTurn(turnId)` returns:
+
+| Field | Meaning |
+| --- | --- |
+| `turn` | The turn: its `state`, `error`, `stats`, `startedAt`, `endedAt` and so on. `undefined` if it is not loaded |
+| `entries` | Its items, and the notices that came while it ran |
+
+## useItem
+
+`useItem(itemId)` returns the `Item`, or `undefined` if it is not loaded. While text streams, you get the whole text so far, about every 50 ms.
+
+Check `item.message.kind` first. An item without a `message` has a `type`, such as `session.error.raised`. Keep a default branch, because later versions add kinds.
+
+## useMarker
+
+`useMarker(markerId)` returns the `Marker`, or `undefined`. Check its `type`, and skip the types that your users do not need.
+
+## useThread
+
+A subagent or workflow works on a **thread** of its own. `useThread(threadId)` reads one and loads its rows while a component uses it. Show it under the tool call that started it:
+
+```tsx subagent.tsx
+import { useItem, useSession, useThread, type Entry } from "@paddockai/react";
+
+declare function Row(props: { entry: Entry }): React.ReactNode;
+
+export function ToolCall({ id }: { id: string }) {
+  const item = useItem(id);
+  if (item?.message?.kind !== "assistant.tool_call") return null;
+  return (
+    <div>
+      <p>{item.message.tool}</p>
+      {item.spawnedThreadId && <Subagent threadId={item.spawnedThreadId} />}
+    </div>
+  );
+}
+
+function Subagent({ threadId }: { threadId: string }) {
+  const { thread, entries, canStop } = useThread(threadId);
+  const { stop } = useSession();
+  return (
+    <details>
+      <summary>
+        {thread?.description}: {thread?.state}
+      </summary>
+      {canStop && <button onClick={() => stop({ threadId })}>Stop</button>}
+      {entries.map((entry) => (
+        <Row key={entry.id} entry={entry} />
+      ))}
+    </details>
+  );
+}
+```
+
+It returns the [paging fields](/frontend-sdk/react/overview#results-that-several-hooks-share) and:
+
+| Field | Meaning |
+| --- | --- |
+| `thread` | The thread: its `state`, `description`, `result`, `plan` and so on. `undefined` until it is loaded |
+| `entries` | Its rows |
+| `canStop` | Whether a stop has something to end |
+
+A later tool call can give the same subagent more work. It then has `continuedThreadId` instead. Show a link there, because all the work of the thread is already under the first call.
+
+### The main thread
+
+`useThread("main")` gives the same rows as `useTimeline()`, but renders again whenever a turn starts or ends. Use it for the stop button, where you need `canStop`, and keep `useTimeline()` for the message list:
+
+```tsx stop-button.tsx
+import { useSession, useThread } from "@paddockai/react";
+
+export function StopButton() {
+  const { stop } = useSession();
+  const { canStop } = useThread("main");
+  return (
+    <button disabled={!canStop} onClick={() => stop()}>
+      Stop
+    </button>
+  );
+}
+```
+
+For the main thread, `canStop` is also true while only queued messages wait, because a stop cancels them.
