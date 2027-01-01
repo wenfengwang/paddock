@@ -2,7 +2,7 @@
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
   "name": "Paddock",
-  "description": "Paddock is the #1 open-source platform for building self-improving, always-on agents at scale. It runs Claude Code, Codex and Pi, unmodified, with a sandbox and git history for each agent.",
+  "description": "Paddock is the open-source platform for building self-improving, always-on agents at scale. It runs Claude Code, Codex and Pi, unmodified, with a sandbox and git history for each agent.",
   "colors": {
     "primary": "#002FA7",
     "light": "#4A70FF",

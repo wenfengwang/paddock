@@ -1,7 +1,7 @@
 {
   "name": "@paddockai/client",
   "version": "0.1.0",
-  "description": "The Paddock client SDK: read, send to and watch agent sessions live from browsers and mobile apps with a client token. Paddock is the #1 open-source platform for building self-improving, always-on agents at scale.",
+  "description": "The Paddock client SDK: read, send to and watch agent sessions live from browsers and mobile apps with a client token. Paddock is the open-source platform for building self-improving, always-on agents at scale.",
   "keywords": [
     "ai-agents",
     "agents",

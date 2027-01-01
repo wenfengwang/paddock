@@ -1,7 +1,7 @@
 {
   "name": "@paddockai/react-dom",
   "version": "0.1.0",
-  "description": "Browser hooks for @paddockai/react: a timeline that sticks to the bottom, and a composer input with Enter, IME and pasted files. Paddock is the #1 open-source platform for building self-improving, always-on agents at scale.",
+  "description": "Browser hooks for @paddockai/react: a timeline that sticks to the bottom, and a composer input with Enter, IME and pasted files. Paddock is the open-source platform for building self-improving, always-on agents at scale.",
   "keywords": [
     "ai-agents",
     "agents",

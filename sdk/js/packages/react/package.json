@@ -1,7 +1,7 @@
 {
   "name": "@paddockai/react",
   "version": "0.1.0",
-  "description": "React hooks for Paddock: a provider, a store per session and per agent, and live data hooks. No DOM; runs on React Native. Paddock is the #1 open-source platform for building self-improving, always-on agents at scale.",
+  "description": "React hooks for Paddock: a provider, a store per session and per agent, and live data hooks. No DOM; runs on React Native. Paddock is the open-source platform for building self-improving, always-on agents at scale.",
   "keywords": [
     "ai-agents",
     "agents",
