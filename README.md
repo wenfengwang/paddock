@@ -1,54 +1,48 @@
-# Paddock
+<div align="center">
 
-**Paddock is an open-source platform for building always-on agents that improve themselves, on your infrastructure.**
+<a href="https://paddockai.dev">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/dark.svg">
+    <img alt="Paddock" src="docs/logo/light.svg" width="260">
+  </picture>
+</a>
 
-Run Claude Code, Codex or Pi as a long-lived agent with its own sandbox, memory and git history.
+### The open-source platform for building self-improving, always-on agents at scale.
 
-- **Wakes on any event.** A GitHub webhook, a Slack message, an alert, a cron schedule or your own backend: anything that can send an HTTP request can wake it.
-- **Works for days.** It sleeps when idle, picks up where it left off, and recovers from crashes without losing a message.
-- **Improves itself.** An agent is a git repository, its `.paddock` folder. It edits its own instructions, skills, tools and triggers there, and commits.
+Run Claude Code, Codex or Pi as long-lived agents, each with its own sandbox, memory and git history.<br>
+They wake on any event, work for days, and rewrite their own playbook as they go.
 
-Build on it with SDKs for TypeScript, Go and Python (coming soon).
+[![License](https://img.shields.io/badge/license-AGPL--3.0%20%7C%20Apache--2.0-2F5BFF)](#license)
+[![Release](https://img.shields.io/github/v/release/wenfengwang/paddock?color=2F5BFF)](https://github.com/wenfengwang/paddock/releases)
+[![npm](https://img.shields.io/npm/v/@paddockai/server?label=%40paddockai%2Fserver&color=2F5BFF)](https://www.npmjs.com/package/@paddockai/server)
+[![Go Reference](https://pkg.go.dev/badge/go.paddockai.dev/paddock.svg)](https://pkg.go.dev/go.paddockai.dev/paddock)
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset=".github/images/overview-dark.svg">
-  <img alt="Events and your app reach Paddock, which wakes the right agent, keeps it matched to its .paddock folder, recovers its sessions and streams them back. Each agent has its own sandbox." src=".github/images/overview-light.svg">
-</picture>
+**[Docs](https://docs.paddockai.dev)** · **[Quickstart](https://docs.paddockai.dev/quickstart)** · **[Website](https://paddockai.dev)**
 
-[Documentation](https://docs.paddockai.dev) · [Quickstart](#quickstart) · [Contributing](CONTRIBUTING.md)
+<img alt="A terminal: paddock server start, a new agent, a message telling it to sign every answer, and the agent committing that rule to its own .paddock folder, shown in git log" src=".github/images/demo.gif" width="860">
 
-## Quickstart
+</div>
 
-You need macOS or Linux, Node.js 22.19 or later, Git 2.38 or later, `jq`, and an Anthropic API key in `ANTHROPIC_API_KEY`.
+## Why Paddock
 
-**1. Install and start Paddock.** One command runs the whole server, with no Docker and no account:
+- **Self-improving.** An agent is a git repository, its `.paddock` folder. Tell it something once and it edits its own instructions, skills, tools and triggers, and commits. Paddock checks every commit, applies it live, and rolls back a version that does not start.
+- **Always-on.** A GitHub webhook, a Slack message, an alert, a cron schedule or your own backend wakes it. It sleeps when idle, works for days, and recovers from crashes without losing a message.
+- **At scale.** Stamp out fleets of agents from versioned templates, each in its own sandbox. Drive them from your backend with the SDKs or the HTTP API, and stream every session into your own UI.
+
+> ⭐ **Building agents that should run while you sleep?** [Star Paddock](https://github.com/wenfengwang/paddock) to follow the project and help other builders find it.
+
+## Install
 
 ```bash
 curl -fsSL https://paddockai.dev/install | sh
 paddock server start
 ```
 
-**2. Add your model key.** It is stored on the server:
+One binary runs the whole server on macOS or Linux: no Docker, no account. The [Quickstart](#quickstart) takes it from here to a working agent.
 
-```bash
-paddock model-providers create anthropic --local \
-  --kind anthropic --models claude-sonnet-5-5 --api-key-env ANTHROPIC_API_KEY
-```
+## What it looks like
 
-**3. Create an agent** from the [basic template](examples/basic), or from any directory on GitHub with a `paddock.yaml`:
-
-```bash
-paddock agents create --local \
-  --url https://github.com/wenfengwang/paddock/tree/main/examples/basic
-```
-
-**4. Use it from your code**, with the agent ID that the last command printed:
-
-```bash
-npm install @paddockai/server
-export PADDOCK_BASE_URL=http://127.0.0.1:8080
-export PADDOCK_CREDENTIAL=$(jq -r .credential ~/.config/paddock/server/credentials)
-```
+Your backend starts a session, sends the first message, and streams every reply until the agent is done:
 
 ```ts
 // hello.mjs
@@ -70,6 +64,49 @@ for await (const update of paddock.session(session.id).watch()) {
 ```console
 $ node hello.mjs AGENT_ID
 I wrote `hello.sh` in the workspace and ran it. It printed `Hello, world!`.
+```
+
+The same session streams to the browser with the [client SDK and React hooks](https://docs.paddockai.dev/frontend-sdk/overview).
+
+## Paddock vs. the alternatives
+
+| | **Paddock** | Claude Code on your laptop | Agent frameworks |
+|---|---|---|---|
+| Works while you are away | ✅ Webhooks, Slack, alerts and schedules wake it | ❌ Stops when you close the lid | 🛠️ You build the server, queue and scheduler |
+| Its own sandbox | ✅ Per agent: E2B, InstaBox or your machines over SSH | ❌ Runs as you, on your machine | 🛠️ You wire one up |
+| Survives crashes and restarts | ✅ Picks up where it left off, no message lost | ❌ A crash or a reboot ends the run | 🛠️ You build recovery |
+| Improves itself, safely | ✅ Versioned in git, checked on commit, rolled back when broken | ⚠️ Edits its memory file, with no checks or rollback | ❌ Your code changes, not the agent |
+| The best coding agents | ✅ Claude Code, Codex and Pi, unmodified | ✅ Claude Code | ❌ You rebuild the agent loop |
+| Many agents | ✅ Versioned templates, SDKs and an HTTP API | ❌ One terminal at a time | 🛠️ You build the control plane |
+| A live UI in your app | ✅ Client SDK and React hooks | ❌ A terminal | 🛠️ You build the streaming |
+
+## Quickstart
+
+You need macOS or Linux, Node.js 22.19 or later, Git 2.38 or later, `jq`, and an Anthropic API key in `ANTHROPIC_API_KEY`.
+
+**1. Install and start Paddock**, as in [Install](#install).
+
+**2. Add your model key.** It is stored on the server:
+
+```bash
+paddock model-providers create anthropic --local \
+  --kind anthropic --models claude-sonnet-5-5 --api-key-env ANTHROPIC_API_KEY
+```
+
+**3. Create an agent** from the [basic template](examples/basic), or from any directory on GitHub with a `paddock.yaml`:
+
+```bash
+paddock agents create --local \
+  --url https://github.com/wenfengwang/paddock/tree/main/examples/basic
+```
+
+**4. Use it from your code.** Save [the program above](#what-it-looks-like) as `hello.mjs` and run it with the agent ID that the last command printed:
+
+```bash
+npm install @paddockai/server
+export PADDOCK_BASE_URL=http://127.0.0.1:8080
+export PADDOCK_CREDENTIAL=$(jq -r .credential ~/.config/paddock/server/credentials)
+node hello.mjs AGENT_ID
 ```
 
 > [!WARNING]
@@ -134,7 +171,6 @@ docker run -d --name paddock -p 127.0.0.1:8080:8080 -v paddock:/var/lib/paddock 
 | TypeScript, browser | `npm install @paddockai/client` |
 | React | `npm install @paddockai/react @paddockai/react-dom` |
 | Go | `go get go.paddockai.dev/paddock` |
-| Python | Coming soon |
 
 To configure a deployment, see [Server configuration](https://docs.paddockai.dev/platform/server-configuration).
 
@@ -148,3 +184,14 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities as described in [
 - **AGPL v3:** everything else, including the server, the `paddockd` daemon and the CLI. If you modify it and offer it to users over a network, you must offer them your modified source.
 
 [LICENSE](LICENSE) has the exact terms. The Paddock name and logo are covered by the [trademark policy](TRADEMARK.md).
+
+## Star History
+
+<a href="https://star-history.com/#wenfengwang/paddock&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=wenfengwang/paddock&type=Date&theme=dark">
+    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=wenfengwang/paddock&type=Date" width="600">
+  </picture>
+</a>
+
+⭐ **Like where this is going? [Star Paddock on GitHub](https://github.com/wenfengwang/paddock)**: it is the fastest way to follow each release and to tell us what to build next.
