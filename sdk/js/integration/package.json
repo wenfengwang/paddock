@@ -11,7 +11,7 @@
     "lint": "eslint . && tsc -p tsconfig.json"
   },
   "devDependencies": {
-    "@babel/core": "7.28.5",
+    "@babel/core": "7.29.21",
     "@babel/runtime": "7.28.4",
     "@paddockai/client": "workspace:*",
     "@paddockai/react": "workspace:*",
@@ -22,10 +22,10 @@
     "@types/react": "19.3.3",
     "@types/react-test-renderer": "19.3.1",
     "esbuild": "0.28.2",
-    "expo": "58.1.2",
+    "expo": "58.1.5",
     "hermes-compiler": "260318099.0.5",
     "react": "19.3.1",
-    "react-native": "0.88.1",
+    "react-native": "0.88.2",
     "react-test-renderer": "19.3.1"
   }
 }
