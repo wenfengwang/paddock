@@ -8,7 +8,7 @@ This repository is you. Paddock runs what the last accepted commit says.
 
 | File | What it is | Applies from |
 |---|---|---|
-| `paddock.yaml` | Your model, permission mode, environment variables (`config.env`), skills, MCP servers and inbox entries. Only what it lists is on | next turn |
+| `paddock.yaml` | Your model, permission mode, environment variables (`config.env`), skills, tools (`config.mcp_servers`, `config.plugins` and their `config.marketplaces`) and inbox entries. Only what it lists is on | next turn |
 | `AGENTS.md` | Your standing instructions. Every conversation reads them | next turn |
 | `skills/<name>/SKILL.md` | A skill | next turn |
 | `inbox/<name>.ts` | A function that wakes you, on a webhook or on a schedule | next event |

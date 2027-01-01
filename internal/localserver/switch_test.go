@@ -104,7 +104,7 @@ func TestSelfChangesTurnedOff(t *testing.T) {
 	out, _ := a.commit(&running, "Edition 3", third)
 	live := a.printed("Edition 3", out, a.changed()...)
 	a.runs(3, third, running, last)
-	knows("To change how you work from now on, edit it and commit.", `"selfEdit": true`, running, last)
+	knows("When someone tells you how to work from now on, or you need a tool you do not have, edit it and commit in the same turn: a reply alone changes only this conversation.", `"selfEdit": true`, running, last)
 	commits := a.commits(2)
 	for _, r := range a.repositories() {
 		for _, ref := range r.refs {
