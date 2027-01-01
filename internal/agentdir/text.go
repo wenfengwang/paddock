@@ -22,7 +22,7 @@ var Readme string
 var prompt string
 
 const (
-	promptChange = "To change how you work from now on, edit it and commit. `~/.paddock/README.md` says what goes where."
+	promptChange = "When someone tells you how to work from now on, or you need a tool you do not have, edit it and commit in the same turn: a reply alone changes only this conversation. `~/.paddock/README.md` says what goes where."
 	promptLocked = "The developer has turned off self-changes: commits there are refused, and what differs from `origin/main` has no effect."
 )
 
