@@ -1,6 +1,7 @@
 ---
-title: "Errors"
-description: "Every error code and reason of the API, which ones to retry, and how a failed turn reports what went wrong."
+title: "Error codes"
+sidebarTitle: "Errors"
+description: "Every error code and reason of the Paddock API, which ones are safe to retry, and how a failed turn of an agent reports what went wrong."
 ---
 
 An error has a `code` that says what kind it is, and sometimes a `reason` that says exactly what happened. Use these two in your code, never the message. The SDKs raise every error as one type:

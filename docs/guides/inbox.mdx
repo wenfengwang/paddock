@@ -1,6 +1,7 @@
 ---
-title: "Webhooks and schedules"
-description: "Wake an agent from GitHub, Slack, any other sender or the clock, with a small function that decides which session gets a message."
+title: "Webhooks and schedules: wake an agent on events"
+sidebarTitle: "Webhooks and schedules"
+description: "Wake an always-on agent from GitHub, Slack, any HTTP sender or a cron schedule, with a small function that decides which session gets a message."
 ---
 
 An agent's **inbox** is what wakes it besides your own code. Each **inbox entry** is a webhook or a schedule: a name in `paddock.yaml`, and a small function in the [`.paddock` folder](/guides/agent-directory). The function reads what came in and sends a message to a session, or ignores it at no cost.

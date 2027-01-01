@@ -1,6 +1,6 @@
 ---
 title: "Errors and retries"
-description: "Catch the errors the SDKs raise, know what they retry for you, and repeat a write safely from another process."
+description: "Catch the errors the server SDKs raise, know which requests they retry for you, and repeat a write safely from another process with an idempotency key."
 ---
 
 A failed call raises one of two errors: an API error when the server answered with an error, and a connection error when no answer came. The SDKs have already retried what is worth retrying.
