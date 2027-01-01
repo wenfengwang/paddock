@@ -4,6 +4,7 @@ Thanks for your interest in Paddock. Bug reports, fixes, docs improvements, and 
 
 ## Before you start
 
+- **First contribution?** Pick an issue labeled [good first issue](https://github.com/wenfengwang/paddock/issues?q=is%3Aissue%20is%3Aopen%20label%3A%22good%20first%20issue%22): each one is small and says where the cause is. Comment on it that you are taking it.
 - **Bugs.** Open an issue with the bug report template. Include the versions (`paddock --version`, SDK versions), the harness, and the smallest steps that reproduce it.
 - **Features and larger changes.** Open an issue first to agree on the approach. Behavior is owned by the specs in [design/spec/](design/spec/); a change in behavior updates its design and the docs in [docs/](docs/) in the same pull request.
 - **Security issues.** Do not open a public issue; follow [SECURITY.md](SECURITY.md).
