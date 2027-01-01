@@ -1,0 +1,83 @@
+---
+title: "Pagination"
+description: "Iterate or collect every item of a list, read one page at a time with a cursor, and page through an agent's log."
+---
+
+Every list returns `{ data, nextCursor }`, with `limit` (default 50, at most 200) and `cursor`. Two are always whole and take neither: the sandbox providers, and an agent's terminals, which the SDKs return as an array. The SDKs iterate every item for you, or read one page at a time when you keep the cursor yourself. The event log pages with the same opaque `cursor`; its `after` and `before` place only the first page. See [Read events and turns](/server-sdk/messages/events-and-turns).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+for await (const session of paddock.project("prj_01h455vb4pex5vsknk084sn01p").sessions.list({ order: "lastActivityAt" })) {
+  console.log(session.id, session.summary.running);
+}
+
+const agents = paddock.project("prj_01h455vb4pex5vsknk084sn02q").agents;
+const first = await agents.list({ limit: 20 });
+if (first.nextCursor) {
+  const second = await agents.list({ limit: 20, cursor: first.nextCursor });
+  console.log(second.data.length);
+}
+for await (const page of agents.list({ limit: 100 }).pages()) console.log(page.data.length);
+const everyAgent = await agents.list({ limit: 200 }).all();
+console.log(everyAgent.length);
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for session, err := range client.Project("prj_01h455vb4pex5vsknk084sn01p").Sessions.List(ctx, paddock.SessionListOptions{}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(session.ID, session.Harness)
+	}
+	first, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").Agents.ListPage(ctx, paddock.AgentListOptions{ListOptions: paddock.ListOptions{Limit: 20}})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if first.NextCursor != nil {
+		second, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").Agents.ListPage(ctx, paddock.AgentListOptions{ListOptions: paddock.ListOptions{Limit: 20, Cursor: *first.NextCursor}})
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(len(second.Data))
+	}
+	everyAgent, err := paddock.Collect(client.Project("prj_01h455vb4pex5vsknk084sn02q").Agents.List(ctx, paddock.AgentListOptions{ListOptions: paddock.ListOptions{Limit: 200}}))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(everyAgent))
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| TypeScript | Go | Meaning |
+| --- | --- | --- |
+| `{ limit, cursor }` | `ListOptions{Limit, Cursor}` | The page size and where to start |
+
+In TypeScript a list call returns a `List`: awaiting it gives only the first page, not every item; `for await` gives every item of every page, `.pages()` gives one page at a time, and `.all()` reads every page and returns every item in one array. A page holds 50 items by default and at most 200, and its cursor is opaque: pass it back to the same list only. A session's view pages by whole turns instead; see [Watch sessions and agents](/frontend-sdk/client/live-state#read). In Go, `List` iterates every item with its error, `paddock.Collect(list)` reads every page into one slice, and `ListPage` returns one page.
+
+## API reference
+
+- [List agents](/api-reference/agents/list-agents)

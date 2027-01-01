@@ -1,0 +1,93 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// The options that say what proto alone cannot: the field and message options
+// give the JSON shape, which the codec and protoc-gen-paddock both read; the
+// method option (paddock.route) gives a route's contract beyond its method and
+// path, which protoc-gen-paddock writes into the OpenAPI document and the SDKs
+// follow.
+syntax = "proto3";
+
+package paddock;
+
+import "google/protobuf/descriptor.proto";
+
+extend google.protobuf.FieldOptions {
+  // Values lists the values of an enum-like string field, separated by |,
+  // such as "bypass|auto|workspace". Clients accept values they do not know.
+  string values = 50001;
+  // Required marks a request field that may not be left out although proto
+  // gives it presence: a list, a map, a message, or an optional field whose
+  // null is a value of its own.
+  bool required = 50002;
+  // OmitUnset marks a field whose key is left out of the JSON while it is
+  // unset, rather than written as null or its zero value.
+  bool omit_unset = 50003;
+  // Kinds lists Message kinds, separated by |: those whose content is this
+  // case of Message.content, or on a field of the type Message, those that it
+  // can hold.
+  string kinds = 50004;
+  // ByState gives the values of a field whose meaning its message's state
+  // decides, as state=values pairs separated by ;, such as
+  // "failed=*;killed=KilledReason". The values are * for any string, or the
+  // name of a scalar message of the same package whose field lists them. In
+  // a state left out the field is null.
+  string by_state = 50005;
+  // Most is the largest value an integer field takes; the smallest is 1.
+  int64 most = 50006;
+  // Unset is the value an integer field has when the request leaves it out.
+  int64 unset = 50007;
+}
+
+extend google.protobuf.MessageOptions {
+  // Untagged marks a message whose one oneof is written as its set case's
+  // object alone: an object whose every key is a field of the last case is
+  // that case, any other object the first case.
+  bool untagged = 50201;
+  // UnionTag names the string field that says which case of the message's
+  // one oneof is set; each case's message lists its tag value in that
+  // field's (paddock.values).
+  string union_tag = 50202;
+  // Scalar marks a message written as its one field's JSON value alone: null
+  // when that field is optional and unset.
+  bool scalar = 50203;
+}
+
+// RouteOptions is a route's contract beyond its method and path.
+message RouteOptions {
+  reserved 3;
+  // NoReceipt marks a write that stores no receipt: a retry with the same
+  // Idempotency-Key is carried out again rather than answered from the first.
+  bool no_receipt = 1;
+  // NullableResponse marks a route whose answer may be the JSON null.
+  bool nullable_response = 4;
+  // OptionalBody marks a write whose body may be left out.
+  bool optional_body = 5;
+  // ByMessageId marks a write whose message id in the body makes a retry
+  // safe: it takes no Idempotency-Key and stores no receipt. A write whose
+  // body may have a message is such a one when it has.
+  bool by_message_id = 7;
+  // Action is what the auth plugin is asked for, on the project, agent or
+  // session that the path names.
+  string action = 8;
+  // Grant is the grant with which a client token may call the route, or *
+  // for any token that reaches the agent. A route without it takes a
+  // deployment credential alone.
+  string grant = 9;
+  // Once marks a write that a retry would carry out twice: the SDKs send it
+  // once.
+  bool once = 10;
+  // Long marks a route whose answer may take minutes: the SDKs give each
+  // attempt at least 10.
+  bool long = 11;
+  // Sdk is the route's method on the handles of the SDKs, such as
+  // agent.secrets.set, which protoc-gen-paddock writes. A route without it
+  // has none, or one written by hand.
+  string sdk = 12;
+  // MaxBody is the most bytes that a JSON body has when it is not 1 MiB.
+  int64 max_body = 13;
+}
+
+extend google.protobuf.MethodOptions {
+  // Route is the method's RouteOptions; a method without it has none set.
+  RouteOptions route = 50101;
+}

@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// The core model's message and actor types. Their JSON is written by
+// internal/corejson.
+syntax = "proto3";
+
+package paddock.core.v1;
+
+import "google/protobuf/struct.proto";
+import "paddock/options.proto";
+
+// Message is one message. In JSON the fields of its content stand beside its
+// id and its kind, which says what they are.
+message Message {
+  reserved 8;
+  string id = 1;
+  string kind = 2 [(paddock.values) = "user.text|user.stop|user.compact|assistant.text|assistant.reason|assistant.tool_call|assistant.tool_result|assistant.plan|system"];
+  oneof content {
+    TextContent text = 3 [(paddock.kinds) = "user.text|assistant.reason"];
+    AssistantTextContent assistant_text = 12 [(paddock.kinds) = "assistant.text"];
+    StopContent stop = 4 [(paddock.kinds) = "user.stop"];
+    CompactContent compact = 11 [(paddock.kinds) = "user.compact"];
+    ToolCallContent tool_call = 5 [(paddock.kinds) = "assistant.tool_call"];
+    ToolResultContent tool_result = 6 [(paddock.kinds) = "assistant.tool_result"];
+    SystemContent system = 7 [(paddock.kinds) = "system"];
+    PlanContent plan = 10 [(paddock.kinds) = "assistant.plan"];
+  }
+  // ReplyTo is the call that a tool result answers.
+  optional MessageRef reply_to = 13;
+  google.protobuf.Struct metadata = 9;
+}
+
+// MessageRef names a message by its turn and its id.
+message MessageRef {
+  string turn_id = 1;
+  string message_id = 2;
+}
+
+message TextContent {
+  string text = 1;
+  // Attachments are a user.text's files, in the sender's order; never set
+  // on another kind. The log keeps only these facts, never the bytes.
+  repeated Attachment attachments = 2 [(paddock.omit_unset) = true];
+}
+
+// Attachment is one file sent with a user.text message, written to
+// /home/user/workspace/.paddock/attachments/<message id>/<name> before the
+// message was queued.
+message Attachment {
+  string name = 1;
+  string path = 2;
+  // MediaType is the sender's lowercase type/subtype.
+  string media_type = 3;
+  int64 size = 4;
+  // Sha256 is the content's SHA-256, lowercase hex.
+  string sha256 = 5;
+}
+
+message AssistantTextContent {
+  reserved 3;
+  string text = 1;
+  // Phase is the harness's own phase of an assistant.text, from Codex or
+  // Native, such as final_answer. Null when it reports none.
+  optional string phase = 2;
+}
+
+message StopContent {
+  // ThreadId is the child thread that a user.stop stops. At most one of
+  // threadId and taskId is set; with neither, the stop ends the session's
+  // running turn.
+  optional string thread_id = 1;
+  // TaskId is the task that a user.stop stops.
+  optional string task_id = 2;
+  // CancelQueued also cancels every message queued in the session when the
+  // stop is taken.
+  bool cancel_queued = 3;
+}
+
+message CompactContent {}
+
+message ToolCallContent {
+  string tool = 1;
+  string raw_name = 2;
+  google.protobuf.Value input = 3;
+}
+
+message ToolResultContent {
+  reserved 4, 5;
+  string tool = 1;
+  // Output is the tool's result as the model sees it. A result above 8 MiB
+  // is cut, the report first, and says how large it was.
+  google.protobuf.Value output = 2;
+  bool is_error = 3;
+  // Report is the harness's own structured result of the call, copied whole
+  // and unchanged. Left out when the harness reports none.
+  google.protobuf.Value report = 6 [(paddock.omit_unset) = true];
+}
+
+message SystemContent {
+  string text = 1;
+  string reason = 2 [(paddock.values) = "interrupted|rolled_back|recreated|conversation_lost|inbox_failed|change_not_live|version_start_failed|template_available"];
+}
+
+message PlanContent {
+  // Items are the thread's whole checklist as it stands now; each
+  // assistant.plan replaces the thread's previous plan.
+  repeated PlanItem items = 1;
+}
+
+message PlanItemList {
+  repeated PlanItem values = 1;
+}
+
+message PlanItem {
+  string text = 1;
+  string status = 2 [(paddock.values) = "pending|in_progress|completed"];
+}
+
+message Actor {
+  string kind = 1 [(paddock.values) = "user|service|external|agent|system"];
+  optional string id = 2;
+  optional string name = 3;
+}

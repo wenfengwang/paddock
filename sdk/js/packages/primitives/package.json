@@ -1,0 +1,42 @@
+{
+  "name": "@paddockai/primitives",
+  "version": "0.1.0",
+  "description": "The primitives SDK: what the functions in an agent's directory are written with. schedule(), the types of inbox functions and sources, and a fake agent for tests.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "exports": {
+    "./sources": {
+      "import": {
+        "types": "./dist/sources.d.ts",
+        "default": "./dist/sources.js"
+      },
+      "require": {
+        "types": "./dist/sources.d.cts",
+        "default": "./dist/sources.cjs"
+      }
+    },
+    "./testing": {
+      "import": {
+        "types": "./dist/testing.d.ts",
+        "default": "./dist/testing.js"
+      },
+      "require": {
+        "types": "./dist/testing.d.cts",
+        "default": "./dist/testing.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "lint": "eslint . && tsc -p tsconfig.json"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wenfengwang/paddock.git",
+    "directory": "sdk/js/packages/primitives"
+  }
+}

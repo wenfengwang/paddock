@@ -1,0 +1,19 @@
+{
+  "name": "paddock-rn-device",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "description": "An Expo app that runs the JavaScript SDKs' device tests on an Android emulator and an iOS simulator; the SDK packages are installed from the tarballs packed from this repository.",
+  "main": "index.ts",
+  "dependencies": {
+    "expo": "58.1.4",
+    "expo-build-properties": "58.0.12",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-get-random-values": "2.1.0"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.3",
+    "typescript": "6.0.3"
+  }
+}

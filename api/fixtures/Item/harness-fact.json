@@ -1,0 +1,1 @@
+{"id":"evt_01JEXAMPLEHF","threadId":"main","turnId":"trn_01JEXAMPLE","at":{"occurredAt":"2026-12-08T10:00:02.000Z","recordedAt":"2026-12-08T10:00:02.000Z"},"position":"0000000022","state":"complete","type":"session.harness.emitted","data":{"rawType":"hook_response","raw":{"exitCode":0,"hook":"PreToolUse"}}}

@@ -1,0 +1,24 @@
+# The Go types of the contracts (design/spec/264 section 8.1): paddock.core.v1 and the options go to agentsdk/proto, which every
+# module may import, the others to internal/proto. scripts/gen.sh runs it once for each, with buf and the plugins of
+# tools/go.mod on PATH.
+version: v2
+managed:
+  enabled: true
+  disable:
+    - module: buf.build/googleapis/googleapis
+  override:
+    - file_option: go_package_prefix
+      value: github.com/wenfengwang/paddock/internal/proto
+    - file_option: go_package_prefix
+      path: paddock/core
+      value: go.paddockai.dev/agentsdk/proto
+    - file_option: go_package_prefix
+      path: paddock/options.proto
+      value: go.paddockai.dev/agentsdk/proto
+plugins:
+  - local: protoc-gen-go
+    out: proto
+    opt: paths=source_relative
+  - local: protoc-gen-go-grpc
+    out: proto
+    opt: paths=source_relative

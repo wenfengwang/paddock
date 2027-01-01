@@ -1,0 +1,78 @@
+---
+title: "Terminals"
+description: "Open a terminal with your own ID, attach to it over a WebSocket with its scrollback, resize it, and close it."
+---
+
+A terminal is a shell or command running in the sandbox with a pseudo-terminal, and it outlives the clients attached to it. Open it with your own ID, attach to see its scrollback and live output, and close it when you are done. See [Terminals](/guides/sandbox#terminals).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const agent = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
+await agent.terminals.open("tab-1", { command: [], cwd: "app", env: {}, cols: 100, rows: 30 });
+const conn = agent.terminals.attach("tab-1");
+conn.resize(120, 40);
+conn.write("ls\r");
+conn.close();
+for (const t of await agent.terminals.list()) console.log(t.id, t.state, t.attached);
+await agent.terminals.close("tab-1");
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	agentID := "agt_01h455vb4pex5vsknk084sn02q"
+	if _, err := client.Agent(agentID).Terminals.Open(ctx, "tab-1", paddock.OpenTerminalRequest{Cwd: paddock.Ptr("app"), Cols: paddock.Ptr[int32](100), Rows: paddock.Ptr[int32](30)}); err != nil {
+		log.Fatal(err)
+	}
+	conn, err := client.Agent(agentID).Terminals.Attach(ctx, "tab-1")
+	if err != nil {
+		log.Fatal(err)
+	}
+	if err := conn.Resize(ctx, 120, 40); err != nil {
+		log.Fatal(err)
+	}
+	conn.Close()
+	if err := client.Agent(agentID).Terminals.Close(ctx, "tab-1"); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Call | Meaning |
+| --- | --- |
+| `open(terminalId, request)` | Opens the terminal, or returns it when it exists with the same request; a different request is `409`. `command` empty runs the login shell; `cols` and `rows` left out are 80 by 24 |
+| `attach(terminalId)` | A WebSocket connection: the scrollback, the last 1 MiB, then live output; `write`, `resize`, and `close` (which detaches; the terminal keeps running). In TypeScript, input (up to 1 MiB) and a resize given before the connection first opens are sent when it opens, also when a first attempt was refused and shown as `reconnecting`, and it yields `connection` `open` at each open; it reconnects on its own, and the `open` after a `reconnecting` comes right before the scrollback replays, the moment to clear the screen. Input while a connection that was open reconnects is dropped. In Go, `Attach` returns once the connection is open, and `Next` yields that `open` first |
+| `get`, `list` | A terminal, or every terminal of the agent (at most 32, so not paged); `503 unavailable(sleeping)` while the sandbox is not awake |
+| `close(terminalId)` | Ends the terminal and its process |
+
+## Result
+
+A `Terminal` is `{ id, command, cwd, cols, rows, state, exitCode, attached, createdAt, foreground }`, `state` `running` or `exited`, `attached` true while a client is attached. `foreground` is `{ pid, name }`, the process in the terminal's foreground, such as a command the shell runs; it is `null` while the terminal's own process, the shell, is in the foreground, and once the terminal exited. Polling `get` shows whether a command runs without waking or holding the sandbox.
+
+## API reference
+
+- [Open a terminal](/api-reference/sandbox/open-terminal)
+- [Attach to a terminal](/api-reference/sandbox/attach-terminal)
+- [List terminals](/api-reference/sandbox/list-terminals)
+- [Close a terminal](/api-reference/sandbox/close-terminal)

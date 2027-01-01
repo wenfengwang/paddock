@@ -1,0 +1,160 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The sandbox primitives' types:
+// exec, terminals and file watch.
+syntax = "proto3";
+
+package paddock.public.v1;
+
+import "paddock/options.proto";
+import "paddock/public/v1/resources.proto";
+
+// ExecRequest runs one command in the agent's sandbox.
+message ExecRequest {
+  // Command is the program and its arguments. It is not run by a shell;
+  // use ["bash", "-lc", "…"] for one.
+  repeated string command = 1 [(paddock.required) = true];
+  // Cwd is the working directory: relative to the workspace, or absolute.
+  // Unset: the workspace.
+  optional string cwd = 2;
+  // Env is added to the sandbox user's login environment.
+  map<string, string> env = 3;
+  // Stdin is written to the command's standard input, which is then
+  // closed. Unset: an empty input.
+  optional string stdin = 4;
+  // TimeoutSeconds ends the command with SIGKILL. Unset: 60. At most 3600.
+  optional int32 timeout_seconds = 5;
+}
+
+// OpenTerminalRequest opens a terminal in the agent's sandbox.
+message OpenTerminalRequest {
+  // Command is the program and its arguments. Empty: the sandbox user's
+  // login shell.
+  repeated string command = 1;
+  // Cwd is the working directory. Unset: the workspace.
+  optional string cwd = 2;
+  // Env is added to the login environment.
+  map<string, string> env = 3;
+  // Cols and Rows are the terminal's size. Unset: 80 by 24.
+  optional int32 cols = 4;
+  optional int32 rows = 5;
+}
+
+// Terminal is one terminal.
+message Terminal {
+  // Id is chosen by the client: 1 to 64 of [A-Za-z0-9_-].
+  string id = 1;
+  repeated string command = 2;
+  string cwd = 3;
+  int32 cols = 4;
+  int32 rows = 5;
+  // State is running, or exited once its process ended.
+  string state = 6 [(paddock.values) = "running|exited"];
+  // ExitCode is the process's exit code once it exited. Null otherwise.
+  optional int32 exit_code = 7;
+  // Attached is true while at least one client is attached.
+  bool attached = 8;
+  string created_at = 9;
+  // Foreground is the process in the terminal's foreground when it is not
+  // the terminal's own process, such as a command its shell runs. Null while
+  // the terminal's process itself is in the foreground, and once it exited.
+  optional TerminalProcess foreground = 10;
+}
+
+// TerminalProcess is the leader of a terminal's foreground process group.
+message TerminalProcess {
+  // Pid is its process id in the sandbox, which is also the group's id.
+  int32 pid = 1;
+  // Name is the kernel's name for the process, at most 15 bytes, such as
+  // sleep or vim. Empty once the leader exited while its group runs on.
+  string name = 2;
+}
+
+// ExecOutput is a streamed exec's output as it arrives, as text.
+message ExecOutput {
+  string data = 1;
+}
+
+// ExecExit is the last frame of a streamed exec.
+message ExecExit {
+  // ExitCode is the command's exit code. Null when a signal ended it.
+  optional int32 exit_code = 1;
+  // Signal is the signal that ended it. Null when it exited.
+  optional string signal = 2;
+  int64 duration_ms = 3;
+}
+
+// ExecFrame is one frame of a streamed exec; its case is the SSE event name.
+message ExecFrame {
+  oneof frame {
+    ExecOutput stdout = 1;
+    ExecOutput stderr = 2;
+    ExecExit exit = 3;
+    ExecError error = 4;
+  }
+}
+
+// ExecError ends a streamed exec that cannot reach the command's exit, such
+// as when the sandbox is lost: the HTTP status and the error the same failure
+// answers as a response.
+message ExecError {
+  int32 status = 1;
+  Error error = 2;
+}
+
+// TerminalList is every terminal of the agent.
+message TerminalList {
+  repeated Terminal data = 1;
+}
+
+// TerminalResize resizes the terminal; a JSON text frame from the client.
+message TerminalResize {
+  int32 cols = 1;
+  int32 rows = 2;
+}
+
+// TerminalExit says the terminal's process ended; a JSON text frame from the server.
+message TerminalExit {
+  // ExitCode is the process's exit code. Null when a signal ended it.
+  optional int32 exit_code = 1;
+}
+
+// TerminalClientFrame is one WebSocket frame a client sends to an attached terminal.
+message TerminalClientFrame {
+  oneof frame {
+    // Input is a binary frame: bytes typed into the terminal.
+    bytes input = 1;
+    TerminalResize resize = 2;
+  }
+}
+
+// TerminalServerFrame is one WebSocket frame the server sends to an attached
+// client: the scrollback first, then live output.
+message TerminalServerFrame {
+  oneof frame {
+    // Output is a binary frame: the terminal's output.
+    bytes output = 1;
+    TerminalExit exit = 2;
+  }
+}
+
+// WatchResync says to read again what the client shows. It is always the
+// first frame, and follows any gap.
+message WatchResync {}
+
+// WatchChange is one change under the watched path, coalesced per path over
+// 100 ms. Its paths are absolute.
+message WatchChange {
+  string path = 1;
+  string change = 2 [(paddock.values) = "created|modified|deleted|moved"];
+  // To is where the entry moved. Null unless change is moved.
+  optional string to = 3;
+}
+
+// WatchFrame is one frame of a file watch; its case is the SSE event name.
+message WatchFrame {
+  oneof frame {
+    WatchResync resync = 1;
+    WatchChange change = 2;
+  }
+}

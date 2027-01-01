@@ -1,0 +1,1 @@
+{"id":"msg_01JEXAMPLECALL","kind":"assistant.tool_call","tool":"shell","rawName":"Bash","input":{"command":"go test ./auth/..."},"replyTo":null,"metadata":{}}

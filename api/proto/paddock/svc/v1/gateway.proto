@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The internal APIs between the three services that replace every cross-service
+// table read and write. Each service owns its tables; what it needs from
+// another service it gets through these RPCs. Every caller mints the ids of the
+// events it asks for, and a retried call with the same event id appends nothing
+// twice.
+syntax = "proto3";
+
+package paddock.svc.v1;
+
+import "google/protobuf/struct.proto";
+import "paddock/core/v1/config.proto";
+import "paddock/core/v1/event.proto";
+import "paddock/core/v1/list.proto";
+import "paddock/core/v1/message.proto";
+import "paddock/public/v1/resources.proto";
+
+// Gateway is the gateway's internal API, called by the api.
+service Gateway {
+  // CreateAgent starts the agent's log with agent.lifecycle.created and the
+  // commits of its first version: the files of the release, or a bare
+  // agent's, and then config. INVALID_ARGUMENT when a check refuses one of
+  // them, NOT_FOUND when config turns on or off an entry that is not there or
+  // the release was deleted.
+  rpc CreateAgent(CreateAgentRequest) returns (CreateAgentResponse);
+  // DeleteAgent ends the agent's log with agent.lifecycle.deleted.
+  rpc DeleteAgent(DeleteAgentRequest) returns (DeleteAgentResponse);
+  // UpdateAgentConfig commits a change of the agent's config, as the
+  // developer.
+  rpc UpdateAgentConfig(UpdateAgentConfigRequest) returns (UpdateAgentConfigResponse);
+  // UpdateAgent changes what the request gives, all of it or nothing, and
+  // has every agent watch of the agent, on every instance, push the agent when
+  // it differs. A request that gives nothing tells the watches alone: of a
+  // change of the agent's sandbox provider, which only the api knows.
+  rpc UpdateAgent(UpdateAgentRequest) returns (UpdateAgentResponse);
+  // GetAgentStates reads the state of each agent of a page in one call; an
+  // agent that does not exist or is deleted is left out.
+  rpc GetAgentStates(GetAgentStatesRequest) returns (GetAgentStatesResponse);
+  // FindSession names the agent of a session, deleted or not; agent_id is
+  // empty when there is no such session.
+  rpc FindSession(FindSessionRequest) returns (FindSessionResponse);
+}
+
+// TemplateRelease is one version of a template. Its files are its bundle's,
+// which Api.GetTemplateBundle streams by digest.
+message TemplateRelease {
+  string name = 1;
+  int64 version = 2;
+  string digest = 3;
+  string message = 4; // what its publisher says changed; empty when nothing
+  string created_at = 5; // RFC 3339 UTC with milliseconds
+}
+
+// Requester is who asked for an event: its actor, as the event records it.
+message Requester {
+  paddock.core.v1.Actor actor = 1;
+}
+
+message CreateAgentRequest {
+  reserved 3, 7 to 9;
+
+  string agent_id = 1;
+  string event_id = 2; // the agent.lifecycle.created
+  Requester requester = 4;
+  google.protobuf.Struct metadata = 5;
+  optional int32 idle_sleep_seconds = 6; // the agent's own idle sleep; unset: its instance's
+  string project_id = 10; // the project the agent belongs to for life
+  TemplateRelease release = 11; // whose files are the agent's first commit; unset for a bare agent
+  optional bool self_edit = 12; // unset: on
+  paddock.public.v1.LayerConfigInput config = 13; // the second commit's changes; unset for none
+}
+
+message CreateAgentResponse {
+  int64 seq = 1;
+}
+
+message DeleteAgentRequest {
+  string agent_id = 1;
+  string event_id = 2; // the agent.lifecycle.deleted
+  Requester requester = 3;
+}
+
+message DeleteAgentResponse {
+  int64 seq = 1;
+}
+
+message PurgeAgentRequest {
+  string agent_id = 1;
+}
+
+message PurgeAgentResponse {}
+
+message UpdateAgentConfigRequest {
+  reserved 3, 6;
+
+  string agent_id = 1;
+  string event_id = 2; // the agent.commit.accepted
+  // reset_sessions also clears the sessions' own values at the changed
+  // paths.
+  bool reset_sessions = 4;
+  Requester requester = 5;
+  // patch is what changes. NOT_FOUND when it turns on or off an entry that is
+  // not there.
+  paddock.public.v1.ConfigPatch patch = 7;
+}
+
+message UpdateAgentConfigResponse {
+  reserved 1, 2;
+
+  string commit = 3; // the live version after the update
+}
+
+message UpdateAgentRequest {
+  string agent_id = 1;
+  string event_id = 2; // the agent.metadata.updated
+  // metadata is merged into the agent's; a key set to JSON null is removed.
+  google.protobuf.Struct metadata = 3;
+  Requester requester = 4;
+  optional bool self_edit = 5; // the agent's own commits, on or off
+  OwnIdleSleep idle_sleep = 6;
+}
+
+// OwnIdleSleep is how long an agent stays awake while quiet, in place of its
+// instance's idle sleep. It applies at once.
+message OwnIdleSleep {
+  optional int32 seconds = 1; // unset removes the agent's own
+}
+
+message UpdateAgentResponse {}
+
+message FindSessionRequest {
+  string session_id = 1;
+}
+
+message FindSessionResponse {
+  string agent_id = 1;
+}
+
+message AgentState {
+  reserved 1 to 4, 8, 10 to 13, 20;
+
+  google.protobuf.Struct metadata = 5;
+  string sandbox = 6; // sleeping | awake | lost
+  paddock.core.v1.StringList holds = 7; // unset unless awake and the daemon names its holds
+  optional int32 own_idle_sleep_seconds = 9; // the agent's own idle sleep; unset when it has none
+  string commit = 14; // the live version
+  bool self_edit = 15;
+  string template_name = 16; // empty for a bare agent
+  int64 template_version = 17; // the highest template-N in the live version's history
+  paddock.core.v1.Config config = 18; // the live version's
+  string harness = 19; // of a session created without one; empty when paddock.yaml names none
+}
+
+message GetAgentStatesRequest {
+  repeated string agent_ids = 1;
+  bool holds = 2; // also ask each awake sandbox's daemon for its holds
+  bool skill_files = 3; // each skill in AgentState.config with its files
+}
+
+message GetAgentStatesResponse {
+  map<string, AgentState> states = 1; // by agent id
+}
+
+// Sandboxes is the gateway's internal API for the runtime's sandbox
+// lifecycle.
+service Sandboxes {
+  // AppendSandboxEvent appends one of the runtime's sandbox events:
+  // agent.sandbox.slept, lost, rebooted, recreated or failed. Before
+  // rebooted, lost and failed (daemon_hung) the gateway raises the agent's
+  // epoch, which fences the daemon's link; with lost and failed
+  // (daemon_hung) it ends each open main turn as interrupted (sandbox_lost,
+  // daemon_hung), in the same append. A retry with the same event id
+  // appends nothing twice.
+  rpc AppendSandboxEvent(AppendSandboxEventRequest) returns (AppendSandboxEventResponse);
+  // StageWake stages the agent.sandbox.woke or agent.sandbox.rolled_back of a
+  // finished wake; the gateway appends it in the Hello append of the daemon
+  // that connects next.
+  rpc StageWake(StageWakeRequest) returns (StageWakeResponse);
+  // BeginFork holds the source and the new agent for the fork operation:
+  // it closes the source's links, refuses every Hello and daemon append of
+  // either until EndFork, creates the new agent with the source's
+  // agent-level records and a pending log, and refuses writes to it until
+  // CopyLog. It is a no-op for the same operation and fails with
+  // UNAVAILABLE (busy) while another operation holds the source.
+  rpc BeginFork(BeginForkRequest) returns (BeginForkResponse);
+  // CopyLog writes the new agent's log as a copy of the source's at one
+  // snapshot that holds stop_event_id, page by page, then closes what the
+  // source left open. Nobody reads the copy before it is whole. It answers
+  // the new id of each of the source's sessions; a repeat goes on with a
+  // copy that was cut, and answers the same.
+  rpc CopyLog(CopyLogRequest) returns (CopyLogResponse);
+  // EndFork releases the operation's hold on the agent; another
+  // operation's hold, or none, is left as it is.
+  rpc EndFork(EndForkRequest) returns (EndForkResponse);
+  // ResumeDelivery clears delivery_paused after a pause the quiet decision
+  // asked for failed, and has the daemon reconnect, so its next Welcome
+  // delivers what is queued.
+  rpc ResumeDelivery(ResumeDeliveryRequest) returns (ResumeDeliveryResponse);
+  // SetInstanceIdleSleep sets how long the agent stays awake while quiet: the idle
+  // sleep of its provider instance. The runtime gives it
+  // before each wake it stages and each recreate it appends, and again when
+  // the instance's value changes.
+  rpc SetInstanceIdleSleep(SetInstanceIdleSleepRequest) returns (SetInstanceIdleSleepResponse);
+  // PurgeAgent deletes a deleted agent's log and every row the gateway keeps
+  // for it. The runtime calls it once no operation of the agent runs, so
+  // nothing writes for the agent after it. A repeat finishes what one that
+  // was cut has left.
+  rpc PurgeAgent(PurgeAgentRequest) returns (PurgeAgentResponse);
+}
+
+// SandboxEvent is one sandbox event as the runtime writes it.
+message SandboxEvent {
+  string event_id = 1; // evt_ + ULID, minted by the runtime; the idempotency key
+  string type = 2; // agent.sandbox.*
+  paddock.core.v1.EventData data = 3;
+  optional string cause = 4;
+  string occurred_at = 5; // RFC 3339 UTC with milliseconds
+  Requester requester = 6; // agent.sandbox.recreated only: who asked; unset is actor system
+}
+
+message AppendSandboxEventRequest {
+  string agent_id = 1;
+  SandboxEvent event = 2;
+}
+
+message AppendSandboxEventResponse {
+  int64 seq = 1;
+}
+
+message StageWakeRequest {
+  string agent_id = 1;
+  SandboxEvent event = 2; // agent.sandbox.woke or agent.sandbox.rolled_back
+}
+
+message StageWakeResponse {}
+
+message BeginForkRequest {
+  string source_agent_id = 1;
+  string agent_id = 2;
+  string op_id = 3;
+  string project_id = 4;
+}
+
+message BeginForkResponse {}
+
+message CopyLogRequest {
+  string source_agent_id = 1;
+  string agent_id = 2;
+  string op_id = 3;
+  string stop_event_id = 4; // the source's agent.sandbox.rebooted
+}
+
+message CopyLogResponse {
+  map<string, string> sessions = 1; // the source's session id to the new agent's
+}
+
+message EndForkRequest {
+  string agent_id = 1;
+  string op_id = 2;
+}
+
+message EndForkResponse {}
+
+message ResumeDeliveryRequest {
+  string agent_id = 1;
+}
+
+message ResumeDeliveryResponse {}
+
+message SetInstanceIdleSleepRequest {
+  string agent_id = 1;
+  int32 idle_sleep_seconds = 2; // 0: the agent never sleeps
+}
+
+message SetInstanceIdleSleepResponse {}

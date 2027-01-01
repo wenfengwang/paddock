@@ -1,0 +1,151 @@
+---
+title: "Permission modes"
+description: "Bound what a session's harness may do without asking: bypass, auto, or workspace, set for an agent or for one session, and changed at any time."
+---
+
+An agent runs without a person watching each tool call, so nobody is there to answer a permission prompt. Paddock therefore never puts a harness's permission request to a person. A permission mode says instead what the harness may do on its own, in one word that means the same on every harness:
+
+| Mode | What the harness may do | Claude Code | Codex | Pi | Native |
+| --- | --- | --- | --- | --- | --- |
+| `bypass` | Everything; nothing is asked | `bypassPermissions` | `danger-full-access`, approvals never | Its native behaviour | Required explicitly |
+| `auto` | The harness's own automatic reviewer decides each risky call; no person is asked | `auto` | `workspace-write` with the auto-reviewer | Unsupported | Unsupported |
+| `workspace` | Writes only inside the workspace and the writable directories; the tools of MCP servers run, and every other permission request is denied | `default`, with every other request denied | `workspace-write`, network on, approvals never | Unsupported | Unsupported |
+
+Pi has no permission system and runs only in `bypass`. In a Pi session whose config names another mode, [no turn starts](#when-the-harness-refuses-a-mode-or-a-rule).
+
+[Paddock Harness](/harnesses/native) (`native`) requires an explicit `bypass` in the merged config. This allows tools to run without per-call approval; it does not override the platform's access controls. If neither the agent nor the session sets it any more, or you switch to an unsupported mode, Native no longer has permission to run. A new turn fails with `harness_failed` until you restore `bypass`.
+
+A [question](/guides/questions) the harness asks a person is not a permission request: Claude Code's `AskUserQuestion` reaches a person in every mode.
+
+## Set the mode
+
+`permissionMode` is a field of the [config](/guides/configuration). The agent's holds for all its sessions, and a session can have its own. When neither is set, a harness with a default mode keeps that mode.
+
+For the agent, set it in its `paddock.yaml`, with a [commit](/guides/agent-directory) or with `agent.config.update({ permissionMode })`:
+
+```yaml
+config:
+  permission_mode: workspace
+  rules:
+    deny: ["Bash(git push*)"]
+```
+
+For one session, set it when you create the session or later:
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const { session } = await paddock.agent("agt_01h455vb4pex5vsknk084sn02q").sessions.create({ harness: "claude-code" });
+await paddock.session(session.id).config.update({ permissionMode: "workspace" });
+await paddock.session(session.id).config.update({ permissionMode: "auto" });
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	mode := paddock.LayerConfigInputPermissionModeWorkspace
+	created, err := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Sessions.Create(ctx, paddock.CreateSessionRequest{
+		Harness: paddock.Ptr("claude-code"),
+		Config:  &paddock.LayerConfigInput{PermissionMode: &mode},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	_, err = client.Session(created.Session.ID).Config.Update(ctx, paddock.ConfigPatch{
+		PermissionMode: paddock.Set(paddock.ConfigPatchPermissionModeAuto),
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+```
+</CodeGroup>
+
+The change takes effect with the next `session.config.applied`: on Claude Code from the harness's next step, mid-turn; on Codex at the next turn. The session's `live.facts.permissionMode` says what the harness runs now. It is `null` when that is none of the three, such as Claude Code's plan mode.
+
+Before each turn that takes a message, Paddock reads the mode and the rules from the harness and sets again what is not in force. A harness that changed them by itself does not keep the change.
+
+<Note>
+The agent's own directory is writable in every mode, so an agent can change itself and write its memory. That includes its permission mode: it can commit another one. Turn [self-changes off](/guides/agent-directory#turn-self-changes-off) when the mode has to stay.
+</Note>
+
+## Rules
+
+`rules` says of single commands and tools what runs without asking, in `allow`, and what never runs, in `deny`. Deny rules narrow every mode. In `paddock.yaml` they are `config.rules`. A rule is written the way its harness writes it:
+
+| Harness | A rule in `allow` | A rule in `deny` |
+| --- | --- | --- |
+| Claude Code | A permission rule: `Bash(npm test)` | `Bash(git push:*)` |
+| Codex | An exec-policy rule: `prefix_rule(pattern=["npm", "test"], decision="allow")` | `prefix_rule(pattern=["git", "push"], decision="forbidden")` |
+| Pi, Native | No rules | No rules |
+
+On Codex, a `prefix_rule` without a `decision` allows what it matches. In `deny` it therefore needs `decision="forbidden"`, and in `allow` it takes `decision="allow"` or none. `decision="prompt"` fits neither, because no person answers the prompt.
+
+```yaml
+config:
+  rules:
+    allow:
+      - prefix_rule(pattern=["npm", "test"], decision="allow")
+    deny:
+      - prefix_rule(pattern=["git", "push"], decision="forbidden")
+```
+
+Paddock passes your rules to the harness as written. It neither rewrites nor drops them, so what they allow is your responsibility. Claude Code does not report a rule for a tool it does not have, so check the names.
+
+<Warning>
+On Codex, a command that matches an allow rule runs outside Codex's sandbox, in `workspace` too. An allow rule therefore removes the `workspace` mode's write limit for the commands it matches.
+</Warning>
+
+## When the harness refuses a mode or a rule
+
+**A mode or a rule that the harness refuses stops the next turn**, so the session does not work under other limits than its config names. Paddock tries once more before the turn. If that fails too, the turn fails with `harness_failed` before the harness gets the message, and the error says why:
+
+| The error starts with | What it means |
+| --- | --- |
+| `config.permissionMode:` | The harness does not have the mode here. Pi has only `bypass`. Claude Code has no `auto` on older models, such as `claude-haiku-4-5`, or when its settings turn it off |
+| `config.rules:` | The harness cannot read one of the rules, or a Codex rule has the wrong decision. Paddock then sets none of them. The error quotes the rule and says what to write instead; on Codex it ends with Codex's own message, which names the list and the line |
+
+Set another mode or model, or correct the rule, and send a new message. When a commit brought the mode or the rule to an agent that worked before, Paddock puts the agent back on [the last good version](/guides/agent-directory#a-version-that-does-not-start), and when the commit was its own, the agent reads the error.
+
+Everything else goes on with the mode and the rules that the harness has: a turn that is already running, a subagent, and a turn that the harness begins by itself, for example when a background task ends.
+
+The agent's mode and rules go to all its sessions, on every harness. What does not fit a session's harness is set in the [config of that session](/guides/configuration#the-config-of-one-session):
+
+- **The mode.** When the agent has `workspace` or `auto`, a session on Pi or Native needs `bypass`. It then runs without limits.
+- **The rules.** A harness cannot read the rules of another one: on Codex, every turn fails on a rule of Claude Code. For an agent with sessions on both, set `rules` in each session. Pi and Native have no rules and run without them.
+
+## Shell commands in the workspace mode on Claude Code
+
+In the workspace mode, Claude Code runs every Bash command inside its sandbox, which limits writes to the workspace and the writable directories. A command that the sandbox runs needs no allow rule, so the agent may run any command whose effect the sandbox bounds.
+
+Commands reach the network through a proxy of Claude Code's, which lets every host through but refuses a name that resolves to an address of the machine itself or to a link-local one, such as `metadata.google.internal`. A domain that a rule such as `deny: ["WebFetch(domain:example.com)"]` or `deniedDomains` in the repository's own Claude Code settings names is refused to commands too.
+
+Claude Code still checks each command against the deny rules before it runs, and to do that it reads the command and works out which program runs with which arguments. Some commands it cannot work out without running them, and for those it asks for permission even inside the sandbox. Paddock denies that request like any other, and the tool call fails with "paddock does not ask a person for permissions; the call is denied". These commands are:
+
+- A variable assignment whose value comes from another variable, in front of a command or on its own: `TZ="$ZONE" date`, `env TZ="$ZONE" date`, `export TZ="$ZONE"; date`. Claude Code reports "A variable in this command can't be checked before it runs".
+- A command whose program name is a variable: `$TOOL --version`.
+
+Without this check, a deny rule could be bypassed: `Bash(curl:*)` cannot match `$TOOL https://example.com` when `TOOL` is `curl`. The mode therefore keeps the check, and prompts and skills should write such commands in a form Claude Code can check:
+
+- Write the value out: `TZ=America/New_York date`.
+- Pass the variable as an argument instead: `echo "$ZONE"`, `date -d "$WHEN"`.
+
+## SDK pages
+
+- [Session config](/server-sdk/sessions/metadata)
+- [Agent config](/server-sdk/agents/config)

@@ -1,0 +1,76 @@
+---
+title: "Claude Code"
+description: "Run sessions on Claude Code: models, permission modes, config changes, tools, threads and tasks, and questions."
+---
+
+Claude Code is Anthropic's coding agent. Paddock runs the real Claude Code CLI, unmodified, at the version it pins (currently **2.1.352**), in each agent's sandbox. A session runs on Claude Code when it is created with `harness: "claude-code"`, or when it names no harness and `harness` in the agent's [`paddock.yaml`](/guides/agent-directory#paddock-yaml) is `claude-code`.
+
+## Models
+
+Claude Code calls models over the Anthropic Messages API and runs every model of the catalog: an `anthropic` provider's models, such as `claude-opus-5-5`, `claude-sonnet-5-5`, and `claude-haiku-5-5`, unchanged, and the models of `openai` and `gemini` providers, such as `gpt-5.5` and `gemini-4-neon`, through the model endpoint's translation (see [Models across APIs](/guides/models#models-across-apis)). Paddock declares each model's effort levels, fast mode and output limit, and a translated model's context window, to Claude Code from its model metadata. `smallModel` sets the model behind Claude Code's small-model alias, `claude-haiku-5-5` by default. See [Models](/guides/models).
+
+For a translated model with a separate input limit, Claude Code uses the smaller of that limit and the total context window. Your compaction settings can still trigger earlier compaction. The usage percentage reflects the window Claude Code reports, so the same history can fill a larger share of that window than the model's total capacity suggests.
+
+`auto` mode needs a Claude model. Claude Code's `auto` mode relies on a safety check that only Anthropic's API returns, and on a GPT or Gemini model, which the model endpoint translates, it gets none and blocks every action that needs the check. On those models, use `bypass` or `workspace`. Older Claude models, such as `claude-haiku-4-5`, do not have the mode at all: Claude Code refuses it there, and [no turn starts](/guides/permission-modes#when-the-harness-refuses-a-mode-or-a-rule).
+
+## Configuration
+
+| Config | On Claude Code | Takes effect |
+| --- | --- | --- |
+| `model`, `smallModel` | The session's model and small model | Mid-turn, from the next step |
+| `effort` | Claude Code's effort level, among the levels the model offers | Mid-turn |
+| `speed` | `fast` is Claude Code's fast mode, on models that offer it, such as `claude-opus-5-5` | Mid-turn |
+| `permissionMode` | `bypass` is `bypassPermissions`; `auto` is Claude Code's `auto` mode, on [Claude models that have it](#models) only; `workspace` is mode `default` with writes limited to the writable directories and every permission request denied but those for MCP tools | Mid-turn |
+| `rules` | Claude Code's permission rules, such as `Bash(npm run test:*)` | Mid-turn |
+| `env` | The `env` of Claude Code's settings | Mid-turn. A key that you remove has the sandbox's own value again, or is empty when the sandbox has none |
+| `mcpServers`, `marketplaces`, `plugins`, `skills` | Claude Code's own MCP servers, marketplaces, plugins, and skills | Mid-turn |
+
+A session's system prompt is given to Claude Code when its process starts.
+
+## Instructions and memory
+
+The agent's [instructions](/guides/agent-directory) reach Claude Code as its user-level `CLAUDE.md`, and it reads a `CLAUDE.md` in the workspace beside them. Paddock writes the user-level file each time the harness opens, so what the `/memory` command puts there does not last. Claude Code's own memory is kept in the agent's [memory directory](/patterns/memory), which all sessions share, on every harness. If you turn it off with `CLAUDE_CODE_DISABLE_AUTO_MEMORY: "1"` in `env`, Paddock puts the index of the memory into the user-level file from the next turn on, so a session still knows it. Only `env` decides this: a settings file of Claude Code, such as `.claude/settings.json` in the workspace, does not turn the memory off.
+
+## Tools
+
+Claude Code runs with its default tools plus `Grep` and `Glob`. On Linux and macOS Claude Code leaves those two out of its default tools, and the model searches with `grep` and `find` through `Bash`; Paddock adds them back, so the model can search with `Grep` and `Glob` and their results carry the files and lines found in their `report`. The model may still search through `Bash`. A deny rule in `rules`, such as `deny: ["Grep"]`, takes either tool away. Paddock takes away `EnterPlanMode` and `ExitPlanMode`: Claude Code leaves its plan mode only when a person approves the plan, and a session has nobody who does. Claude Code's own timers, `CronCreate` and `/loop`, are off, whatever `env` says: they wait in its process and stand still while the sandbox sleeps. A reminder is an [inbox entry](/guides/inbox#add-a-schedule), which wakes the agent when its time comes.
+
+| Paddock tool | Claude Code tool |
+| --- | --- |
+| `shell` | `Bash` |
+| `file_read` | `Read` |
+| `file_write` | `Write` |
+| `file_edit` | `Edit`, `MultiEdit`, `NotebookEdit` |
+| `glob`, `grep` | `Glob`, `Grep` |
+| `web_fetch`, `web_search` | `WebFetch`, `WebSearch` |
+| `subagent` | `Agent`, `Task` |
+| `skill` | `Skill` |
+| `mcp` | An MCP tool |
+| `other` | Any other tool; `rawName` keeps Claude Code's name |
+
+A tool result's `output` is the text Claude Code gives the model. Claude Code also reports a structured result of most calls, such as the files and lines of a `Grep`, the files of a `Glob` or the patch of an `Edit`; it is the result's `report`, whole and as Claude Code reports it, with the shapes of the `*Output` types in the `sdk-tools.d.ts` of `@anthropic-ai/claude-code`. A call with no such result has no `report`. A result above 8 MiB is cut: first the `report`, then the end of the `output`, and in place of what is missing stands how large it was.
+
+Claude Code's todo list arrives as `assistant.plan` messages.
+
+A web search or web fetch that the model API runs itself arrives as a call of `web_search` or `web_fetch` with its result in the same [model message](/guides/streaming#model-messages-and-blocks). The nested result can have its own `blockIndex`, distinct from the call's. The API reports a failed one only in the result's content, an error object with its `error_code`, such as `max_uses_exceeded`; that result has `isError: true`, its call ends in state `error`, and the object is its `output`.
+
+## Errors
+
+When a model call fails for good, Claude Code reports the failure as an assistant message whose text is the API error. Paddock records it only as the error, with that text as its message and the HTTP status as `httpStatus`, typed from the status before Claude Code's own error code; the text is not an assistant message, so it is no item and no part of the reply.
+
+## Threads, tasks, and questions
+
+| Paddock | Claude Code |
+| --- | --- |
+| A main-thread turn | One or more CLI runs. A message delivered during a run can be folded into it or start another run in the same turn |
+| A child thread | A subagent started by `Agent` or `Task`, or a workflow and the agents in it |
+| A child-thread turn | One run of the subagent. Continuing it with `SendMessage` starts a new turn on the same thread |
+| A task | A background shell |
+
+Messages that waited are read together: the model gets all of them in one call and answers once. A message that begins with a command, such as `/greet Ada`, runs on its own, so a skill keeps the model and the tools it names. A `UserPromptSubmit` hook sees only the last of the messages that waited.
+
+When background work ends, Claude Code may start a turn on its own: a turn of origin `harness`, whose `triggers` name the thread or task that ended. A stop ends the main thread's turn and spares background work.
+
+When a session resumes, Claude Code can report unfinished tasks from the previous process. These notifications appear as `session.harness.emitted` items with `rawType` `system/task_notification`. Recording them alone does not start a turn or add a run to your next turn. Claude Code includes them in its own history; you do not need to resend them.
+
+`AskUserQuestion` becomes a [question](/guides/questions) in every permission mode.

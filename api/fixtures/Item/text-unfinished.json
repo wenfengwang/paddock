@@ -1,0 +1,1 @@
+{"id":"msg_01JEXAMPLECUT","threadId":"main","turnId":"trn_01JEXAMPLE","at":{"occurredAt":"2026-12-08T10:00:02.000Z","recordedAt":"2026-12-08T10:00:02.000Z"},"position":"0000000014","state":"unfinished","message":{"id":"msg_01JEXAMPLECUT","kind":"assistant.text","text":"The login form drops","phase":null,"replyTo":null,"metadata":{}},"modelMessageId":"m1"}

@@ -1,0 +1,24 @@
+# buf workspace for paddock's public and internal contracts.
+version: v2
+modules:
+  - path: .
+deps:
+  - buf.build/googleapis/googleapis
+lint:
+  use:
+    - STANDARD
+  except:
+    # The services are named after their role, as the specs name them
+    # (Agents, Templates, DaemonGateway, Link, Gateway, Runtime, Api).
+    - SERVICE_SUFFIX
+    # The link and the internal services stream frames and chunks, and the
+    # public services share resource messages between methods.
+    - RPC_REQUEST_STANDARD_NAME
+    - RPC_RESPONSE_STANDARD_NAME
+    - RPC_REQUEST_RESPONSE_UNIQUE
+  ignore_only:
+    PACKAGE_VERSION_SUFFIX:
+      - paddock/options.proto
+breaking:
+  use:
+    - FILE

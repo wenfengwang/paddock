@@ -1,0 +1,53 @@
+---
+title: "Codex"
+description: "Run sessions on Codex: models, permission modes, config changes, tools, threads and tasks, and questions."
+---
+
+Codex is OpenAI's coding agent. Paddock runs the real Codex CLI, unmodified, at the version it pins (currently **0.179.0**), in each agent's sandbox, through its app server. A session runs on Codex when it is created with `harness: "codex"`, or when it names no harness and `harness` in the agent's [`paddock.yaml`](/guides/agent-directory#paddock-yaml) is `codex`.
+
+## Models
+
+Codex calls models over the OpenAI Responses API and runs every model of the catalog: an `openai` provider's models, such as `gpt-5.5`, unchanged, and the models of `anthropic` and `gemini` providers through the model endpoint's translation (see [Models across APIs](/guides/models#models-across-apis)). Paddock gives Codex no model metadata, so Codex runs a model it does not know, such as a Claude or Gemini model, on its own defaults for unknown models. Codex has no general small model, so `smallModel` fails on a Codex session. See [Models](/guides/models).
+
+If you omit `model`, Codex runs its own default, which its local settings can name. On a Paddock model endpoint, a resumed conversation takes that default too, and that exact name needs a route. A project model such as `team/example` does not supply the bare name `example`. Set `config.model` to an available model if the default is unavailable.
+
+## Configuration
+
+| Config | On Codex | Takes effect |
+| --- | --- | --- |
+| `model` | The thread's model | Next turn |
+| `effort` | The thread's reasoning effort. An explicitly requested level must be supported on the selected model | Next turn. Taking it out restarts the session's harness |
+| `speed` | `fast` is Codex's service tier `priority`, on `openai` models that offer it. Switching to a model without it goes back to `standard` | Next turn |
+| `permissionMode` | `bypass` is sandbox `danger-full-access` with approvals never; `auto` is `workspace-write` with Codex's automatic reviewer deciding each escalation; `workspace` is `workspace-write` with the writable directories as roots, network on, approvals never | Next turn |
+| `rules` | Exec-policy rules, such as `prefix_rule(pattern=["git", "push"], decision="forbidden")`, which Codex loads when a thread is created; see [Rules](/guides/permission-modes#rules) | Restarts the session's harness |
+| `env` | The harness's environment | Restarts the session's harness |
+| `mcpServers`, `marketplaces`, `plugins`, `skills` | Codex's own MCP servers, marketplaces, plugins, and skills | Next turn |
+
+When neither the agent nor the session sets `effort`, Codex chooses: the level of its own `config.toml`, or else the model's default.
+
+Codex gets that choice back only with a restart. So when the last `effort` is taken out, Paddock restarts Codex on the same conversation as soon as no turn, child thread or task runs. Until then the session goes on with the level it has. Codex can use a previous model to summarize history during a switch.
+
+The agent's [instructions](/guides/agent-directory) and the index of its [memory](/patterns/memory) reach Codex as its user-level `AGENTS.md`, and it reads an `AGENTS.md` in the workspace beside them. Codex's own memory is off, so what it learns is in the memory directory that all sessions share.
+
+## Tools
+
+| Paddock tool | Codex item |
+| --- | --- |
+| `shell` | A command execution |
+| `file_patch` | A file change |
+| `mcp` | An MCP tool call |
+| `web_search` | A web search |
+| `subagent` | A sub-agent |
+| `other` | Anything else; `rawName` keeps Codex's name |
+
+Codex's plan arrives as `assistant.plan` messages.
+
+## Threads, tasks, and questions
+
+| Paddock | Codex |
+| --- | --- |
+| A main-thread turn | A turn, from `turn/started` to `turn/completed`. A message sent during the turn steers it; during a review or a compaction it waits for the next turn |
+| A child thread | A thread spawned by a sub-agent |
+| A task | A command still open after its turn ended |
+
+A question Codex asks the user becomes a [question](/guides/questions).

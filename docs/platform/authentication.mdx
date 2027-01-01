@@ -1,0 +1,138 @@
+---
+title: "Authentication"
+description: "Deployment credentials for your backend and the CLI, client tokens for browsers and watchers, what each may do, and how a request records who acted."
+---
+
+Every request carries a credential in its `Authorization` header:
+
+```http
+Authorization: Bearer <deployment credential or client token>
+```
+
+An application has two kinds of client. Its backend is trusted and acts with a deployment credential; a browser is not, and should reach only the agents, or the one session, the person using it may use, with only what they may do. Paddock has a credential for each:
+
+| Credential | Held by | Scope | Created by |
+| --- | --- | --- | --- |
+| **Deployment credential** | Your backend, the CLI | The projects and actions the deployment's auth plugin allows its identity | The deployment: the hosted service's console or `paddock auth login --url https://console.paddockai.dev/api/cli`; the deployment secret of your own deployment |
+| **Client token** | A browser, an app, a watcher | A set of agents of one project, or one session, with its grants | `paddock.project(id).tokens.create`, with a deployment credential |
+
+## Deployment credentials
+
+A deployment credential is any credential that is not a client token. Paddock stores none and imposes no format on them: the deployment's [auth plugin](/platform/projects-and-auth-plugin#the-auth-plugin) says whose each one is, and refuses it once it is revoked. On the hosted service, get one from your account there, or log in from your terminal with `paddock auth login --url https://console.paddockai.dev/api/cli`, which saves the credential it issues for you; see [CLI](/platform/cli#log-in). A deployment that runs the default plugin, such as `paddock-api` or the local server, has one credential, its deployment secret. Credentials are not managed through the SDKs or the CLI.
+
+Keep deployment credentials on your backend. The server SDKs read `PADDOCK_CREDENTIAL` and `PADDOCK_BASE_URL` from the environment when you pass none, and never the CLI's credentials files; see [Credentials](/platform/cli#credentials). There is no default base URL: pass it or set `PADDOCK_BASE_URL`.
+
+A credential carries no project. Each request names its project, and which projects and actions an identity may use is wholly the deployment's auth plugin's answer. The default plugin, which `paddock-api` and the local server run, lets the deployment secret use every project with every action. On the hosted service, a credential's scope is either the whole organization, every project of it including ones made later, or one project, and the organization's roles apply. `projects.list` returns the projects the plugin lets the identity reach.
+
+A route that creates or lists something of a project names it in its path, such as `POST /v1/projects/{projectId}/agents`: the TypeScript SDK through `paddock.project(id)`, the Go SDK through `client.Project(id)`; see [Authentication](/server-sdk/authentication). A route under an agent or a session needs no project: the agent's is known. Client tokens are minted on their project, `POST /v1/projects/{projectId}/tokens`.
+
+A credential the plugin refuses is `401 unauthenticated` with no `reason`. A request the plugin denies is `403 forbidden`. On a route under an agent or a session, it is `404 not_found` when the identity may not read the agent either, so an identity learns nothing about the agents of projects it cannot read. When the plugin cannot decide, the request is `503 unavailable` with `reason` `authorization`, and nothing is done.
+
+## Client tokens
+
+A client token hands a set of agents, or one session, to a browser or an app, or to another agent that watches them. Paddock has no notion of your app's users, so only your backend can decide whether a person may reach an agent or a session and what they may do: it mints the token with a deployment credential, with the grants it chooses, for a lifetime of 60 to 86,400 seconds (24 hours). The client SDK asks your backend for a token per scope through its `token(scope)` callback; see [Connect with client tokens](/frontend-sdk/client/connect). The value is returned only when the token is created. Tokens are signed by Paddock and checked without a lookup, so one cannot be revoked on its own: keep lifetimes short and let the client refresh.
+
+A client token is scoped to agents or to one session, never to a project. The client serves your app's end users, and what they work with is agents and sessions. A project is your unit as the operator: it groups agents, templates, providers and keys. So the project's own data, the list of sessions across its agents, its model catalog and its usage, is read by your app's backend with the server SDK and a deployment credential, and a client token gets `403 forbidden` on `GET /projects/{projectId}/sessions`, `GET /projects/{projectId}/models` and `GET /projects/{projectId}/usage`.
+
+| Field | Meaning |
+| --- | --- |
+| `ttlSeconds` | The token's lifetime |
+| `agents` | The agents of the project the token covers, 1 to 100: any other agent is `404`. Give `agents` or `session`; a request with neither is `400 invalid_request` with `details.field` `agents` |
+| `session` | Narrows the token to one session of the project: it reaches that session's agent and sees only that session, and any other session is `404`. Not with `agents` |
+| `author` | Required: `{ id, name? }`, the person the token acts for: every write of the token is recorded as this user |
+| `grants` | A list of what the token may do beyond reading |
+
+Every token may read, within its scope and with no grant, each agent it covers and its sandbox's state, the agent watch, the sessions (one, for a narrowed token), each covered agent's session list and session watch, their config, their views and the session watch, and each covered agent's model catalog, which is its project's. The raw events and their stream are for deployment credentials only: a token gets `403 forbidden` on them whatever its grants. Each other call needs its grant, and is `403 forbidden` without it:
+
+| Grant | Allows | The identity's action needed to create it |
+| --- | --- | --- |
+| `sessions:send` | Sends, stops, compacts, and answers and dismissals of questions | `agents.send` |
+| `sessions:manage` | Everything `sessions:send` allows, creating a session (not a token narrowed to a session), changing a session's metadata and its own config, and deleting a session | `agents.send` |
+| `files:read` | Listing and reading files, and the file watch, anywhere in the sandbox. Only for a token for agents | `agents.files.read` |
+| `files:write` | Writing and deleting files, anywhere in the sandbox. Only for a token for agents | `agents.files.write` |
+| `terminal` | Terminals and exec. Only for a token for agents | `agents.sandbox` |
+| `usage:read` | Reading [usage](/guides/usage): each covered session's, and each covered agent's (not for a token narrowed to a session) | `usage.read` |
+
+`sessions:manage` includes `sessions:send`, so a token that holds it may send, stop, compact and answer without also holding `sessions:send`. Any other grant name is `400 invalid_request` with `details.field` `grants`. A token narrowed to a session gets `403` creating a session. The sandbox with its files is the agent's, not a session's, so asking for `files:read`, `files:write` or `terminal` together with `session` is `400 invalid_request` with `details.field` `grants`. Creating a token needs `agents.read` on each agent it covers and, for each grant, the action in the table on each of them, all asked of the auth plugin for the identity that creates it, so a token never holds more than that identity may do.
+
+The file grants cover the whole sandbox. An application that must limit a browser to part of it serves those files through its own backend with its own policy. A token with no grants can read and watch, and nothing else; see [A watcher agent](/patterns/watcher). Everything else needs a deployment credential: changing or deleting an agent, its commits, its directory and its inbox entries, the model providers, templates, and creating tokens.
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const token = await paddock.project("prj_01h455vb4pex5vsknk084sn02q").tokens.create({
+  ttlSeconds: 900,
+  session: "ses_01h455vb4pex5vsknk084sn02q",
+  author: { id: "u_7", name: "Ada" },
+  grants: ["sessions:send", "usage:read"],
+});
+console.log(token.id, token.expiresAt, token.token);
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	token, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").Tokens.Create(ctx, paddock.CreateClientTokenRequest{
+		TTLSeconds: paddock.Ptr(int64(3600)),
+		Session:    paddock.Ptr("ses_01h455vb4pex5vsknk084sn02q"),
+		Author:     paddock.Author{ID: "u_7", Name: paddock.Ptr("Ada")},
+		Grants:     []paddock.Grant{paddock.GrantSessionsSend, paddock.GrantUsageRead},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(token.ID, token.ExpiresAt, token.Token)
+}
+```
+</CodeGroup>
+
+`paddock tokens create (--agent AGENT... | --session ID) --author ID[:NAME] [--grant GRANT]... [--ttl DURATION]` does the same from the CLI, in the project of `--project` or the CLI's current project.
+
+### Expiry
+
+A token stops working when it expires, `401 unauthenticated` with reason `expired`, and stops reaching an agent at once when that agent is deleted, `404`. The client SDK fetches a new token before `expiresAt`, by a quarter of the token's lifetime and at most 60 seconds, and after a `401`, retries the call once, and reconnects a watch or a terminal with the new token from where it was; a `403` is thrown as it is. Creating a token stores nothing that could be replayed, so a retried create makes a second token; both expire.
+
+### In a browser
+
+A browser's `EventSource` and `WebSocket` cannot set headers. The SDKs read streams with `fetch`, which can, and a terminal attach offers the token as a WebSocket subprotocol, `bearer.<token>`, beside `paddock.terminal.v1`.
+
+### CORS is built in
+
+A web app on any origin can call Paddock directly. Every deployment answers CORS itself on every `/v1` path but the [inbox addresses](/api-reference/inbox-addresses): the hosted service, your own `paddock-gateway` and `paddock-api`, and `paddock server`. You configure nothing, and a proxy in front of your own deployment needs no CORS rules of its own; if it adds CORS headers anyway, it must replace Paddock's, not add a second copy. Any origin is allowed, because every credential is a bearer token in the `Authorization` header and no cookie authenticates a request, so there is no list of origins and no credentials mode. A browser can read every response header Paddock defines, `Request-Id`, `Retry-After`, `Idempotent-Replayed`, `Content-Range`, `Content-Disposition` and `Accept-Ranges`, so `retryAfterMs` on a `PaddockError` works in a browser as on a server.
+
+## Who acted
+
+Every event records its actor. A write with a deployment credential is recorded as `{ kind: "service", id, name }` of its identity, unless the request's `Paddock-Author` header names an author: the `user` your backend acts for. The header's value is one JSON object, `{"id": "u_7", "name": "Ada"}`, with every character outside printable ASCII escaped as `\uXXXX`; every write but a client token's create takes it, a `DELETE` included, and the SDKs send it from the `author` write option. A malformed value is `400 invalid_request`. A write with a client token is recorded as the token's author, and a token's request with the header is `400 invalid_request`. Which credential a request used is checked, not recorded.
+
+## Functions of an agent
+
+A function of the [inbox](/guides/inbox) runs in the agent's sandbox and needs no credential to send messages to the agent's sessions.
+
+## Failures
+
+| Answer | When |
+| --- | --- |
+| `401 unauthenticated` | No credential, a malformed or expired client token, or a deployment credential the auth plugin does not accept |
+| `403 forbidden` | The credential does not allow this: an identity the plugin denies, a token without the grant, outside its session, or for a route that needs a deployment credential |
+| `404 not_found` | No such resource in the credential's scope, or an agent or session the identity may not read |
+| `503 unavailable` | With `reason` `authorization`: the auth plugin could not decide. Retry later |
+
+## Senders of webhooks
+
+A request to an [inbox address](/api-reference/inbox-addresses) takes no credential. The address is hard to guess, and the entry's function checks the signature of whoever sends: see [Check who sent it](/guides/inbox#check-who-sent-it).

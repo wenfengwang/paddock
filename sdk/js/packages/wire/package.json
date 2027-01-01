@@ -1,0 +1,35 @@
+{
+  "name": "@paddockai/wire",
+  "version": "0.1.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "Private: the generated types, the transport, errors, retries, lists and handles every published @paddockai package bundles, and the fake server of their unit tests (design/spec/264 section 8.5).",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./src/index.ts",
+      "default": "./src/index.ts"
+    },
+    "./public": {
+      "types": "./src/public.ts",
+      "default": "./src/public.ts"
+    },
+    "./server": {
+      "types": "./src/gen/server.ts",
+      "default": "./src/gen/server.ts"
+    },
+    "./testing": {
+      "types": "./testing/index.ts",
+      "default": "./testing/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "lint": "eslint . && tsc -p tsconfig.json"
+  },
+  "types": "./src/index.ts",
+  "dependencies": {
+    "@noble/hashes": "2.0.1"
+  }
+}

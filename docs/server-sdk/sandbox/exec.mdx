@@ -1,0 +1,74 @@
+---
+title: "Exec"
+description: "Run a command in an agent's sandbox and collect its output, or stream it as it arrives."
+---
+
+Exec runs one command, not through a shell, at a working directory of the sandbox, and returns or streams its output and exit code. It wakes a sleeping sandbox and keeps it awake while it runs. See [Exec](/guides/sandbox#exec).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const agent = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
+const res = await agent.exec.run({
+  command: ["bash", "-lc", "npm test 2>&1 | tail -n 20"],
+  cwd: "app",
+  env: { CI: "1" },
+  timeoutSeconds: 600,
+});
+console.log(res.exitCode, res.signal, res.truncated, res.durationMs, res.stdout);
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Exec.Run(ctx, paddock.ExecRequest{
+		Command:        []string{"bash", "-lc", "npm test 2>&1 | tail -n 20"},
+		Cwd:            paddock.Ptr("app"),
+		TimeoutSeconds: paddock.Ptr(int32(600)),
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if res.Signal != nil {
+		log.Fatal("ended by ", *res.Signal)
+	}
+	fmt.Println(*res.ExitCode, res.Truncated, res.DurationMs, res.Stdout)
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Field | Meaning |
+| --- | --- |
+| `command` | The program and its arguments |
+| `cwd` | Relative to the workspace or absolute; default the workspace |
+| `env` | Added to the sandbox user's login environment |
+| `stdin` | Written to the command's input, which is then closed |
+| `timeoutSeconds` | Default 60, at most 3,600; the command is then killed with `SIGKILL` |
+
+## Result
+
+Collected: an `ExecResult`, `{ exitCode, signal, stdout, stderr, truncated, durationMs }`, each output cut at 1 MiB. Streamed with `exec.stream` (`Exec.Stream` in Go): `stdout` and `stderr` frames, then `exit` with `exitCode`, `signal`, and `durationMs`; ending the stream kills the command. When the sandbox fails after the stream began, such as when it is lost, the stream ends with that error (`PaddockError`, `APIError` in Go) instead of an exit. A command may be quiet for as long as it runs, since the server keeps the connection alive; when the connection itself goes silent for 45 seconds, the stream ends with a `PaddockTimeoutError` (`ConnectionError` in Go). An exec is never retried.
+
+## API reference
+
+- [Run a command](/api-reference/sandbox/exec)

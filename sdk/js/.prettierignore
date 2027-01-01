@@ -1,0 +1,6 @@
+node_modules
+dist
+pnpm-lock.yaml
+integration/rn-device/app/package-lock.json
+integration/rn-device/app/android
+integration/rn-device/app/ios

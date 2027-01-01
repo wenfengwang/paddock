@@ -1,0 +1,372 @@
+{
+  "$schema": "https://ui.shadcn.com/schema/registry.json",
+  "name": "paddockai",
+  "homepage": "https://paddockai.dev",
+  "items": [
+    {
+      "name": "format",
+      "type": "registry:lib",
+      "title": "Format",
+      "description": "All wording and formats of the paddock components: tool labels, the four user states, durations, token counts.",
+      "dependencies": ["@paddockai/client", "@paddockai/react"],
+      "files": [
+        {
+          "path": "src/components/paddock/format.ts",
+          "type": "registry:lib",
+          "target": "components/paddock/format.ts"
+        }
+      ]
+    },
+    {
+      "name": "details",
+      "type": "registry:component",
+      "title": "Details",
+      "description": "The closed-by-default details toggle that shows a component's facts as they are.",
+      "files": [
+        {
+          "path": "src/components/paddock/details.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/details.tsx"
+        }
+      ],
+      "registryDependencies": ["collapsible"]
+    },
+    {
+      "name": "provider",
+      "type": "registry:component",
+      "title": "Provider",
+      "description": "PaddockProvider with a PaddockClient that fetches its tokens from /api/paddock-token.",
+      "dependencies": ["@paddockai/client", "@paddockai/react"],
+      "files": [
+        {
+          "path": "src/components/paddock/provider.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/provider.tsx"
+        }
+      ]
+    },
+    {
+      "name": "assistant-text",
+      "type": "registry:component",
+      "title": "Assistant text",
+      "description": "Streaming markdown of the agent's reply.",
+      "dependencies": ["@paddockai/client", "@paddockai/react", "streamdown"],
+      "registryDependencies": ["@paddockai/details", "@paddockai/format"],
+      "files": [
+        {
+          "path": "src/components/paddock/assistant-text.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/assistant-text.tsx"
+        }
+      ],
+      "css": {
+        "@source \"../node_modules/streamdown/dist/*.js\"": {}
+      }
+    },
+    {
+      "name": "reasoning",
+      "type": "registry:component",
+      "title": "Reasoning",
+      "description": "Collapsible reasoning.",
+      "dependencies": ["@paddockai/client"],
+      "files": [
+        {
+          "path": "src/components/paddock/reasoning.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/reasoning.tsx"
+        }
+      ],
+      "registryDependencies": ["collapsible", "@paddockai/details", "@paddockai/format"]
+    },
+    {
+      "name": "error-notice",
+      "type": "registry:component",
+      "title": "Error notice",
+      "description": "An error item or a turn's error.",
+      "registryDependencies": ["@paddockai/details", "@paddockai/format"],
+      "files": [
+        {
+          "path": "src/components/paddock/error-notice.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/error-notice.tsx"
+        }
+      ]
+    },
+    {
+      "name": "plan-list",
+      "type": "registry:component",
+      "title": "Plan list",
+      "description": "A plan item, and the thread's latest plan while it has open entries, each with its done count.",
+      "dependencies": ["@paddockai/client", "@paddockai/react", "lucide-react"],
+      "registryDependencies": ["@paddockai/format"],
+      "files": [
+        {
+          "path": "src/components/paddock/plan-list.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/plan-list.tsx"
+        }
+      ]
+    },
+    {
+      "name": "marker-row",
+      "type": "registry:component",
+      "title": "Marker row",
+      "description": "A marker: the loss of the sandbox shown, the rest in details.",
+      "dependencies": ["@paddockai/react"],
+      "registryDependencies": ["@paddockai/details", "@paddockai/format"],
+      "files": [
+        {
+          "path": "src/components/paddock/marker-row.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/marker-row.tsx"
+        }
+      ]
+    },
+    {
+      "name": "user-message",
+      "type": "registry:component",
+      "title": "User message",
+      "description": "A user, stop, compact or system input with its attachments, and a pending send with retry and discard.",
+      "dependencies": ["@paddockai/client", "@paddockai/react", "lucide-react"],
+      "registryDependencies": ["button", "@paddockai/details", "@paddockai/format"],
+      "files": [
+        {
+          "path": "src/components/paddock/user-message.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/user-message.tsx"
+        }
+      ]
+    },
+    {
+      "name": "task-card",
+      "type": "registry:component",
+      "title": "Task card",
+      "description": "A background task: its command, state, output tail and stop.",
+      "dependencies": ["@paddockai/react"],
+      "registryDependencies": ["button", "@paddockai/details", "@paddockai/format"],
+      "files": [
+        {
+          "path": "src/components/paddock/task-card.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/task-card.tsx"
+        }
+      ]
+    },
+    {
+      "name": "turn-footer",
+      "type": "registry:component",
+      "title": "Turn footer",
+      "description": "A turn's state, duration, tokens, cost and context use.",
+      "dependencies": ["@paddockai/client"],
+      "registryDependencies": ["@paddockai/details", "@paddockai/format"],
+      "files": [
+        {
+          "path": "src/components/paddock/turn-footer.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/turn-footer.tsx"
+        }
+      ]
+    },
+    {
+      "name": "tool-call",
+      "type": "registry:component",
+      "title": "Tool call",
+      "description": "A tool call card: label, input, progress and result, with the subagent it spawned.",
+      "dependencies": ["@paddockai/client", "lucide-react"],
+      "registryDependencies": ["collapsible", "@paddockai/details", "@paddockai/format", "@paddockai/subagent"],
+      "files": [
+        {
+          "path": "src/components/paddock/tool-call.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/tool-call.tsx"
+        }
+      ]
+    },
+    {
+      "name": "subagent",
+      "type": "registry:component",
+      "title": "Subagent",
+      "description": "A child thread inline under the call that spawned it: state, result, steps and stop.",
+      "dependencies": ["@paddockai/react", "lucide-react"],
+      "registryDependencies": [
+        "collapsible",
+        "button",
+        "@paddockai/details",
+        "@paddockai/format",
+        "@paddockai/turn-view"
+      ],
+      "files": [
+        {
+          "path": "src/components/paddock/subagent.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/subagent.tsx"
+        }
+      ]
+    },
+    {
+      "name": "turn-view",
+      "type": "registry:component",
+      "title": "Turn view",
+      "description": "A turn: its items and markers, a finished turn's tool calls folded into one summary line, and its footer.",
+      "dependencies": ["@paddockai/react", "lucide-react"],
+      "registryDependencies": [
+        "@paddockai/assistant-text",
+        "@paddockai/details",
+        "@paddockai/error-notice",
+        "@paddockai/format",
+        "@paddockai/marker-row",
+        "@paddockai/plan-list",
+        "@paddockai/question-card",
+        "@paddockai/reasoning",
+        "@paddockai/subagent",
+        "@paddockai/task-card",
+        "@paddockai/tool-call",
+        "@paddockai/turn-footer",
+        "@paddockai/user-message"
+      ],
+      "files": [
+        {
+          "path": "src/components/paddock/turn-view.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/turn-view.tsx"
+        }
+      ]
+    },
+    {
+      "name": "question-card",
+      "type": "registry:component",
+      "title": "Question card",
+      "description": "Pending questions answered above the composer, and a question's summary in the timeline.",
+      "dependencies": ["@paddockai/client", "@paddockai/react"],
+      "registryDependencies": ["button", "checkbox", "label", "radio-group", "textarea", "@paddockai/format"],
+      "files": [
+        {
+          "path": "src/components/paddock/question-card.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/question-card.tsx"
+        }
+      ]
+    },
+    {
+      "name": "connection-banner",
+      "type": "registry:component",
+      "title": "Connection banner",
+      "description": "Connecting, reconnecting, deleted, and an error with retry.",
+      "dependencies": ["@paddockai/react"],
+      "registryDependencies": ["button", "@paddockai/format"],
+      "files": [
+        {
+          "path": "src/components/paddock/connection-banner.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/connection-banner.tsx"
+        }
+      ]
+    },
+    {
+      "name": "timeline",
+      "type": "registry:component",
+      "title": "Timeline",
+      "description": "The scrollable main timeline that sticks to the bottom and loads earlier turns.",
+      "dependencies": ["@paddockai/react", "@paddockai/react-dom", "lucide-react"],
+      "registryDependencies": ["button", "@paddockai/turn-view"],
+      "files": [
+        {
+          "path": "src/components/paddock/timeline.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/timeline.tsx"
+        }
+      ]
+    },
+    {
+      "name": "composer",
+      "type": "registry:component",
+      "title": "Composer",
+      "description": "The input with attachments, send and stop; with agentId, a new conversation's.",
+      "dependencies": ["@paddockai/react", "@paddockai/react-dom", "lucide-react"],
+      "registryDependencies": ["button", "textarea", "@paddockai/format", "@paddockai/user-message"],
+      "files": [
+        {
+          "path": "src/components/paddock/composer.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/composer.tsx"
+        }
+      ]
+    },
+    {
+      "name": "session-list",
+      "type": "registry:component",
+      "title": "Session list",
+      "description": "An agent's sessions by latest activity, each a link to its page; onNavigate hands a plain click to the app's router.",
+      "dependencies": ["@paddockai/react", "lucide-react"],
+      "registryDependencies": ["button", "@paddockai/format"],
+      "files": [
+        {
+          "path": "src/components/paddock/session-list.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/session-list.tsx"
+        }
+      ]
+    },
+    {
+      "name": "session-view",
+      "type": "registry:component",
+      "title": "Session view",
+      "description": "One session: connection notice, timeline, current plan, pending questions and composer; a new conversation without a session, whose created session goes to onSessionCreated.",
+      "dependencies": ["@paddockai/react"],
+      "registryDependencies": [
+        "@paddockai/composer",
+        "@paddockai/connection-banner",
+        "@paddockai/plan-list",
+        "@paddockai/question-card",
+        "@paddockai/timeline"
+      ],
+      "files": [
+        {
+          "path": "src/components/paddock/session-view.tsx",
+          "type": "registry:component",
+          "target": "components/paddock/session-view.tsx"
+        }
+      ]
+    },
+    {
+      "name": "starter",
+      "type": "registry:item",
+      "title": "Starter",
+      "description": "A running conversation app for the Next.js App Router: the session page, the token route, the Provider and every component.",
+      "dependencies": ["@paddockai/client", "@paddockai/server", "@paddockai/react", "@paddockai/react-dom"],
+      "registryDependencies": ["@paddockai/provider", "@paddockai/session-list", "@paddockai/session-view"],
+      "files": [
+        {
+          "path": "src/app/agent/[sessionId]/page.tsx",
+          "type": "registry:page",
+          "target": "app/agent/[sessionId]/page.tsx"
+        },
+        {
+          "path": "src/app/agent/layout.tsx",
+          "type": "registry:page",
+          "target": "app/agent/layout.tsx"
+        },
+        {
+          "path": "src/app/agent/conversations.tsx",
+          "type": "registry:page",
+          "target": "app/agent/conversations.tsx"
+        },
+        {
+          "path": "src/app/agent/[sessionId]/session.tsx",
+          "type": "registry:page",
+          "target": "app/agent/[sessionId]/session.tsx"
+        },
+        {
+          "path": "src/app/api/paddock-token/route.ts",
+          "type": "registry:page",
+          "target": "app/api/paddock-token/route.ts"
+        },
+        {
+          "path": "src/env.example",
+          "type": "registry:file",
+          "target": "~/.env.example"
+        }
+      ]
+    }
+  ]
+}

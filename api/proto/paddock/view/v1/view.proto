@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+syntax = "proto3";
+
+package paddock.view.v1;
+
+import "paddock/link/v1/link.proto";
+import "paddock/public/v1/resources.proto";
+import "paddock/public/v1/view.proto";
+
+// Session is what every append to a session loads and writes back. It stands
+// at the session's last event. The summary holds the counts and the last turn;
+// what runs, is open or waits in the queue is counted from the rows.
+message Session {
+  paddock.public.v1.SessionSummary summary = 1;
+  bool deleted = 2;
+  bool asleep = 3;
+  // What a daemon is told of the session's harness and its main turn.
+  paddock.link.v1.SessionState daemon = 4;
+  // The event that caused the main turn.
+  string opened_by = 5;
+  // The last event of the agent that killed what was open, and its reason,
+  // which an interrupt that it causes takes too.
+  string killed_by = 6;
+  string kill_reason = 7;
+  // The numbers of the messages that the main turn took since the agent last
+  // said or did something in it.
+  repeated int64 taken = 8;
+}
+
+message Thread {
+  paddock.public.v1.Thread thread = 1;
+  // The turn that a daemon may still send events for, also after it was
+  // killed.
+  string open_turn = 2;
+  // Its latest start: what the harness said before it is of another one.
+  int64 live_from = 3;
+  int64 turns = 4;
+  // The turn that it began in.
+  string spawned_in = 5;
+}
+
+// Turn holds none of what is read from the log: the turn's items, the results
+// of its runs and the stops of its model messages.
+message Turn {
+  paddock.public.v1.Turn turn = 1;
+  // The first event that ended or killed it.
+  int64 closed = 2;
+  // The turn of the tool call that it goes on from.
+  string continued_in = 3;
+}

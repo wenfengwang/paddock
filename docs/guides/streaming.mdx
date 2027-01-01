@@ -1,0 +1,219 @@
+---
+title: "Views and events"
+description: "Show a session from the view Paddock serves and its watch, follow an agent with agent watch, and, on a server, read the raw event log as pages and as a stream that resumes from a seq."
+---
+
+Everything that happens to an agent is an event in its log. Paddock builds each session's view from it, the threads, turns, items, tasks, queue and markers, and pushes every change, so an app shows a session from its view and folds nothing. The raw log stays available to servers, for audits, exports, integrations and debugging.
+
+## Show a session
+
+Open `session.watch()`, then show what it pushes: first the current state, then each change, by object id. It resumes after a disconnect from an opaque cursor the SDK keeps, and you may store it to resume across restarts; a frame's order of arrival is not the display order, the objects' `position` is. A message streams as one item that `watch` pushes whole as it grows, about every 50 ms, and that turns `complete`, with the same id throughout. A send is shown at once under the message id the front end chose, and replaced by the item `watch` pushes with that id. An input whose `message.kind` is `system` is a [note from Paddock to the agent](/frontend-sdk/client/live-state#when-paddock-writes-to-the-agent), which no person wrote. A question card is a `session.question.asked` item, and the sidebar's "needs you" badge is the session's `summary.pendingQuestions`. When the session's metadata, its config (its own, or its agent's) or its `summary` changes, `watch` pushes the whole `Session` in a `session` frame, and the app replaces its copy with it.
+
+`session.view()` reads the same view once, and `session.history()` pages older turns as whole turns; `session.get()` reads the session alone. Both the server SDK and the client SDK do all of this the same way; see [Watch sessions and agents](/frontend-sdk/client/live-state) for every object and frame.
+
+## Model messages and blocks
+
+To tell which items came from one response, read the items and their turn together. A **model message** is one assistant response from the model. A Claude Code turn can span several CLI runs, and a run can contain several model messages. One model message can contain several **blocks**: text, reasoning, tool calls, even the result of a tool run by the model API.
+
+- `modelMessageId` groups blocks of the same response within one session, thread and turn. Keep using each item's `id` to update it. The group id is opaque, not a provider id.
+- `blockIndex` is the block's index in that response, starting at `0`. There can be gaps. Keep the conversation in `position` order.
+- Either field can be missing without the other. A tool call's `result` has its own fields. Ordinary tool results do not inherit the call's group.
+- When an item has the id, read `turn.modelMessageStops[item.modelMessageId]`. The map is `{}` when no reasons are known. A missing key means **unknown**, not that the model is still writing. A tool-only message can have a reason too.
+
+For example, Claude Code might send “Found it.” at index `0` and two tool calls at `1` and `2`, all with `modelMessageId` `m1`. Show the text as it arrives. Even after the calls finish, a `turn` update can supply `{"m1":"tool_use"}` without resending the text. If you reconnect in between, apply the updated turn header to the items you kept. `tool_use` explains why the model stopped, not whether the text was a progress note or an answer.
+
+If the stream breaks before the reason arrives, `m1` may never get an entry. A retry or another run might say “Found it.” again as `m2`. Its reason belongs only to `m2`. Replaying history keeps the ids. A [fork](/server-sdk/agents/fork) keeps the copied groups and reasons under a new session id.
+
+| Harness | What to read |
+| --- | --- |
+| Claude Code | `modelMessageStops` can hold `tool_use` or `end_turn`. The text's `phase` stays `null`. `turn.results` keeps each CLI `result` in order, even when two have identical text. |
+| Pi | `modelMessageStops` holds Pi's own reasons, such as `toolUse` or `stop`. The text's `phase` stays `null`. |
+| Codex | Read the text's `phase` when supplied, such as `commentary` or `final_answer`. Codex provides no model message grouping, block index or stop reason. |
+| Native | Read the text's `phase` when supplied. `blockIndex` is the Responses output item index, shared by all parts of the item. A `completed` response status is not a stop reason. |
+
+`turn.stats.stopReason` is a turn statistic. It cannot fill in a missing reason for an individual response.
+
+## Follow an agent
+
+`agent.watch()` pushes the agent with its sandbox state and its agent-level markers. The agent's session watch, `agent.sessions.watch()`, begins with the sessions that the agent has, and then pushes the whole `Session` each time one is created or changed, with its `summary`: whether it runs, its pending questions, its background work and its last activity, and a `sessionDeleted` frame when one is deleted. A sidebar of sessions uses `agent.sessions.follow()`, which puts these frames together: it gives the newest sessions as one list, and the whole list again after each change. Nothing is polled. See [Watch the sessions of an agent](/frontend-sdk/client/live-state#watch-the-sessions-of-an-agent).
+
+The rest of this page is the raw log, which only a deployment credential reads.
+
+## The log
+
+Each stored event has a `seq`, its position in the agent's log: 1 for the first, with no gaps. A stream resumes from a `seq`; a page continues from its opaque `nextCursor`. A filter narrows what you read:
+
+| Filter | Meaning |
+| --- | --- |
+| `session` | That session's view: its own events and the agent-level events appended after it was created |
+| `types` | Only these event types |
+
+The [event types](/concepts#event) are `agent.*` (the agent, its commits, its sandbox and its inbox), `session.*` (the session, its config, threads, turns, CLI runs, model message stops, tasks, errors, and questions), and `message.*` (queued, accepted, cancelled, and created messages). Your code must accept types, message kinds, and fields it does not know: the SDKs give them as an unknown event rather than failing.
+
+These tell how the agent changes and what reaches it from outside. A backend that looks after agents follows them:
+
+| Event | When |
+| --- | --- |
+| `agent.commit.accepted`, `agent.commit.rejected` | A commit is live, with its author and files; or one that the agent made was refused, with the reasons |
+| `agent.commit.start_failed`, `agent.commit.rolled_back` | An attempt to run a new version failed; the version was [taken back](/guides/agent-directory#a-version-that-does-not-start), with the error |
+| `agent.template.available` | The agent's template has a newer version |
+| `agent.setup.completed`, `agent.setup.failed` | The setup script ran in a new sandbox |
+| `agent.inbox.opened`, `agent.inbox.closed` | An [inbox](/guides/inbox) entry opened or closed |
+| `agent.inbox.received`, `agent.inbox.handled`, `agent.inbox.failed` | A request or a schedule's run was stored; its function ran, with the sessions it wrote to, or failed, with the error |
+| `agent.inbox.rejected`, `agent.inbox.dropped` | A request was over a size limit; events were given up, with the reason |
+| `agent.inbox.connect_failed` | An entry could not be connected to its platform, or not be taken off it |
+
+None of them holds an address, a header or a body.
+
+## Read pages
+
+`GET /agents/{agentId}/events`, `agent.events.list()` or `session.events.list()`, returns a page in ascending seq order. Read forward with `after` (default `0`), or backward with `before`, a seq or `head`, to open a long session at its newest events and load older ones only when someone scrolls. `limit` is 100 by default and at most 1,000. `after` and `before` place the first page. Each page's `nextCursor` is an opaque cursor: pass it back unchanged as `cursor`, with the same filters and without `after` or `before`, for the next page in the same direction. It is `null` at the end: the head going forward, the start of the view going backward. `.pages()`, `for await` and `.all()` in TypeScript, and `List` in Go, do this for you. `before=head&limit=1` gives the newest event, and so the head's seq.
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const session = paddock.session("ses_01h455vb4pex5vsknk084sn02q");
+
+const newest = await session.events.list({ before: "head", limit: 50 });
+for (const ev of newest.data) {
+  if (ev.type === "session.turn.ended") console.log(ev.seq, ev.turnId, ev.data.outcome);
+}
+
+for await (const page of session.events.list({ after: 0 }).pages()) {
+  console.log(page.data.length, "events, next", page.nextCursor);
+}
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	session := "ses_01h455vb4pex5vsknk084sn02q"
+	newest, err := client.Session(session).Events.ListPage(ctx, paddock.EventListOptions{Backward: true, Limit: 50})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, ev := range newest.Data {
+		data, err := ev.Decode()
+		if err != nil {
+			log.Fatal(err)
+		}
+		if ended, ok := data.(*paddock.SessionTurnEndedData); ok {
+			fmt.Println(ev.Seq, *ev.TurnID, ended.Outcome)
+		}
+	}
+	for ev, err := range client.Session(session).Events.List(ctx, paddock.EventListOptions{}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(ev.Seq, ev.Type)
+	}
+}
+```
+</CodeGroup>
+
+A stored `message.created` holds one Paddock message; only one with the `state` `complete` is finished. A text or a reasoning that was cut off is stored too, as `superseded` or `unfinished`. A later `session.model_message.stopped` records why the model stopped, not a second copy of the message. See [Read events and turns](/server-sdk/messages/events-and-turns#result) for the raw fields.
+
+## Follow the raw log
+
+`GET /agents/{agentId}/stream`, `agent.events.stream()` or `session.events.stream()`, is a server-sent event stream with the same `session` and `types` filters. It replays the stored events after `after`, then continues live:
+
+| Frame | Meaning |
+| --- | --- |
+| `event` | One stored event, with its seq |
+| `live` | A live-only event: `message.partial`, the whole text so far of a message being generated, or `message.progress`, a running tool call's latest output. Each replaces the previous one of the same message, so a client that reads slowly may miss some and lose nothing; it has no seq |
+| `synced` | `{ seq }`: the replay reached the head, and what follows is live. Once per connection |
+| `end` | `{ reason }`: `deleted` (the agent or the session is gone) |
+
+A new connection first gets the latest live frame of every message still in progress, so a client that joins mid-message sees it.
+
+The SDKs' stream reconnects by itself after any disconnect from the seq of the last stored event it delivered, so it misses and repeats nothing.
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const stream = paddock.session("ses_01h455vb4pex5vsknk084sn02q").events.stream({ after: 42 });
+for await (const frame of stream) {
+  if (frame.kind === "event") {
+    const ev = frame.event;
+    if (ev.type === "message.created" && ev.data.message.kind === "assistant.text") console.log(ev.data.state, ev.data.message.text);
+    if (ev.type === "session.model_message.stopped") console.log(ev.threadId, ev.turnId, ev.data.modelMessageId, ev.data.stopReason);
+    if (ev.type === "session.turn.ended") console.log("turn", ev.data.outcome, "seq", ev.seq);
+  } else if (frame.kind === "end") {
+    break;
+  }
+}
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	opts := paddock.StreamOptions{After: 42}
+	for frame, err := range client.Session("ses_01h455vb4pex5vsknk084sn02q").Events.Stream(ctx, opts) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		if frame.Kind != paddock.StreamFrameEvent {
+			continue
+		}
+		data, err := frame.Event.Decode()
+		if err != nil {
+			log.Fatal(err)
+		}
+		switch d := data.(type) {
+		case *paddock.MessageCreatedData:
+			if d.Message.Kind == paddock.MessageKindAssistantText {
+				fmt.Println(d.State, d.Message.Text)
+			}
+		case *paddock.SessionModelMessageStoppedData:
+			fmt.Println(*frame.Event.ThreadID, *frame.Event.TurnID, d.ModelMessageID, d.StopReason)
+		case *paddock.SessionTurnEndedData:
+			fmt.Println("turn", d.Outcome, "seq", frame.Event.Seq)
+		}
+	}
+}
+```
+</CodeGroup>
+
+The SDKs read the stream with `fetch`, so the credential goes in the `Authorization` header. A client token cannot read the raw log or its stream: a browser shows views.
+
+## Resume after a disconnect
+
+Keep one number per agent: the seq of the last stored event you handled. After any disconnect, whether the network, a server restart, or a process coming back, reconnect with `after` set to that seq: the log is never truncated, so the replay misses nothing. The SDKs' streams do this by themselves within one process. A process that kept nothing reads the newest page backward and connects with `after` set to that page's last seq.
+
+## SDK pages
+
+- [Read events and turns](/server-sdk/messages/events-and-turns)
+- [Stream an agent's log](/server-sdk/messages/stream)
+- [Watch sessions and agents](/frontend-sdk/client/live-state)

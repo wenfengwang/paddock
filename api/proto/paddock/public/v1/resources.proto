@@ -1,0 +1,1429 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The resources, requests and responses of the public HTTP API. Their JSON is the log
+// codec's JSON.
+syntax = "proto3";
+
+package paddock.public.v1;
+
+import "google/protobuf/struct.proto";
+import "paddock/core/v1/config.proto";
+import "paddock/core/v1/event.proto";
+import "paddock/core/v1/facts.proto";
+import "paddock/core/v1/list.proto";
+import "paddock/core/v1/message.proto";
+import "paddock/core/v1/query.proto";
+import "paddock/core/v1/question.proto";
+import "paddock/options.proto";
+
+// ---- Agents ----
+
+// Agent is the agent resource: what is set beside its directory, its
+// metadata, its sandbox provider, its idle sleep and whether it may change
+// itself, and three facts: commit, the live version of its directory,
+// template, the template version it has, and sandbox, the state of its
+// sandbox now. Its top-level sandboxProvider and idleSleepSeconds are what is
+// set for the agent; provider and idleSleepSeconds under sandbox are the
+// values in effect.
+message Agent {
+  reserved 4, 7, 11;
+  // Id is agt_ and a ULID.
+  string id = 1;
+  // ProjectId is the project the agent belongs to.
+  string project_id = 2;
+  // Commit is the live version of the agent's directory: the commit that
+  // runs.
+  string commit = 12;
+  // SelfEdit says whether the agent's own commits take effect. The
+  // developer's always do.
+  bool self_edit = 13;
+  // Template is the template version the agent has. Null for a bare agent,
+  // which never takes a template.
+  optional TemplateRef template = 3;
+  // Metadata is app metadata, never sent to the harness.
+  google.protobuf.Struct metadata = 5;
+  // SandboxProvider is the provider instance the agent's next sandbox is
+  // created on, the first or the one after a loss: an sbp_ id of the
+  // project, or a deployment instance's name.
+  string sandbox_provider = 6;
+  // IdleSleepSeconds is the agent's own idle sleep: 300 to 86400, or 0 for
+  // never. Null when the agent sets none, so its instance's applies.
+  optional int64 idle_sleep_seconds = 8;
+  // Sandbox is the agent's sandbox now; read-only.
+  AgentSandbox sandbox = 9;
+  // CreatedAt is when the agent was created.
+  string created_at = 10;
+}
+
+// TemplateRef is the template version an agent has.
+message TemplateRef {
+  string name = 1;
+  // Version is the newest one in the history of the agent's live version.
+  int64 version = 2;
+  // Latest is the template's newest version; version when the template is
+  // deleted.
+  int64 latest = 3;
+}
+
+// Stamp is one moment, by two clocks.
+message Stamp {
+  // OccurredAt is when it happened, by the writer's clock; not ordered.
+  optional string occurred_at = 1;
+  // RecordedAt is when paddock recorded it; ordered as positions are.
+  optional string recorded_at = 2;
+}
+
+// AgentSandbox is the state of an agent's one sandbox, which paddock
+// manages.
+message AgentSandbox {
+  reserved 3;
+  // State is sleeping (also while it wakes), awake (also while it pauses
+  // or restarts) or lost (proven gone).
+  string state = 1 [(paddock.values) = "sleeping|awake|lost"];
+  // Provider is the instance the current sandbox lives on: a deployment
+  // instance's name or a project instance's sbp_ id. It differs from the
+  // agent's sandboxProvider until the next sandbox is created.
+  string provider = 2;
+  // Scope is the scope of the instance in provider.
+  string scope = 6 [(paddock.values) = "deployment|project"];
+  // Holds names what holds the sandbox awake now: exec (a running exec),
+  // pty (an attached terminal), activity (a recent file operation or
+  // terminal input or output), commit (a commit made in the sandbox that is
+  // on its way to the server, or a new version on trial), setup (the running
+  // setup script). Empty when nothing holds it. Null while the sandbox is
+  // not awake, when its daemon does not answer, and in every item of a list.
+  optional SandboxHoldList holds = 4;
+  // IdleSleepSeconds is the idle sleep in effect: the agent's own, else
+  // that of the instance the current sandbox lives on. 0: never.
+  int64 idle_sleep_seconds = 5;
+}
+
+// SandboxHoldList is a list of sandbox holds, null when unknown.
+message SandboxHoldList {
+  repeated string values = 1 [(paddock.values) = "exec|pty|activity|commit|setup"];
+}
+
+// CreateAgentRequest creates an agent from a template version, or bare.
+message CreateAgentRequest {
+  reserved 7, 9;
+  // Id is the agent's id, agt_ and a ULID. Minted when left out.
+  optional string id = 1;
+  // Template is "name@N", or "name" for the template's latest version,
+  // resolved when the request is first processed. Left out: a bare agent.
+  optional string template = 2;
+  // Metadata is the agent's app metadata.
+  google.protobuf.Struct metadata = 3;
+  // Config is a commit on top of the template's files, or of a bare
+  // agent's. An entry that gives only enabled turns the template's entry of
+  // that name on or off: an MCP server, a plugin or a skill.
+  optional LayerConfigInput config = 4;
+  // Secrets are the agent's secrets by name: every name the template version
+  // lists, and any other.
+  map<string, AgentSecretInput> secrets = 5;
+  // SandboxProvider is an sbp_ id of the project, or a deployment
+  // instance's name. Left out: the deployment's default instance.
+  optional string sandbox_provider = 6;
+  // IdleSleepSeconds is the agent's own idle sleep: 300 to 86400, or 0 for
+  // never. Left out: its instance's applies.
+  optional int64 idle_sleep_seconds = 8;
+  // SelfEdit says whether the agent's own commits take effect. Left out:
+  // true.
+  optional bool self_edit = 10;
+}
+
+// UpdateAgentRequest changes an agent's metadata, its sandbox provider, its
+// idle sleep, whether it may change itself, or more than one of them. A
+// field left out is unchanged.
+message UpdateAgentRequest {
+  reserved 3, 5;
+  // Metadata is merged into the stored object by key; a key set to null is
+  // removed.
+  optional google.protobuf.Struct metadata = 1;
+  // SandboxProvider is an sbp_ id of the project, or a deployment
+  // instance's name; the next sandbox create uses it.
+  optional string sandbox_provider = 2;
+  // IdleSleepSeconds is the agent's own idle sleep: 300 to 86400, or 0 for
+  // never. Null removes it, so its instance's applies.
+  optional int64 idle_sleep_seconds = 4;
+  // SelfEdit says whether the agent's own commits take effect.
+  optional bool self_edit = 7;
+  // Nulls names, by JSON name, the fields given as null. It is no key of
+  // its own in JSON: a field it names is written as null, and a field
+  // neither set nor named is left out.
+  repeated string nulls = 6;
+}
+
+// UpdateMetadataRequest merges metadata into a session.
+message UpdateMetadataRequest {
+  // Metadata is merged into the stored object; a key set to null is
+  // removed.
+  google.protobuf.Struct metadata = 1 [(paddock.required) = true];
+}
+
+// ForkRequest makes a new agent from an existing one.
+message ForkRequest {
+  // SandboxProvider is an sbp_ id of the project, or a deployment
+  // instance's name, that the new agent's sandbox is created on. Left out:
+  // the source's.
+  optional string sandbox_provider = 1;
+}
+
+// ---- The agent's directory ----
+
+// AgentCommit is a commit that became the live version of the agent's
+// directory.
+message AgentCommit {
+  // Id is the commit's git id.
+  string id = 1;
+  string message = 2;
+  // CreatedAt is when it became the live version.
+  string created_at = 3;
+  paddock.core.v1.CommitAuthor author = 4;
+  // Files are the paths it changed in the version before it.
+  repeated string files = 5;
+  // Status is live for the version that runs, rolled_back for one that did
+  // not start, and replaced for any other.
+  string status = 6 [(paddock.values) = "live|replaced|rolled_back"];
+}
+
+// AgentCommitPage is a page of an agent's commits, newest first.
+message AgentCommitPage {
+  repeated AgentCommit data = 1;
+  // NextCursor is the cursor of the next page. Null on the last page.
+  optional Cursor next_cursor = 2;
+}
+
+// AgentCommitDetail is a commit with what it changed.
+message AgentCommitDetail {
+  // Id is the commit's git id.
+  string id = 1;
+  string message = 2;
+  // CreatedAt is when it became the live version.
+  string created_at = 3;
+  paddock.core.v1.CommitAuthor author = 4;
+  // Files are the paths it changed in the version before it.
+  repeated string files = 5;
+  // Status is live for the version that runs, rolled_back for one that did
+  // not start, and replaced for any other.
+  string status = 6 [(paddock.values) = "live|replaced|rolled_back"];
+  // Diff is the unified diff from the version before it, at most 1 MiB.
+  string diff = 7;
+  // DiffTruncated says that Diff was cut.
+  bool diff_truncated = 8;
+}
+
+// CreateCommitRequest changes files of the agent's directory, or reverts a
+// commit: exactly one of files and revert.
+message CreateCommitRequest {
+  // Message is the commit's message. Required with files; left out with
+  // revert it names the commit that is reverted.
+  optional string message = 1;
+  // Files are the new contents by path. Null deletes the file.
+  map<string, paddock.core.v1.NullableString> files = 2;
+  // Revert is the commit to revert, by its id or at least the first 7
+  // characters of it.
+  optional string revert = 3;
+  // Parent is the version the change was made from: 409 conflict(behind)
+  // when it is not the live one. Left out: whichever is live.
+  optional string parent = 4;
+}
+
+// ---- Config ----
+
+// ConfigLayers is the config of an agent, or of a session with its agent's.
+message ConfigLayers {
+  // Agent is the config of the agent's live version.
+  paddock.core.v1.Config agent = 1;
+  // Session is the session's own config. Null on an agent's routes.
+  optional paddock.core.v1.LayerConfig session = 2;
+  // Merged is both merged: a session's is Session.config with the files of
+  // its skills, and an agent's equals agent.
+  paddock.core.v1.Config merged = 3;
+}
+
+// ConfigPatch changes a config, an agent's or a session's own. A field left
+// out is unchanged. Null removes the value: an agent then runs the harness's
+// default, and a session its agent's value. MCP servers, plugins, skills and
+// marketplaces are changed by name: an entry given whole is added, or takes
+// the place of the one of its name; one of enabled alone turns that one on or
+// off; null removes it; and an entry that is not named is unchanged.
+message ConfigPatch {
+  optional string model = 1;
+  optional string small_model = 2;
+  optional string effort = 3 [(paddock.values) = "low|medium|high|xhigh|max"];
+  optional string speed = 4 [(paddock.values) = "standard|fast"];
+  optional string permission_mode = 5 [(paddock.values) = "bypass|auto|workspace"];
+  // Rules replaces all of its rules.
+  optional paddock.core.v1.Rules rules = 6;
+  // Env replaces all of its env.
+  optional paddock.core.v1.StringMap env = 7;
+  // AskUserTimeout is in seconds.
+  optional int64 ask_user_timeout = 8;
+  // Nulls names, by JSON name, the fields given as null. It is no key of
+  // its own in JSON: a field it names is written as null, and a field
+  // neither set nor named is left out.
+  repeated string nulls = 10;
+  map<string, MCPServerChange> mcp_servers = 11 [(paddock.omit_unset) = true];
+  map<string, PluginChange> plugins = 12 [(paddock.omit_unset) = true];
+  map<string, MarketplaceChange> marketplaces = 13 [(paddock.omit_unset) = true];
+  map<string, SkillChange> skills = 14 [(paddock.omit_unset) = true];
+}
+
+message MCPServerChange {
+  option (paddock.scalar) = true;
+  optional MCPServerEntryInput value = 1;
+}
+
+message PluginChange {
+  option (paddock.scalar) = true;
+  optional PluginEntryInput value = 1;
+}
+
+message MarketplaceChange {
+  option (paddock.scalar) = true;
+  optional MarketplaceInput value = 1;
+}
+
+message SkillChange {
+  option (paddock.scalar) = true;
+  optional SkillEntryInput value = 1;
+}
+
+// MCPServerInput sets an MCP server. Its JSON is the set case's object alone,
+// discriminated by kind.
+message MCPServerInput {
+  option (paddock.union_tag) = "kind";
+  oneof server {
+    StdioMCPServerInput stdio = 1;
+    HttpMCPServerInput http = 2;
+  }
+}
+
+// StdioMCPServerInput is an MCP server the harness starts as a process.
+message StdioMCPServerInput {
+  string kind = 1 [(paddock.values) = "stdio"];
+  string command = 2 [(paddock.required) = true];
+  optional paddock.core.v1.StringList args = 3;
+  optional paddock.core.v1.StringMap env = 4;
+  // Enabled is true when left out.
+  optional bool enabled = 5 [(paddock.omit_unset) = true];
+}
+
+// HttpMCPServerInput is an MCP server reached over HTTP.
+message HttpMCPServerInput {
+  string kind = 1 [(paddock.values) = "http"];
+  string url = 2 [(paddock.required) = true];
+  optional paddock.core.v1.StringMap headers = 3;
+  // Enabled is true when left out.
+  optional bool enabled = 4 [(paddock.omit_unset) = true];
+}
+
+// PluginInput sets a plugin.
+message PluginInput {
+  // Source is a marketplace for Claude Code and Codex, a package source for
+  // Pi; null: the harness's default source.
+  optional string source = 1 [(paddock.required) = true];
+  // Enabled is true when left out.
+  optional bool enabled = 2 [(paddock.omit_unset) = true];
+}
+
+// SkillInput sets a skill.
+message SkillInput {
+  // Files maps a path in the skill's directory to its content; SKILL.md is
+  // required.
+  map<string, bytes> files = 1 [(paddock.required) = true];
+  // Enabled is true when left out.
+  optional bool enabled = 2 [(paddock.omit_unset) = true];
+}
+
+// EnabledInput turns an entry on or off.
+message EnabledInput {
+  bool enabled = 1 [(paddock.required) = true];
+}
+
+// MarketplaceInput sets a plugin marketplace.
+message MarketplaceInput {
+  // Source is a git URL or a local path.
+  string source = 1 [(paddock.required) = true];
+}
+
+// ---- Sessions ----
+
+// SessionLive is the last live facts the session's harness reported, kept
+// by the server.
+message SessionLive {
+  paddock.core.v1.LiveFacts facts = 1;
+  // CheckedAt is when the daemon last read the facts from the harness.
+  string checked_at = 2;
+}
+
+// AgentHarnesses is what a new session of each harness would offer on the
+// agent, one entry per harness.
+message AgentHarnesses {
+  repeated AgentHarness harnesses = 1;
+}
+
+// AgentHarness is what a new session of one harness, with no config of its
+// own and in the agent's workspace, would offer, as the harness reported it
+// to the daemon's harness probe. CheckedAt null: the harness has not been
+// probed yet, and both lists are null. CheckedAt set and a list null: the
+// harness does not support that list. CheckedAt set and a list empty: the
+// harness supports the list and offers none.
+message AgentHarness {
+  // Harness is claude-code, codex, pi, native, or a harness added later.
+  string harness = 1;
+  // Commands are the slash commands.
+  optional paddock.core.v1.CommandList commands = 2;
+  // Subagents are the subagents a turn can call.
+  optional paddock.core.v1.SubagentList subagents = 3;
+  // CheckedAt is when the daemon read the lists from the harness.
+  optional string checked_at = 4;
+}
+
+// Session is the session resource: the session's own data and its merged
+// config. What its harness runs is its SessionLive, read on its own.
+message Session {
+  // Id is ses_ and a ULID.
+  string id = 1;
+  string agent_id = 2;
+  // ExternalId is the app's own id of the session, unique among the agent's
+  // live sessions. Null when none.
+  optional string external_id = 3;
+  // Harness is fixed for the session's life, such as claude-code.
+  string harness = 4;
+  // Cwd is the session's working directory. Null when none was given.
+  optional string cwd = 5;
+  google.protobuf.Struct metadata = 6;
+  // Config is the session's desired config: the agent's with the session's
+  // own on top. Each skill's files are left out; ConfigLayers has them.
+  paddock.core.v1.Config config = 7;
+  string created_at = 8;
+  // Deleted is true once session.lifecycle.deleted is in the log.
+  bool deleted = 9;
+  SessionSummary summary = 10;
+}
+
+// SessionSummary is what a list of sessions shows of each: the
+// session resource, a list, a snapshot, the agent's session watch and the
+// session watch all give it from the same facts.
+message SessionSummary {
+  // Running is true while the main thread has an open turn, an unknown one
+  // included.
+  bool running = 1;
+  // LastTurn is the main thread's latest turn. Null before the first.
+  optional SessionLastTurn last_turn = 3;
+  // Queued is the number of inputs queued and not yet taken.
+  int64 queued = 4;
+  // PendingQuestions are the questions waiting for an answer, in the order
+  // asked, each with its full content.
+  repeated PendingQuestion pending_questions = 5;
+  // Background counts the child threads and the tasks that the session has
+  // started, a kind and who started it in a line of its own, always in the
+  // same order. A kind without any is left out, unless the session's log
+  // cannot be read: then each kind has a line, with running null.
+  repeated BackgroundWork background = 11;
+  // LastActivityAt is the recordedAt of the session's latest session-level
+  // fact: a turn, an item, an input or a session-level marker other than a
+  // metadata update.
+  string last_activity_at = 7;
+  // Turns counts the main thread's turns that ended with
+  // session.turn.ended, whatever their outcome.
+  int64 turns = 8;
+  // TurnsDurationMs sums those turns' time from start to end, by the
+  // server's clock.
+  int64 turns_duration_ms = 9;
+}
+
+// SessionLastTurn is the main thread's latest turn, as a summary shows it.
+message SessionLastTurn {
+  string id = 1;
+  string state = 2 [(paddock.values) = "running|completed|stopped|failed|interrupted|killed|unknown"];
+  // Reason is the error type of a failed turn, the cause of an interrupted
+  // one, or why it is killed or unknown; null in the other states.
+  optional string reason = 3 [(paddock.by_state) = "failed=ErrorType;interrupted=InterruptedReason;killed=KilledReason;unknown=UnknownReason"];
+  Stamp started_at = 4;
+  optional Stamp ended_at = 5;
+}
+
+// BackgroundWork counts the session's child threads or tasks of one kind.
+message BackgroundWork {
+  string kind = 1 [(paddock.values) = "subagent|workflow|workflow_agent|shell|monitor|other"];
+  // Direct is true for a task, and for a child thread that the main thread
+  // spawned itself (parent thread id "main").
+  bool direct = 2;
+  // Running is how many run now. Null when paddock cannot tell it.
+  optional int64 running = 3;
+  // Total is how many there have been, whatever their state now.
+  int64 total = 4;
+}
+
+// PendingQuestion is one question request waiting for an answer.
+message PendingQuestion {
+  // Id is the evt_ id of its session.question.asked.
+  string id = 1;
+  string thread_id = 2;
+  // TurnId is the turn that asked it.
+  string turn_id = 3;
+  repeated paddock.core.v1.Question questions = 4;
+}
+
+// LayerConfigInput is a config as a create gives it, an agent's or a
+// session's own: ConfigPatch's fields and entries.
+message LayerConfigInput {
+  optional string model = 1;
+  optional string small_model = 2;
+  optional string effort = 3 [(paddock.values) = "low|medium|high|xhigh|max"];
+  optional string speed = 4 [(paddock.values) = "standard|fast"];
+  optional string permission_mode = 5 [(paddock.values) = "bypass|auto|workspace"];
+  optional paddock.core.v1.Rules rules = 6;
+  map<string, string> env = 7;
+  map<string, MCPServerEntryInput> mcp_servers = 8;
+  map<string, PluginEntryInput> plugins = 9;
+  map<string, MarketplaceInput> marketplaces = 10;
+  map<string, SkillEntryInput> skills = 11;
+  // AskUserTimeout is in seconds.
+  optional int64 ask_user_timeout = 12;
+}
+
+// MCPServerEntryInput is an MCP server of a ConfigPatch or a create: the
+// server, or only the enabled flag of one that is there already, in a create
+// from the new agent's template or the new session's agent.
+message MCPServerEntryInput {
+  option (paddock.untagged) = true;
+  oneof entry {
+    MCPServerInput server = 1;
+    EnabledInput enabled_only = 2;
+  }
+}
+
+// PluginEntryInput is a plugin of a ConfigPatch or a create: the plugin, or
+// only the enabled flag of one that is there already, in a create from the new
+// agent's template or the new session's agent.
+message PluginEntryInput {
+  option (paddock.untagged) = true;
+  oneof entry {
+    PluginInput plugin = 1;
+    EnabledInput enabled_only = 2;
+  }
+}
+
+// SkillEntryInput is a skill of a ConfigPatch or a create: the skill, or only
+// the enabled flag of one that is there already, in a create from the new
+// agent's template or the new session's agent.
+message SkillEntryInput {
+  option (paddock.untagged) = true;
+  oneof entry {
+    SkillInput skill = 1;
+    EnabledInput enabled_only = 2;
+  }
+}
+
+// CreateSessionRequest creates a session, or finds the live session that
+// has its external id, and sends it its first message.
+message CreateSessionRequest {
+  // ExternalId is the app's own id of the session: a live session that
+  // has it is returned rather than a new one created.
+  optional string external_id = 1;
+  // Harness is the harness the session runs for its whole life. Unset: the
+  // one the agent's live version names; required when it names none. To run
+  // native, set a model and permissionMode bypass in the agent's config or
+  // in this one.
+  optional string harness = 2;
+  optional string cwd = 3;
+  // SystemPrompt is fixed for the session's life and carried by no event.
+  optional string system_prompt = 4;
+  // Config is the session's own config. An enabled-only entry names an MCP
+  // server, plugin or skill of the agent's config.
+  optional LayerConfigInput config = 5;
+  google.protobuf.Struct metadata = 6;
+  // Message is the first message; it goes to the existing session when
+  // the external id finds one.
+  optional SessionMessage message = 7;
+}
+
+// SessionMessage is a user.text message.
+message SessionMessage {
+  // MessageId is msg_ and a ULID. Minted when unset; needed with
+  // attachments.
+  optional string message_id = 1;
+  string text = 2;
+  google.protobuf.Struct metadata = 3;
+  // Attachments are the files written for the message, as their writes
+  // answered: at most 10, and 32 MiB together.
+  repeated WrittenAttachment attachments = 4 [(paddock.omit_unset) = true];
+}
+
+// WrittenAttachment is a file written for a message.
+message WrittenAttachment {
+  string name = 1;
+  // MediaType is type/subtype, lowercase and without parameters.
+  string media_type = 2;
+  int64 size = 3;
+  // Sha256 is the content's SHA-256, lowercase hex.
+  string sha256 = 4;
+}
+
+// CreateSessionResult is the session a create made or found.
+message CreateSessionResult {
+  Session session = 1;
+  // Created is false when the external id found a live session.
+  bool created = 2;
+  // MessageId is the id of the request's message. Null without one.
+  optional string message_id = 3;
+}
+
+// ---- Sends ----
+
+// SendRequest sends a message to the session of the route.
+message SendRequest {
+  SessionMessage message = 1 [(paddock.required) = true];
+}
+
+// ControlRequest sends a user.compact message.
+message ControlRequest {
+  // MessageId is msg_ and a ULID. Minted when unset.
+  optional string message_id = 1;
+}
+
+// StopRequest sends a user.stop message.
+message StopRequest {
+  // MessageId is msg_ and a ULID. Minted when unset.
+  optional string message_id = 1;
+  // Target is the child thread or the task to stop. Unset: the main
+  // thread's running turn.
+  optional StopTarget target = 2;
+  // CancelQueued cancels every message queued in the session when the stop
+  // is taken. Unset: true without a target, false with one.
+  optional bool cancel_queued = 3;
+}
+
+// StopTarget names one child thread or one task: exactly one field is set.
+message StopTarget {
+  optional string thread_id = 1 [(paddock.omit_unset) = true];
+  optional string task_id = 2 [(paddock.omit_unset) = true];
+}
+
+// SendReceipt says paddock recorded a message. What happens to it next is
+// on the session's watch.
+message SendReceipt {
+  string message_id = 1;
+  string session_id = 2;
+}
+
+// ---- Questions ----
+
+// AnswerRequest answers every question of one request, or dismisses it:
+// exactly one of answers and dismiss is given.
+message AnswerRequest {
+  // Answers maps a question id to its answer. A question left out gets
+  // the empty answer.
+  optional paddock.core.v1.QuestionAnswerMap answers = 1 [(paddock.omit_unset) = true];
+  // Dismiss answers every question with the empty answer and records
+  // by: dismissed.
+  optional bool dismiss = 2 [(paddock.omit_unset) = true];
+  // MessageId is msg_ and a ULID. Minted when unset.
+  optional string message_id = 4;
+}
+
+// ---- Inbox ----
+
+// InboxEntry is one inbox entry of the agent.
+message InboxEntry {
+  reserved 1, 3;
+  // Name is the entry's name in paddock.yaml.
+  string name = 2;
+  // Url is where the sender posts. Null for a schedule.
+  optional string url = 4;
+  // File is its function's file in the agent's directory.
+  string file = 5;
+  // Status is closed for a one-time schedule that has run, and else open.
+  string status = 6 [(paddock.values) = "open|closed"];
+  // NextRunAt is the next time a schedule runs. Null for a webhook and for
+  // a closed entry.
+  optional string next_run_at = 7;
+  // Commit is the last commit that changed the entry.
+  string commit = 8;
+  // QueuedEvents is how many events wait to run.
+  int64 queued_events = 9;
+  // FailedEvents is how many events failed and wait for a fix.
+  int64 failed_events = 10;
+  // Error says why the entry does not load, or is not connected to its
+  // platform. Null when nothing is wrong.
+  optional string error = 11;
+}
+
+// InboxEvent is one event of an inbox entry: a request to its address, or a
+// run of its schedule. Its headers and body are only in the sandbox, in the
+// event's file under ~/.paddock/status/inbox/.
+message InboxEvent {
+  // Number counts the entry's events from 1.
+  int64 number = 1;
+  string status = 2 [(paddock.values) = "queued|running|done|failed|dropped"];
+  string received_at = 3;
+  // Runs is how often the function ran for it.
+  int64 runs = 4;
+  // Commit is the version its latest run ran on. Null before the first run,
+  // as is every field below.
+  optional string commit = 5;
+  optional int64 duration_ms = 6;
+  // HttpStatus is the status of the function's response. Null when it
+  // returned none.
+  optional int32 http_status = 7;
+  // Error is the latest run's error. Null when it succeeded.
+  optional string error = 8;
+  // SessionIds are the sessions its messages went to.
+  repeated string session_ids = 9;
+}
+
+// InboxEventPage is a page of an entry's events, newest first.
+message InboxEventPage {
+  repeated InboxEvent data = 1;
+  // NextCursor is the cursor of the next page. Null on the last page.
+  optional Cursor next_cursor = 2;
+}
+
+// InboxEventList is the events a rerun queued, in the order they run.
+message InboxEventList {
+  repeated InboxEvent data = 1;
+}
+
+// RerunInboxRequest runs an entry's events again.
+message RerunInboxRequest {
+  // Event is the number of the one event to run, whatever its status. Left
+  // out: every failed event.
+  optional int64 event = 1;
+}
+
+// ---- Tokens ----
+
+// CreateClientTokenRequest creates a client token for a set of a project's
+// agents, or for one session of it: exactly one of agents and session.
+message CreateClientTokenRequest {
+  // Agents are the agents of the project the token covers, 1 to 100.
+  repeated string agents = 1;
+  // Session narrows the token to one session of the project. Not with
+  // agents.
+  optional string session = 2;
+  // Author is the person the token acts for: every write made with the
+  // token is recorded with this author as its user actor.
+  Author author = 3 [(paddock.required) = true];
+  // Grants are what the token may do beyond reading, on every agent it
+  // covers. files:read, files:write and terminal are only for a token for
+  // agents.
+  repeated string grants = 4 [
+    (paddock.values) = "sessions:send|sessions:manage|files:read|files:write|terminal|usage:read",
+    (paddock.required) = true
+  ];
+  // TtlSeconds is the token's lifetime: 60 to 86400. Left out: 3600.
+  optional int64 ttl_seconds = 5;
+}
+
+// Author is the person a write is made for: the author of a client token,
+// or the value of a deployment credential's Paddock-Author header.
+message Author {
+  // Id is 1 to 200 bytes.
+  string id = 1;
+  // Name is at most 200 bytes.
+  optional string name = 2;
+}
+
+// ClientToken is a created client token. Its value is returned only here.
+message ClientToken {
+  // Token is pdk_at_ and a JWT signed with Ed25519.
+  string token = 1;
+  // Id is tok_ and a ULID.
+  string id = 2;
+  string project_id = 3;
+  // Agents are the agents the token covers: the session's agent for a token
+  // narrowed to a session.
+  repeated string agents = 4;
+  // Session is the session the token is narrowed to. Null otherwise.
+  optional string session = 5;
+  repeated string grants = 6 [(paddock.values) = "sessions:send|sessions:manage|files:read|files:write|terminal|usage:read"];
+  // Author is the user actor the token's writes are recorded with.
+  paddock.core.v1.Actor author = 7;
+  string expires_at = 8;
+}
+
+// ---- Templates ----
+
+// Template is a template's latest version.
+message Template {
+  string name = 1;
+  int64 version = 2;
+  // Harness is the default harness of the sessions of the template's
+  // agents: claude-code, codex, pi, native, or a harness added later.
+  string harness = 3;
+  // Model is the template's model. Null when it sets none.
+  optional string model = 4;
+  // Description is paddock.yaml's description.
+  optional string description = 5;
+  string digest = 6;
+  string created_at = 7;
+  // Message is what its publisher says changed. Null when nothing was said.
+  optional string message = 8;
+}
+
+// TemplateVersion is one version of a template.
+message TemplateVersion {
+  reserved 8, 9;
+  string name = 1;
+  int64 version = 2;
+  string harness = 3;
+  optional string model = 4;
+  optional string description = 5;
+  string digest = 6;
+  string created_at = 7;
+  // Message is what its publisher says changed. Null when nothing was said.
+  optional string message = 10;
+  // Secrets are the secrets that paddock.yaml lists: creating an agent from
+  // the version takes a value for each.
+  repeated TemplateSecret secrets = 11;
+}
+
+// TemplateSecret is one secret a template lists.
+message TemplateSecret {
+  string name = 1;
+  optional string description = 2;
+}
+
+// DefinitionFile is one file of an agent's live version or of a template
+// version.
+message DefinitionFile {
+  // Path is the file's path in the directory.
+  string path = 1;
+  // Size is what a read of the file returns, in bytes.
+  int64 size = 2;
+}
+
+// CreateVersionResponse is the version a bundle upload created, or the
+// latest version when the bundle's digest equals it.
+message CreateVersionResponse {
+  TemplateVersion version = 1;
+  // Created is false when the latest version was returned.
+  bool created = 2;
+}
+
+// SecretInfo is one of the agent's secrets: its name, when it was set, and
+// its hosts; never its value.
+message SecretInfo {
+  reserved 3;
+  string name = 1;
+  string set_at = 2;
+  // Hosts are the hosts the secret is bound to. Null for a plain
+  // environment variable.
+  optional SecretHostList hosts = 4;
+}
+
+// SecretHostList is a list of secret hosts, null for a plain environment
+// variable.
+message SecretHostList {
+  repeated SecretHost values = 1;
+}
+
+// SecretHost binds a secret to a host: HTTPS requests to it carry a header
+// built from the value.
+message SecretHost {
+  string host = 1;
+  // Header is the header's name. Left out: Authorization.
+  optional string header = 2 [(paddock.omit_unset) = true];
+  // Auth is how the value is written: bearer (Bearer <value>), basic
+  // (Basic <base64 of username:value>) or raw (the value). Left out:
+  // bearer for Authorization, else raw.
+  optional string auth = 3 [(paddock.values) = "bearer|basic|raw", (paddock.omit_unset) = true];
+  // Username is the user of a basic header; required with basic.
+  optional string username = 4 [(paddock.omit_unset) = true];
+}
+
+// AgentSecretInput is an agent's secret: its value, and the hosts it is
+// bound to. Without hosts it is a plain environment variable.
+message AgentSecretInput {
+  // Value is 1 byte to 16 KiB of UTF-8, without NUL.
+  string value = 1;
+  // Hosts are left out for a plain environment variable, or not empty.
+  SecretHostList hosts = 2 [(paddock.omit_unset) = true];
+}
+
+// Model is a model the project can use, from the deployment's model
+// provider or from one of the project's. Limits, efforts and speeds are
+// vendor facts, not config choices, harness support or account access.
+// Unknown facts are null; an empty list means no such choices.
+message Model {
+  reserved 2;
+  // Name is what a Config's model names.
+  string name = 1;
+  // Provider is the model provider's name.
+  string provider = 3;
+  // Scope is where the provider is configured: deployment, in the
+  // deployment's file, or project.
+  string scope = 4 [(paddock.values) = "deployment|project"];
+  // ContextWindow is the total context window in tokens.
+  optional int64 context_window = 5;
+  // MaxInputTokens is an independently documented input limit, not
+  // the context window minus the output limit.
+  optional int64 max_input_tokens = 6;
+  // MaxOutputTokens is the maximum output in one response without
+  // continuation. A non-streaming request may have a lower limit.
+  optional int64 max_output_tokens = 7;
+  // Efforts lists the vendor's fixed reasoning levels, lowest first.
+  optional paddock.core.v1.StringList efforts = 8;
+  // DefaultEffort is the vendor's documented API default, not an override.
+  optional string default_effort = 9;
+  // Speeds lists the vendor's speed modes, such as standard and fast.
+  optional paddock.core.v1.StringList speeds = 10;
+}
+
+// ---- Usage ----
+
+// UsageRows is what was used, one row for each combination of a bucket and the
+// fields that group names. A combination that used nothing has no row; the
+// total, which is asked for with neither, is always there.
+message UsageRows {
+  repeated UsageRow rows = 1;
+}
+
+// UsageRow is what one combination used, of model calls and of sandbox time.
+// A field that group does not name is null.
+message UsageRow {
+  // Start is the bucket's start; null without a bucket.
+  optional string start = 1;
+  optional string agent = 2;
+  // Session is null for calls with no session and for sandbox time, which is
+  // the agent's.
+  optional string session = 3;
+  // Scope is deployment for a provider of the deployment's file, project for
+  // one of the project's. It is there whenever provider is: a deployment
+  // provider and a project provider may share a name.
+  optional string scope = 4 [(paddock.values) = "deployment|project"];
+  // Provider is the model provider's name, or for sandbox time the sandbox
+  // provider instance: a project instance's sbp_ id or a deployment
+  // instance's name.
+  optional string provider = 5;
+  // Model is the model id the harness asked for: the provider's raw model id,
+  // never rewritten. It is null for sandbox time.
+  optional string model = 6;
+  // Mode is the service mode the calls asked for, such as fast; null for the
+  // standard mode and for sandbox time.
+  optional string mode = 7;
+  // Usage sums the tokens of the model calls.
+  paddock.core.v1.Usage usage = 8;
+  int64 requests = 9;
+  // Errors counts the requests the vendor did not answer normally.
+  int64 errors = 10;
+  // DurationMs is the requests' summed time.
+  int64 duration_ms = 11;
+  // Seconds is how long the sandbox ran. VcpuSeconds and GibSeconds are its
+  // size times that time; 0 for a provider that reports no size.
+  double seconds = 12;
+  double vcpu_seconds = 13;
+  double gib_seconds = 14;
+}
+
+// ---- Files ----
+
+// FileEntry is one entry of the agent's sandbox.
+message FileEntry {
+  // Path is absolute, also in the answer to a request with a relative one.
+  string path = 1;
+  // Type is other for a device, a socket or a pipe.
+  string type = 2 [(paddock.values) = "file|directory|symlink|other"];
+  // Size is a file's size in bytes, a symlink's target's when it is a file,
+  // and 0 otherwise.
+  int64 size = 3;
+  // ModifiedAt is the entry's modification time, a symlink's target's when
+  // it resolves.
+  string modified_at = 4;
+  // Mode is the permission bits as four octal digits, such as 0644.
+  string mode = 5;
+  // Target is a symlink's text as stored. Null for every other type.
+  optional string target = 6;
+  // TargetType is what a symlink resolves to. Null when it dangles or
+  // cannot be read, and for every other type.
+  optional string target_type = 7 [(paddock.values) = "file|directory|other"];
+}
+
+// ---- Events ----
+
+// StreamSynced says the replay reached the head; what follows is live.
+message StreamSynced {
+  // Seq is the head's seq.
+  int64 seq = 1;
+}
+
+// StreamEnd says the stream ends.
+message StreamEnd {
+  // Reason is deleted: the agent or the session is gone.
+  string reason = 1 [(paddock.values) = "deleted"];
+}
+
+// StreamFrame is one frame of the event stream; its case is the SSE event
+// name.
+message StreamFrame {
+  oneof frame {
+    // Event is one stored event.
+    paddock.core.v1.Event event = 1;
+    // Live is one live-only event, message.partial or message.progress,
+    // without id and seq. Each replaces the previous one of its message, so a
+    // client that reads slowly may miss some and lose nothing.
+    paddock.core.v1.Event live = 2;
+    StreamSynced synced = 3;
+    StreamEnd end = 5;
+  }
+  reserved 4;
+}
+
+// ---- Sandbox providers ----
+
+// SandboxProvider is a provider instance of one kind: the deployment's,
+// from its file, or the project's. It never holds a secret field of the
+// configuration.
+message SandboxProvider {
+  // Id is sbp_ and a ULID for a project instance, and the name for a
+  // deployment instance.
+  string id = 1;
+  // Name is unique in the project and may change; the id addresses the
+  // instance. A deployment instance's name is the one in its file.
+  string name = 7;
+  string kind = 2 [(paddock.values) = "e2b|instabox|ssh|local"];
+  // Scope is deployment for an instance of the deployment's file, which is
+  // read-only, and project for one of the project's.
+  string scope = 8 [(paddock.values) = "deployment|project"];
+  // Default is true for the deployment instance an agent that names none
+  // is created on.
+  bool default = 9;
+  // Config is the kind's configuration, every field with its effective
+  // value.
+  oneof config {
+    E2BProviderConfig e2b = 3;
+    InstaboxProviderConfig instabox = 4;
+    SSHProviderConfig ssh = 5;
+    LocalProviderConfig local = 10;
+  }
+  // CreatedAt is null for a deployment instance.
+  optional string created_at = 6;
+  // Orphans are the sandboxes of the project's deleted agents that are
+  // still on the instance while the runtime deletes them. A deployment
+  // instance's are always empty: they are its operator's.
+  repeated SandboxOrphan orphans = 11;
+}
+
+// SandboxOrphan is the sandbox of a deleted agent that the runtime has not
+// deleted yet. It is retried until it is deleted, or until its instance is
+// deleted.
+message SandboxOrphan {
+  string agent_id = 1;
+  // LastError is why the last attempt to delete it failed; null while no
+  // attempt has failed since the agent's delete or the instance's last
+  // change.
+  optional string last_error = 2;
+}
+
+// LocalProviderConfig is a local instance's configuration; local is only
+// ever a deployment instance of paddock server.
+message LocalProviderConfig {
+  // IdleSleepSeconds is the effective idle sleep: the instance's own, else
+  // the kind's, 0, never.
+  int64 idle_sleep_seconds = 1;
+}
+
+// E2BProviderConfig is an e2b instance's configuration.
+message E2BProviderConfig {
+  // Domain is the E2B domain.
+  string domain = 1;
+  // Image is the E2B template built from paddock's base image.
+  string image = 2;
+  // IdleSleepSeconds is the effective idle sleep: the instance's own, else
+  // the kind's, 600.
+  int64 idle_sleep_seconds = 3;
+}
+
+// InstaboxProviderConfig is an instabox instance's configuration.
+message InstaboxProviderConfig {
+  // Endpoint is the InstaBox API's https URL.
+  string endpoint = 1;
+  // Image is the InstaBox snapshot of paddock's base image.
+  string image = 2;
+  // IdleSleepSeconds is the effective idle sleep: the instance's own, else
+  // the kind's, 600.
+  int64 idle_sleep_seconds = 3;
+}
+
+// SSHProviderConfig is an ssh instance's configuration.
+message SSHProviderConfig {
+  string host = 1;
+  int64 port = 2;
+  string user = 3;
+  // HostKey is the machine's host key; a machine that shows another is
+  // refused.
+  string host_key = 4;
+  // IdleSleepSeconds is the effective idle sleep: the instance's own, else
+  // the kind's, 0, never.
+  int64 idle_sleep_seconds = 5;
+}
+
+// CreateSandboxProviderRequest adds a provider instance to the project.
+message CreateSandboxProviderRequest {
+  // Name is 1 to 200 characters, unique in the project.
+  string name = 6;
+  string kind = 1 [(paddock.values) = "e2b|instabox|ssh"];
+  // Config is the kind's configuration, with its secret fields.
+  oneof config {
+    E2BProviderConfigInput e2b = 2;
+    InstaboxProviderConfigInput instabox = 3;
+    SSHProviderConfigInput ssh = 4;
+  }
+}
+
+// UpdateSandboxProviderRequest changes an instance's name and
+// configuration. Kind is the instance's kind, which never changes. A field
+// given replaces the stored one; a field left out keeps its value.
+message UpdateSandboxProviderRequest {
+  optional string name = 6 [(paddock.omit_unset) = true];
+  string kind = 1 [(paddock.values) = "e2b|instabox|ssh"];
+  oneof config {
+    E2BProviderConfigUpdate e2b = 2;
+    InstaboxProviderConfigUpdate instabox = 3;
+    SSHProviderConfigUpdate ssh = 4;
+  }
+}
+
+// E2BProviderConfigInput is an e2b instance's configuration as created.
+message E2BProviderConfigInput {
+  // ApiKey is the E2B API key. Write only.
+  string api_key = 1;
+  // Image is the E2B template built from paddock's base image.
+  string image = 2;
+  // Domain defaults to e2b.app.
+  optional string domain = 3;
+  // IdleSleepSeconds is 300 to 86400, or 0 for never. Left out, the
+  // instance has none, and the kind's, 600, applies.
+  optional int64 idle_sleep_seconds = 4;
+}
+
+// InstaboxProviderConfigInput is an instabox instance's configuration as
+// created.
+message InstaboxProviderConfigInput {
+  // ApiKey is the InstaBox workspace key. Write only.
+  string api_key = 1;
+  // Image is the InstaBox snapshot of paddock's base image in the InstaBox
+  // account.
+  string image = 2;
+  // Endpoint defaults to https://api.instabox.sh.
+  optional string endpoint = 3;
+  // IdleSleepSeconds is 300 to 86400, or 0 for never. Left out, the
+  // instance has none, and the kind's, 600, applies.
+  optional int64 idle_sleep_seconds = 4;
+}
+
+// SSHProviderConfigInput is an ssh instance's configuration as created.
+message SSHProviderConfigInput {
+  string host = 1;
+  string user = 2;
+  // HostKey is the machine's host key; a machine that shows another is
+  // refused.
+  string host_key = 3;
+  // PrivateKey is an OpenSSH private key. Write only.
+  string private_key = 4;
+  // Port defaults to 22.
+  optional int64 port = 5;
+  // IdleSleepSeconds is 300 to 86400, or 0 for never. Left out, the
+  // instance has none, and the kind's, 0, never, applies.
+  optional int64 idle_sleep_seconds = 6;
+}
+
+// E2BProviderConfigUpdate holds the fields of an e2b instance's
+// configuration that an update replaces; a field left out keeps its value,
+// and only IdleSleepSeconds may be null.
+message E2BProviderConfigUpdate {
+  // ApiKey is the E2B API key. Write only.
+  optional string api_key = 1 [(paddock.omit_unset) = true];
+  optional string image = 2 [(paddock.omit_unset) = true];
+  optional string domain = 3 [(paddock.omit_unset) = true];
+  // IdleSleepSeconds null removes the instance's own, so the kind's
+  // applies.
+  optional int64 idle_sleep_seconds = 4;
+  // Nulls names, by JSON name, the fields given as null. It is no key of
+  // its own in JSON: a field it names is written as null, and a field
+  // neither set nor named is left out.
+  repeated string nulls = 5;
+}
+
+// InstaboxProviderConfigUpdate holds the fields of an instabox instance's
+// configuration that an update replaces; a field left out keeps its value,
+// and only IdleSleepSeconds may be null.
+message InstaboxProviderConfigUpdate {
+  // ApiKey is the InstaBox workspace key. Write only.
+  optional string api_key = 1 [(paddock.omit_unset) = true];
+  optional string image = 2 [(paddock.omit_unset) = true];
+  optional string endpoint = 3 [(paddock.omit_unset) = true];
+  // IdleSleepSeconds null removes the instance's own, so the kind's
+  // applies.
+  optional int64 idle_sleep_seconds = 4;
+  // Nulls names, by JSON name, the fields given as null. It is no key of
+  // its own in JSON: a field it names is written as null, and a field
+  // neither set nor named is left out.
+  repeated string nulls = 5;
+}
+
+// SSHProviderConfigUpdate holds the fields of an ssh instance's
+// configuration that an update replaces; a field left out keeps its value,
+// and only IdleSleepSeconds may be null.
+message SSHProviderConfigUpdate {
+  optional string host = 1 [(paddock.omit_unset) = true];
+  optional string user = 2 [(paddock.omit_unset) = true];
+  optional string host_key = 3 [(paddock.omit_unset) = true];
+  // PrivateKey is an OpenSSH private key. Write only.
+  optional string private_key = 4 [(paddock.omit_unset) = true];
+  optional int64 port = 5 [(paddock.omit_unset) = true];
+  // IdleSleepSeconds null removes the instance's own, so the kind's
+  // applies.
+  optional int64 idle_sleep_seconds = 6;
+  // Nulls names, by JSON name, the fields given as null. It is no key of
+  // its own in JSON: a field it names is written as null, and a field
+  // neither set nor named is left out.
+  repeated string nulls = 7;
+}
+
+// ---- Model providers ----
+
+// ModelProvider is one of the project's model providers: a key for a model
+// API, and the models a config names as provider/model. The key is never
+// returned.
+message ModelProvider {
+  // Name is unique in the project and fixed at creation: 1 to 32 of
+  // [a-z0-9-].
+  string name = 1;
+  // Kind is the provider's API: anthropic is the Messages API, openai the
+  // Responses API, gemini the Gemini API. Every harness runs every kind's
+  // models.
+  string kind = 2 [(paddock.values) = "anthropic|openai|gemini"];
+  // BaseUrl is the provider's own origin URL. Null for the kind's official
+  // address.
+  optional string base_url = 5;
+  // KeyPreview is the key's first 4 and last 4 characters.
+  string key_preview = 6;
+  repeated ProviderModel models = 7;
+  // Status is whether the key worked when last seen. Routing ignores it.
+  string status = 8 [(paddock.values) = "ok|failing"];
+  // LastError is what the provider answered, while failing.
+  optional string last_error = 9;
+  // StatusChangedAt is when status last took its current value: the
+  // create, or the last write that changed it.
+  string status_changed_at = 10;
+  string created_at = 11;
+  string updated_at = 12;
+}
+
+// ProviderModel is one model of a model provider. A config names it as
+// provider/id.
+message ProviderModel {
+  // Id is the provider's model id, sent upstream as it is.
+  string id = 1;
+}
+
+// CreateModelProviderRequest creates a model provider.
+message CreateModelProviderRequest {
+  string name = 1;
+  string kind = 2 [(paddock.values) = "anthropic|openai|gemini"];
+  // BaseUrl is the vendor's https origin URL, without query or fragment
+  // and not ending in /v1; left out, the kind's official address.
+  optional string base_url = 3;
+  string api_key = 4;
+  // Models are the provider's model ids.
+  repeated string models = 5 [(paddock.required) = true];
+  // TestModel is the model of a one-token request, when the provider lists
+  // no models or is a gemini provider; default the first of models.
+  optional string test_model = 6;
+}
+
+// UpdateModelProviderRequest changes a model provider. An unset field
+// keeps its value.
+message UpdateModelProviderRequest {
+  optional string base_url = 1 [(paddock.omit_unset) = true];
+  optional string api_key = 2 [(paddock.omit_unset) = true];
+  // Models is the whole list.
+  optional paddock.core.v1.StringList models = 3 [(paddock.omit_unset) = true];
+  optional string test_model = 4 [(paddock.omit_unset) = true];
+}
+
+// TestProviderRequest verifies a stored key.
+message TestProviderRequest {
+  optional string test_model = 1;
+}
+
+// ProviderTest is the outcome of a verification of a provider's key.
+message ProviderTest {
+  bool ok = 1;
+  // Models are the ids the provider lists, [] when it lists none. Null
+  // when the key was checked without a list, as for a gemini provider or a
+  // provider whose own base URL serves no model list, and when the check
+  // failed.
+  optional paddock.core.v1.StringList models = 3;
+  // Error is what the provider answered, when not ok.
+  optional string error = 4;
+}
+
+// ---- Projects ----
+
+// Project is the unit of isolation: its agents, templates and providers
+// belong to it for life.
+message Project {
+  // Id is prj_ and a ULID.
+  string id = 1;
+  string name = 2;
+  string created_at = 3;
+  string updated_at = 4;
+}
+
+// CreateProjectRequest creates a project.
+message CreateProjectRequest {
+  // Name is 1 to 200 characters.
+  string name = 1;
+}
+
+// UpdateProjectRequest renames a project.
+message UpdateProjectRequest {
+  // Name is 1 to 200 characters.
+  string name = 1;
+}
+
+// ---- Errors ----
+
+// ErrorResponse is the body of every response outside 2xx.
+message ErrorResponse {
+  Error error = 1;
+}
+
+// Error says why a request failed.
+message Error {
+  // Code is the error's category.
+  string code = 1 [(paddock.values) = "invalid_request|unauthenticated|forbidden|not_found|conflict|payload_too_large|range_not_satisfiable|unsupported|rate_limited|internal|unavailable|insufficient_storage"];
+  // Reason is the specific condition within the code, such as
+  // model_in_use for conflict. Null for a code that has none.
+  optional string reason = 2;
+  string message = 3;
+  // Retryable says whether the SDKs retry the request automatically.
+  bool retryable = 4;
+  // RetryAfterMs is how long to wait before a retry. Null when the error
+  // names no wait.
+  optional int64 retry_after_ms = 5;
+  ErrorDetails details = 6;
+}
+
+// ErrorDetails holds the fields an error names. Each is present only on
+// the errors that name it.
+message ErrorDetails {
+  // Field is the invalid body field or parameter of invalid_request, such
+  // as config.hostKey.
+  optional string field = 1 [(paddock.omit_unset) = true];
+  // Missing are the required secrets a create lacks.
+  repeated string missing = 2 [(paddock.omit_unset) = true];
+  // Contents are the kinds of things a project that is not empty holds.
+  repeated string contents = 3 [(paddock.values) = "agents|templates|modelProviders|sandboxProviders", (paddock.omit_unset) = true];
+  // AgentId is one agent that holds the resource in use.
+  optional string agent_id = 4 [(paddock.omit_unset) = true];
+  // Template is one template version, name@N, that references the model
+  // in use.
+  optional string template = 5 [(paddock.omit_unset) = true];
+  // RetryAt is the earliest time for another attempt after wake_failed,
+  // not a scheduled retry.
+  optional string retry_at = 6 [(paddock.omit_unset) = true];
+}
+
+// ---- Pages ----
+
+// Cursor marks a place to continue from: the next page of a list, the
+// earlier turns of a thread's history, or where a watch resumes. It is
+// opaque: pass it back unchanged to the call that returned it, for the same
+// list, thread, session or agent; never parse it, build it or compare it. Of
+// the view's strings only a Position compares, and only within one session.
+message Cursor {
+  option (paddock.scalar) = true;
+  string value = 1;
+}
+
+// AgentPage is a page of agents.
+message AgentPage {
+  repeated Agent data = 1;
+  // NextCursor is the cursor of the next page. Null on the last page.
+  optional Cursor next_cursor = 2;
+}
+
+// SessionPage is a page of a project's or of one agent's sessions, newest
+// first.
+message SessionPage {
+  repeated Session data = 1;
+  optional Cursor next_cursor = 2;
+}
+
+// TemplatePage is a page of templates.
+message TemplatePage {
+  repeated Template data = 1;
+  optional Cursor next_cursor = 2;
+}
+
+// TemplateVersionPage is a page of a template's versions.
+message TemplateVersionPage {
+  repeated TemplateVersion data = 1;
+  optional Cursor next_cursor = 2;
+}
+
+// DefinitionFilePage is a page of the files of a version, by path.
+message DefinitionFilePage {
+  repeated DefinitionFile data = 1;
+  optional Cursor next_cursor = 2;
+}
+
+// SecretInfoPage is a page of secrets.
+message SecretInfoPage {
+  repeated SecretInfo data = 1;
+  optional Cursor next_cursor = 2;
+}
+
+// ModelPage is a page of models.
+message ModelPage {
+  repeated Model data = 1;
+  optional Cursor next_cursor = 2;
+}
+
+// SandboxProviderPage is every sandbox provider instance: no page comes
+// after it.
+message SandboxProviderPage {
+  repeated SandboxProvider data = 1;
+  optional Cursor next_cursor = 2;
+}
+
+// ModelProviderPage is a page of model providers.
+message ModelProviderPage {
+  repeated ModelProvider data = 1;
+  optional Cursor next_cursor = 2;
+}
+
+// ProjectPage is a page of projects.
+message ProjectPage {
+  repeated Project data = 1;
+  optional Cursor next_cursor = 2;
+}
+
+// FileEntryPage is a page of a directory's entries.
+message FileEntryPage {
+  repeated FileEntry data = 1;
+  optional Cursor next_cursor = 2;
+}
+
+// InboxEntryPage is a page of an agent's inbox entries.
+message InboxEntryPage {
+  repeated InboxEntry data = 1;
+  optional Cursor next_cursor = 2;
+}
+
+// EventPage is a page of an agent's log, in ascending seq order in both
+// directions.
+message EventPage {
+  repeated paddock.core.v1.Event data = 1;
+  // NextCursor continues in the page's direction: forward, after its last
+  // event; backward, before its first. Passed back as cursor, it takes the
+  // place of after and before. Null when a forward read reached the head or
+  // a backward read reached the start.
+  optional Cursor next_cursor = 2;
+}

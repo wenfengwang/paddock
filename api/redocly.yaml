@@ -1,0 +1,8 @@
+# Redocly CLI configuration for api/openapi (design/spec/264 section 8.1).
+extends:
+  - recommended
+rules:
+  # Every operation answers errors through its `default` response (design/spec/264 section 2.7).
+  operation-4xx-response: off
+  # The API is not published under a license yet.
+  info-license: off

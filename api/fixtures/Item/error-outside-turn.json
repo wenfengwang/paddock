@@ -1,0 +1,1 @@
+{"id":"evt_01JEXAMPLEERR2","threadId":"main","turnId":null,"at":{"occurredAt":"2026-12-08T10:00:12.000Z","recordedAt":"2026-12-08T10:00:12.000Z"},"position":"0000000041","state":"complete","type":"session.error.raised","data":{"type":"auth_failed","message":"401 Unauthorized","retrying":false,"attempt":null,"httpStatus":401}}

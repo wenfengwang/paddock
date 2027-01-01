@@ -1,0 +1,260 @@
+---
+title: "Watch sessions and agents"
+description: "Read a session's view of threads, turns, items, tasks, the queue and markers; follow it with watch and an opaque cursor; page older turns; follow an agent's sandbox state with agent watch, and an agent's sessions with its session watch."
+---
+
+Paddock serves each session as a view: the objects a conversation is made of, with the facts the harness reported and nothing chosen for display. The app shows the view; it folds no events.
+
+## The session view
+
+A session runs several lines of work at once. The **main thread** is the only one that takes user messages. It can spawn **child threads**: subagents, workflows, and the agents of a workflow. Each thread is a series of **turns**. A thread has at most one open turn at a time, and turns of different threads can run at once. **Tasks** are background commands, such as a background shell or monitor, that belong to a thread and can outlive its turn.
+
+| Object | What it holds |
+| --- | --- |
+| `Thread` | `id` (`main` or the harness's id), `kind` (`main`, `subagent`, `workflow`, `workflow_agent`), `state`, `reason`, `spawnedBy`, `openTurnId`, `plan`, usage, result, and `position` |
+| `Turn` | `id`, `threadId`, `index`, `origin`, `triggers` (the child runs or tasks that started a harness turn, when reported), `state`, `reason`, `stats`, `results` (Claude Code's run records), `modelMessageStops`, `startedAt`, `endedAt`, `position`, and its `items` |
+| `Item` | One entry of the conversation: a message or an event of the log, with its `state`, its times and its `position`. [Below](#items) is what it can be. An input, error, task start or harness fact outside any turn is still an item, with `turnId` `null` |
+| `Task` | A background command: `kind` (`shell`, `monitor`, `other`), `command`, `state`, `reason`, `exitCode`, and the tail of its `output` |
+| `queue` | The inputs queued and not yet taken by a turn, in order |
+| `Marker` | A notice with a place on the timeline that belongs to no turn: an event of the log, with its `type` and `data`. The types are `agent.sandbox.*`, of which `slept` and `woke` are only on the [agent's watch](#watch-an-agent), `agent.daemon.upgraded`, `agent.commit.accepted`, `agent.commit.rolled_back`, `agent.metadata.updated`, `session.config.updated`, `session.config.applied`, `session.harness.changed` and `session.metadata.updated` |
+
+### Items
+
+An item has either a `message`, whose `kind` says what it is, or a `type` and `data`, those of an event. In TypeScript, `if (item.message) switch (item.message.kind)` and `else switch (item.type)` narrow it. A field that has nothing to say is left out.
+
+| Item | Its `state` | What it gets later |
+| --- | --- | --- |
+| A message `user.text`, `user.stop`, `user.compact` or `system`: an input, with the `actor` who sent it | `queued`, `accepted`, `cancelled`, `refused` | `queuedDuringTurn`; `deliveries`, how each [attachment](/guides/attachments) reached the harness |
+| A message `assistant.text` or `assistant.reason` | `streaming`, `complete`, `superseded`, `unfinished` | |
+| A message `assistant.tool_call` | `running`, `done`, `error`, `unfinished` | `progress` while it runs; `result`; `spawnedThreadId` or `continuedThreadId`, the child thread it started or gave another turn |
+| A message `assistant.plan`: the thread's checklist | `complete` | |
+| An event `session.question.asked` | `pending`, `answered`, `dismissed`, `timed_out`, `closed` | `answer`, with the `answers`, the `actor` who gave them and `at`, when |
+| An event `session.error.raised`, `session.context.compacted`, `session.task.started`, `session.harness.emitted`, or `session.thread.started` for a child thread that no tool call started | `complete` | |
+
+Each assistant text is an item of its own; the view does not mark one as the answer or as a repeat. A [model message](/guides/streaming#model-messages-and-blocks) can span several items. Read `modelMessageId` and `blockIndex` on the item of a text, a reasoning or a tool call, and on its `result`. A streaming message and its final form are the same item with the same id, `state` going from `streaming` to `complete`; when the harness retries after an error, the text it was writing becomes `superseded`, and when its turn ends first, `unfinished`; both keep the text written so far. An `unfinished` item is recorded when the daemon ended the turn; when Paddock ended or killed the turn without the daemon, the text was never recorded: a subscriber that saw it stream keeps it, and a later reader does not see it. A watch that was disconnected at that moment gets no item for it either, so in a store of your own, take an item that is still `streaming` as `unfinished` once its turn has an `endedAt`. `@paddockai/react` does this for you. A turn, a thread or a task the system ended without an end event is `killed`; one Paddock cannot check right now, for example while the sandbox is asleep, is `unknown`. Each has one `reason` whose meaning its `state` gives: why it is `killed` or `unknown`, the error type of a `failed` turn, the cause of an `interrupted` one, and `null` otherwise. The `error` of a `failed` turn is the same error as its `session.error.raised` item, so show it in one place. The TypeScript types are unions by `state`, so checking `state` narrows `reason`.
+
+While Paddock cannot reach the daemon of an awake sandbox, the turns, threads and tasks that are open are `unknown` with reason `daemon_unreachable`, and `summary.background` has `running: null` for each kind with something open. They are `running` again when the daemon is back, and the watch sends each change. Reading and watching never ask the harness and never wake the sandbox: a subagent's model, usage and result and a running task's output come from the daemon's reports, at most 10 seconds old, and while the sandbox is asleep you see the last ones.
+
+## Read
+
+`session.get()` returns the `Session` alone, with its summary. `session.view({ turns })` returns the session with a consistent snapshot: the main thread's newest page, that is its latest turns, each with all its items (20 by default, at most 50, fewer when they are large), its items in no turn, its markers, and the child threads and tasks that started on it; the main thread and every child thread and task still `running` or `unknown`, wherever it started; the queue; the `nextCursor` of the main thread's earlier turns; and the `cursor` the snapshot stands at. A snapshot's size depends on its page and the work still running, not on how long the session is. `session.history({ threadId, cursor, limit })` reads a thread's turns a page at a time, whole turns only, from the newest page back: it is a list, so `for await` goes through every turn, `.pages()` through every page, `.all()` returns every turn in one array, and awaiting it gives the first page; pass a page's `nextCursor`, or the snapshot's, as `cursor` to start from the page before it. A page of the main thread brings the child threads and tasks that started on it, so every one of them is on exactly one page. `session.threads()` and `session.tasks()` list every child thread and every task, whatever its state, newest first, a page at a time; `total` in the summary's `background` counts them. `getTurn`, `getThread` and `getTask` read one object by id, such as a thread a tool call names that you do not hold.
+
+In React, `useThreads()` from `@paddockai/react` returns the child threads known to the nearest `SessionScope`, in ascending `position` order. It includes nested threads and workflows, never `main`. Every `running` or `unknown` child is included even if it started before the loaded timeline or thread list. You also get any idle or finished threads the store knows about, without extra requests. To browse the full history of child threads, use `useThreadList()` to page through them newest first.
+
+```ts read.ts
+import { PaddockClient } from "@paddockai/client";
+
+declare const client: PaddockClient;
+
+const session = client.session("ses_01h455vb4pex5vsknk084sn02q");
+const snapshot = await session.view({ turns: 20 });
+console.log(snapshot.summary.running, snapshot.threads.length, snapshot.queue.length);
+for (const turn of snapshot.turns) {
+  for (const { message, modelMessageId, blockIndex } of turn.items) {
+    if (message?.kind !== "assistant.text") continue;
+    console.log(message.text, blockIndex, modelMessageId && turn.modelMessageStops[modelMessageId]);
+  }
+}
+if (snapshot.nextCursor) {
+  for await (const page of session.history({ cursor: snapshot.nextCursor, limit: 20 }).pages()) {
+    console.log(page.turns.map((t) => t.id));
+  }
+}
+```
+
+## Watch
+
+`session.watch()` gives the session's current state, then every change, and after a disconnect goes on from where it stopped. The item of a text or a reasoning comes whole as it grows, about every 50 ms. Replace objects by id. To resume across restarts, save the cursor **with** the state it describes: a `turn` update can refer to items you already received.
+
+```ts watch.ts
+import { PaddockClient, type Cursor, type Item, type Session, type TurnHead } from "@paddockai/client";
+
+type View = { session?: Session; turns: Map<string, TurnHead>; items: Map<string, Item> };
+
+declare const client: PaddockClient;
+declare function render(view: View): void;
+declare function load(): { cursor: Cursor; view: View } | undefined;
+declare function save(cursor: Cursor, view: View): void;
+
+const saved = load();
+const view: View = saved?.view ?? { turns: new Map(), items: new Map() };
+const watch = client.session("ses_01h455vb4pex5vsknk084sn02q").watch({ since: saved?.cursor });
+
+for await (const update of watch) {
+  switch (update.kind) {
+    case "snapshot":
+      view.session = update.session;
+      view.turns.clear();
+      view.items.clear();
+      for (const { items, ...turn } of update.session.turns) {
+        view.turns.set(turn.id, turn);
+        for (const item of items) view.items.set(item.id, item);
+      }
+      for (const item of update.session.items) view.items.set(item.id, item);
+      break;
+    case "session":
+      view.session = update.session;
+      break;
+    case "turn":
+      view.turns.set(update.turn.id, update.turn);
+      break;
+    case "item":
+      view.items.set(update.item.id, update.item);
+      break;
+    case "end":
+      console.log("watch ended:", update.reason);
+      break;
+  }
+  if (watch.cursor) save(watch.cursor, view);
+  render(view);
+}
+```
+
+| Frame | Carries |
+| --- | --- |
+| `snapshot` | The whole `SessionSnapshot`, with `live`, the session's [live facts](#live-facts) or `null` when it has never reported; replace all local state with it |
+| `thread`, `turn`, `item`, `task` | The object's whole current state; a `turn` frame has no items, which come as `item` frames |
+| `marker` | A new marker |
+| `session` | The whole `Session`, its summary included, each time its metadata, its config (its own or the agent's) or its summary changes. Replace your copy of the `Session` with it |
+| `live` | The session's [live facts](#live-facts), a whole `SessionLive`, when the stored facts differ from the last ones pushed; changes stored close together may arrive as one frame with the latest value. Its `cursor` is `null`. Replace your copy with it |
+| `synced` | The watch has caught up; what follows is live |
+| `connection` | `connecting`, `open` or `reconnecting`, with `retryInMs` and the [`error`](#why-there-is-no-connection) of the last attempt that failed |
+| `end` | `deleted` when the session or its agent is deleted, `closed` after `close()` or an abort |
+
+- **Replace by id.** Every update carries an object's whole state, so applying one twice is harmless. An input comes as an `item` at each change of its state; the queue is the inputs whose state is `queued`, in `position` order, and the snapshot holds it as `queue`.
+- **Text grows at its end.** Each update of a streaming text or reasoning has the whole text so far. An app that needs only the new piece, to print or to speak it, takes `item.message.text.slice(shown.length)`.
+- **Keep turn updates too.** A `turn` frame replaces the turn header, not its items. It can supply `modelMessageStops` for a text you already have without another `item` frame. An item can also arrive after its reason.
+- **Reads stay apart.** `view`, `history` and `getTurn` return a streaming item with its text at the moment of the read. Never let an older read replace an item or turn header you already hold from the watch.
+- **Without `since`**, the watch starts with a `snapshot`, then `synced`, then live changes. **With `since`**, it pushes the current state of the `Session` and of each object that changed after that cursor, threads before their turns, an open turn before its items and an ended one after them, and every child thread and task still `running` or `unknown`, then a `live` frame with the session's live facts when it has reported any, then `synced`, then live changes. A thread that finished and did not change is not sent again, so resuming costs what changed, not the session's length. The server may send a fresh `snapshot` instead when there is too much to catch up; replace everything with it.
+- **Every thread.** A watch pushes the frames of every thread, the child threads too, and every change of every input. An `item` of a turn you never loaded can be read whole with `getTurn`, and a thread or a task you do not hold with `getThread` or `getTask`. What the harness reports between events, such as a running thread's token count, comes only for objects the watch has given you: in its snapshot, still running, or in an earlier frame.
+- **Compressed.** The watch and the reads come gzip-compressed when the request accepts it, which browsers, Node.js and Go do on their own; each frame is still sent as soon as it happens.
+- **Reconnects are the client's.** On a disconnect the watch goes to `reconnecting` and retries with backoff, from 0.5 to 30 seconds by default, from its last cursor, and sends `synced` again. A connection silent for a while, 45 seconds by default, counts as lost. An error that a retry cannot fix, such as a `403` or a `404`, is thrown from the iterator.
+- **`reconnect()` restores a stale connection now.** It drops the connection at once and opens a new one from the last cursor with no backoff wait (a `connection` update `reconnecting` with `retryInMs` 0 comes first); during a backoff wait it ends the wait. Call it when the app knows its connection went stale before the idle timeout can tell: on a network change, or when a mobile app comes back to the foreground. `agent.watch()` and `agent.sessions.watch()` have it too.
+- **Each call is its own watch.** Close it with `close()` or an `AbortSignal`.
+
+### Why there is no connection
+
+While a watch connects again, the `error` of its `connection` updates is why the last attempt failed: a wrong `baseUrl`, no network, or what your [`token` callback](/frontend-sdk/client/connect#how-the-client-handles-tokens) threw when its route answered `500`. It is there from the first attempt that fails until the connection is back. A connection that breaks and is back at the first attempt has none.
+
+In React, `error` of `useSession()`, `useAgent()` and `useSessions()` is this reason, and `connection` says whether it is final: `error` has ended, and `connecting` and `reconnecting` go on by themselves. Show it as a failure when it is final or while there is nothing to show yet; with data on the screen, stay quiet or say that the app is reconnecting.
+
+## Cursors and positions
+
+The view and the watches give out two kinds of opaque strings. Store them and pass them back unchanged; never parse them, build them, or do arithmetic on them.
+
+| Type | What it is for |
+| --- | --- |
+| `Cursor` | A place to continue from: a watch's place, which you pass as `since` to resume a [session watch](#watch), an [agent watch](#watch-an-agent) or an [agent's session watch](#watch-the-sessions-of-an-agent) across restarts and which stays valid while the agent exists (`watch.cursor` is the last one seen; a frame whose `cursor` is `null` carries only live facts, such as streaming text, and moves no stored place); and a page's `nextCursor`, which you pass as `cursor` to the same `history` or list. It never compares |
+| `Position` | The place of a thread, turn, item, task or marker in its session |
+
+Only a `Position` compares, and only with another `Position` of the same session: comparing two as strings gives their order. Show the view in `position` order, never re-sorted by time, and not in the order frames arrive. Each time is a `Stamp` of two clocks: `occurredAt`, the writer's clock, which may run out of order after a reconnect, and `recordedAt`, when Paddock recorded it, which follows `position`.
+
+```ts order.ts
+import type { Item } from "@paddockai/client";
+
+declare const items: Item[];
+
+const ordered = [...items].sort((a, b) => (a.position < b.position ? -1 : a.position > b.position ? 1 : 0));
+console.log(ordered.map((i) => i.id));
+```
+
+## When the agent changes
+
+A marker says that the [agent's directory](/guides/agent-directory) changed, whoever changed it. Every session of the agent shows it, so a person sees in the conversation why the agent works differently from now on:
+
+| Marker | Its `data` |
+| --- | --- |
+| `agent.commit.accepted`: a commit went live | `commit`, the version that is live from then on; `message`, `author` and `files`: what the commit says, who made it (`agent`, `developer` or `paddock`), and the paths it changed |
+| `agent.commit.rolled_back`: a version [did not start](/guides/agent-directory#a-version-that-does-not-start), and the last good one is back | `commit`, the version that is live from then on; `from`, the version that did not start; `error`, why |
+
+When a session takes the change over, its `session.config.applied` marker says [what its harness runs differently, and what it refused](/guides/configuration#when-a-change-takes-effect). `session.config.updated` is a change of the session's own [config](/guides/configuration#the-config-of-one-session), whole before and after, as `from` and `to`.
+
+## When Paddock writes to the agent
+
+Not every input comes from a person. The `actor` of an input's item says who wrote it: a `user`, a `service`, which is your backend, `external` for a function of the agent's [inbox](/guides/inbox), with the entry's name as its `id`, `agent` for [another session](/guides/agents-and-sessions#sessions-that-hand-each-other-work) of the agent, or `system` for Paddock itself.
+
+Paddock writes when the agent has to know or to repair something. `message.kind` is then `system`, `message.text` is what the agent reads, and `message.reason` says what it is about:
+
+| `reason` | What the agent is told | In which session |
+| --- | --- | --- |
+| `interrupted` | Its turn was cut off, by what, what no longer runs, and the messages it had not reacted to yet, so that it can go on | The one of that turn |
+| `conversation_lost` | The harness could not open the earlier conversation again, so this is a new one | That one |
+| `rolled_back`, `recreated` | The sandbox [came back from an older snapshot or is a new one](/concepts#sandbox-lifecycle) | Every one |
+| `change_not_live` | Its directory has [changes that have no effect yet](/guides/agent-directory#how-the-agent-changes-itself) | The one that made them |
+| `version_start_failed` | A version with a change of the agent's [did not start](/guides/agent-directory#a-version-that-does-not-start), so the last good one is back | The one that made the change |
+| `inbox_failed` | An [inbox function failed](/guides/inbox#when-a-function-fails), or it cannot be loaded | `inbox-<entry>` |
+| `template_available` | Its [template has a newer version](/guides/templates#when-you-publish-a-newer-version) | `template` |
+
+`inbox-<entry>` and `template` are external ids. Paddock creates such a session when it needs one, and it is in your lists like any other.
+
+The message goes into the turn that is running. When none is, it starts one, and a turn that only such messages started has the `origin` `system`: nobody waits for its answer. Only `rolled_back` and `recreated` start none: each session is told at the start of its next turn. Show these inputs small, as a note, or leave them out. A newer Paddock may send a reason this client does not know; treat it like the others.
+
+## Kinds the client does not know
+
+A newer Paddock may send an item, a marker, a frame, a message or an event of a kind this client does not know. Its `kind` or `type` is the server's string, typed as `UnknownKind`, which matches no known one: a `switch` still narrows every known case and keeps its `default`. An unknown item still has its `id`, `threadId`, `turnId`, `at`, `position`, `state` and `data`, and an unknown marker its `id`, `turnId`, `at`, `position` and `data`, so keep it by id and in `position` order like any other; show it plainly or skip it, and never fail on it.
+
+## Watch an agent
+
+`client.agent(id).watch()` follows an agent. Its first frame, `snapshot`, carries the `Agent` alone, with its live version, sandbox state and metadata. Then it pushes `agent` frames with the whole new `Agent` and `marker` frames of agent-level facts: sandbox transitions, commits, daemon upgrades and metadata. It carries no sessions: those come from the [agent's session watch](#watch-the-sessions-of-an-agent). `since` takes a `Cursor` of the same agent's watch.
+
+```ts agent-watch.ts
+import { PaddockClient } from "@paddockai/client";
+
+declare const client: PaddockClient;
+
+for await (const update of client.agent("agt_01h455vb4pex5vsknk084sn02q").watch()) {
+  if (update.kind === "snapshot" || update.kind === "agent") {
+    console.log(update.agent.sandbox.state, update.agent.commit);
+  }
+}
+```
+
+## Watch the sessions of an agent
+
+`client.agent(id).sessions` is the agent's sessions, each a whole `Session` with its `agentId` and its `summary`.
+
+`follow({ order, limit })` keeps a list of them current. It gives the agent's newest sessions as one `list` update, `{ sessions, hasMore }`, and the whole list again after each change: a session that changed is in it once, as it is now, a new one joins it, and a deleted one is gone. The newest are the last created, or the last active with `order: "lastActivityAt"`. A list begins with 50 sessions, or with `limit` of them, and `hasMore` says whether the agent has older ones. To show those, close the list and follow again with a larger `limit`.
+
+```ts sessions-watch.ts
+import { PaddockClient } from "@paddockai/client";
+
+declare const client: PaddockClient;
+
+const list = client.agent("agt_01h455vb4pex5vsknk084sn02q").sessions.follow({ order: "lastActivityAt" });
+for await (const update of list) {
+  if (update.kind !== "list") continue;
+  for (const s of update.sessions) console.log(s.id, s.summary.running, s.summary.pendingQuestions.length);
+  if (update.hasMore) console.log("and older ones");
+}
+```
+
+The list goes on by itself after a disconnect, and has the `connection` and `end` updates, `close()` and [`reconnect()`](#watch) as every watch has. It ends when the agent is deleted, and what the server refuses for good, such as a token without access to the agent, is thrown. It sorts only on facts Paddock produces; metadata is yours, returned on each session, and an app that groups or hides sessions by it does so on the client. In React, `useSessions(agentId)` is this list, with `loadMore()` for the older sessions.
+
+`watch({ since, limit, order })` is the stream under it, for a backend that keeps its own records. It begins with the sessions that the agent has, all of them or the newest `limit`, each a `session` frame, then sends `synced`. After that it pushes a `session` frame each time a session is created or changed, and a `sessionDeleted` frame with `sessionId` and `agentId` when one is deleted; when the agent is deleted it ends with `end` reason `deleted`. Store `watch.cursor` and pass it as `since` to go on later with what changed in between. If the connection is lost before the first `synced`, the watch begins again: drop the sessions you had collected when a `connection` update says `reconnecting`.
+
+`list({ order, cursor, limit })` reads the same sessions page by page, once.
+
+A token narrowed to one session lists and watches only that session. The client lists one agent's sessions at a time: an app that shows the sessions of several agents in one list merges the agents' lists itself, or lists them in its backend with the server SDK's `paddock.project(id).sessions.list({ agents })`.
+
+## Live facts
+
+The live facts are what the session's harness reports it runs: its model, small model, effort, speed, permission mode, rules, MCP servers with their status, marketplaces, plugins, skills, slash commands, subagents, environment and context use. The daemon reports them when they change, such as when the harness starts, when a config is applied and at the end of a turn, and Paddock keeps the last report of each session. A `SessionLive` is that report: `facts`, the `LiveFacts`, and `checkedAt`, when the daemon last read them from the harness. A query that failed is `null` in its own field, and secret values in `env` are `null`.
+
+The session's snapshot carries its `SessionLive` as `live`, `null` only when the session has never reported: `session.view()` reads it once, and a watch's `snapshot` frame carries it, then a `live` frame each time it changes. Paddock serves the facts it keeps and never asks the daemon for them on a read, so they are there while the sandbox sleeps or is lost too, and reading them never wakes the sandbox.
+
+```ts live.ts
+import { PaddockClient, type SessionLive } from "@paddockai/client";
+
+declare const client: PaddockClient;
+declare function showCommands(live: SessionLive | null): void;
+
+const session = client.session("ses_01h455vb4pex5vsknk084sn02q");
+showCommands((await session.view()).live);
+
+for await (const update of session.watch()) {
+  if (update.kind === "snapshot") showCommands(update.session.live);
+  else if (update.kind === "live") showCommands(update.live);
+}
+```
+
+In React, `useLive(sessionId)` of `@paddockai/react` returns the same `SessionLive | null` from the session's store, kept current by the session's one watch with no other request; `useSession()` does not carry the facts.

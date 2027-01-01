@@ -1,0 +1,1 @@
+{"token":"pdk_at_eyJhbGciOiJFZERTQSJ9.e30.c2ln","id":"tok_01JEXAMPLE","projectId":"prj_01JEXAMPLE","agents":["agt_01JEXAMPLE","agt_01JEXAMPLE2"],"session":null,"grants":["sessions:manage","terminal"],"author":{"kind":"user","id":"usr_01JEXAMPLE","name":"ada"},"expiresAt":"2026-12-03T11:00:00.000Z"}

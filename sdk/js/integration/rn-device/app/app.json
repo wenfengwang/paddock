@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "PaddockDevice",
+    "slug": "paddock-rn-device",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "light",
+    "ios": { "bundleIdentifier": "ai.paddock.rndevice" },
+    "android": { "package": "ai.paddock.rndevice" },
+    "plugins": [["expo-build-properties", { "android": { "usesCleartextTraffic": true } }]]
+  }
+}

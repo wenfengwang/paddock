@@ -1,0 +1,58 @@
+---
+title: "Recreate a lost sandbox"
+description: "Replace a lost sandbox with a new one: the agent's directory comes back, what was only in the sandbox is gone, and sessions start new conversations."
+---
+
+A sandbox that is proven gone is `lost`, and every sandbox operation is `409 conflict(sandbox_lost)`. Paddock never replaces it by itself: recreate it, and the agent gets a new sandbox.
+
+- **What comes back.** The agent, its sessions and its log are kept. Its [directory](/guides/agent-directory) comes from the server with its whole history: the instructions, the skills, the config, and the inbox entries with their addresses. The setup script runs again.
+- **What is gone.** Everything that was only in the sandbox: the workspace, `memory/`, changes that were not committed, and every conversation's harness state. Each session's next turn opens a new conversation that begins with a `system` message saying so, and messages still queued are delivered there.
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const handle = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
+const agent = await handle.get();
+if (agent.sandbox.state === "lost") await handle.recreateSandbox();
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	agent, err := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Get(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if agent.Sandbox.State == paddock.AgentSandboxStateLost {
+		if err := client.Agent(agent.ID).RecreateSandbox(ctx); err != nil {
+			log.Fatal(err)
+		}
+	}
+}
+```
+</CodeGroup>
+
+## Result
+
+The call appends `agent.sandbox.recreated` when the new sandbox is made, and is then answered with `202`; the sandbox wakes after that. It is `409 conflict` while the sandbox is not lost.
+
+## API reference
+
+- [Recreate the sandbox](/api-reference/agents/recreate-sandbox)

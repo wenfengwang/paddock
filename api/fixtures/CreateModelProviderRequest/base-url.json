@@ -1,0 +1,1 @@
+{"name":"acme","kind":"openai","baseUrl":"https://llm.acme.example","apiKey":"sk-test-0000","models":["acme-large"],"testModel":null}

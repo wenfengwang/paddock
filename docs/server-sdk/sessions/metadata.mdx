@@ -1,0 +1,65 @@
+---
+title: "Session metadata and config"
+description: "Merge into a session's metadata, and give the session a model, permissions, MCP servers or skills that differ from its agent's."
+---
+
+A session's metadata is your own JSON object; an update merges, and a key set to `null` is removed. Paddock stores it and gives no key a meaning.
+
+A session runs with its agent's config. What you set on the session [covers it](/guides/configuration#the-config-of-one-session) for this session alone: `config.update(patch)` sets the fields and the entries that it names, and `null` gives the agent's value back. The `set`, `remove` and `setEnabled` methods of `config.mcpServers`, `config.plugins`, `config.skills` and `config.marketplaces` change one entry each. The harness and the system prompt are not config and cannot be changed.
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const session = paddock.session("ses_01h455vb4pex5vsknk084sn02q");
+await session.update({ metadata: { ticket: "BUG-142", pinned: true } });
+const config = await session.config.update({
+  model: "claude-sonnet-5-5",
+  permissionMode: "workspace",
+  askUserTimeout: 3600,
+});
+await session.config.mcpServers.setEnabled("github", false);
+console.log(config.session?.model, config.merged.permissionMode);
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	sessionID := "ses_01h455vb4pex5vsknk084sn02q"
+	if _, err := client.Session(sessionID).Update(ctx, paddock.UpdateMetadataRequest{Metadata: map[string]any{"ticket": "BUG-142"}}); err != nil {
+		log.Fatal(err)
+	}
+	config, err := client.Session(sessionID).Config.Update(ctx, paddock.ConfigPatch{AskUserTimeout: paddock.Set[int64](3600)})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(*config.Merged.AskUserTimeout)
+}
+```
+</CodeGroup>
+
+## Result
+
+`update` returns the `Session`; the config writes return `ConfigLayers`: the `agent`'s config, the `session`'s own, and `merged`, which the session runs with. A metadata change appends `session.metadata.updated` with the keys that changed; a config change appends `session.config.updated` and takes effect with the next `session.config.applied`. `harness` and `systemPrompt` are fixed at creation, and naming them is `400 invalid_request`.
+
+## API reference
+
+- [Update a session](/api-reference/sessions/update-session)
+- [Update session config](/api-reference/sessions/update-session-config)

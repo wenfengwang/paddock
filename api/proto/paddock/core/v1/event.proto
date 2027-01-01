@@ -1,0 +1,520 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// The event envelope and every event's data. Times are RFC 3339 UTC with
+// milliseconds. data is written as the set case alone; the envelope's type
+// names the case.
+syntax = "proto3";
+
+package paddock.core.v1;
+
+import "google/protobuf/struct.proto";
+import "paddock/core/v1/config.proto";
+import "paddock/core/v1/message.proto";
+import "paddock/core/v1/query.proto";
+import "paddock/core/v1/question.proto";
+import "paddock/options.proto";
+
+// Event is one event in an agent's log. id and seq are left out of the JSON
+// when unset, as on live-only events.
+message Event {
+  string id = 1 [(paddock.omit_unset) = true];
+  int64 seq = 2 [(paddock.omit_unset) = true];
+  string type = 3;
+  string agent_id = 4;
+  optional string session_id = 5;
+  optional string thread_id = 6;
+  optional string turn_id = 7;
+  Actor actor = 8;
+  optional string cause = 9;
+  string occurred_at = 10;
+  string recorded_at = 11;
+  EventData data = 12;
+}
+
+// EventData is one event's data. The case's name is the event type with its
+// dots written as underscores.
+message EventData {
+  oneof data {
+    AgentLifecycleCreatedData agent_lifecycle_created = 1;
+    AgentLifecycleDeletedData agent_lifecycle_deleted = 2;
+    AgentSandboxSleptData agent_sandbox_slept = 7;
+    AgentSandboxWokeData agent_sandbox_woke = 8;
+    AgentSandboxLostData agent_sandbox_lost = 9;
+    AgentSandboxRecreatedData agent_sandbox_recreated = 10;
+    AgentSandboxRolledBackData agent_sandbox_rolled_back = 11;
+    AgentSandboxRebootedData agent_sandbox_rebooted = 12;
+    AgentDaemonUpgradedData agent_daemon_upgraded = 13;
+    AgentInboxReceivedData agent_inbox_received = 14;
+    AgentInboxRejectedData agent_inbox_rejected = 15;
+    AgentInboxFailedData agent_inbox_failed = 17;
+    SessionLifecycleCreatedData session_lifecycle_created = 22;
+    SessionLifecycleDeletedData session_lifecycle_deleted = 23;
+    SessionConfigUpdatedData session_config_updated = 24;
+    SessionConfigAppliedData session_config_applied = 25;
+    SessionMetadataUpdatedData session_metadata_updated = 26;
+    SessionThreadStartedData session_thread_started = 27;
+    SessionThreadEndedData session_thread_ended = 28;
+    SessionTurnStartedData session_turn_started = 29;
+    SessionTurnEndedData session_turn_ended = 30;
+    SessionTaskStartedData session_task_started = 31;
+    SessionTaskEndedData session_task_ended = 32;
+    SessionContextCompactedData session_context_compacted = 33;
+    SessionErrorRaisedData session_error_raised = 34;
+    SessionHarnessChangedData session_harness_changed = 35;
+    SessionHarnessEmittedData session_harness_emitted = 36;
+    MessageQueuedData message_queued = 37;
+    MessageAcceptedData message_accepted = 38;
+    MessageCancelledData message_cancelled = 39;
+    MessageCreatedData message_created = 40;
+    MessagePartialData message_partial = 41;
+    MessageProgressData message_progress = 42;
+    AgentMetadataUpdatedData agent_metadata_updated = 43;
+    SessionQuestionAskedData session_question_asked = 44;
+    SessionQuestionAnsweredData session_question_answered = 45;
+    SessionRunEndedData session_run_ended = 47;
+    AgentSandboxFailedData agent_sandbox_failed = 48;
+    SessionThreadKilledData session_thread_killed = 49;
+    SessionTaskKilledData session_task_killed = 50;
+    SessionModelMessageStoppedData session_model_message_stopped = 51 [json_name = "session.model_message.stopped"];
+    AgentCommitAcceptedData agent_commit_accepted = 52;
+    AgentCommitRejectedData agent_commit_rejected = 53;
+    AgentCommitStartFailedData agent_commit_start_failed = 54 [json_name = "agent.commit.start_failed"];
+    AgentCommitRolledBackData agent_commit_rolled_back = 55 [json_name = "agent.commit.rolled_back"];
+    AgentTemplateAvailableData agent_template_available = 56;
+    AgentSetupCompletedData agent_setup_completed = 57;
+    AgentSetupFailedData agent_setup_failed = 58;
+    AgentInboxHandledData agent_inbox_handled = 59;
+    AgentInboxDroppedData agent_inbox_dropped = 60;
+    AgentInboxOpenedData agent_inbox_opened = 61;
+    AgentInboxClosedData agent_inbox_closed = 62;
+    AgentInboxConnectFailedData agent_inbox_connect_failed = 63 [json_name = "agent.inbox.connect_failed"];
+  }
+  reserved 3 to 6, 16, 18 to 21, 46;
+}
+
+// AgentLifecycleCreatedData carries no harness: each session names its own.
+message AgentLifecycleCreatedData {
+  optional int64 template_version = 1; // unset for a bare agent
+  google.protobuf.Struct metadata = 2;
+}
+
+message AgentLifecycleDeletedData {}
+
+// AgentCommitAcceptedData is a commit that became the agent's live version.
+message AgentCommitAcceptedData {
+  string commit = 1;
+  // Previous is the live version that it replaced. Left out for an agent's
+  // first commit, and in a marker.
+  optional string previous = 2 [(paddock.omit_unset) = true];
+  string message = 3;
+  CommitAuthor author = 4;
+  repeated string files = 5; // the paths it changed
+}
+
+message CommitAuthor {
+  string kind = 1 [(paddock.values) = "agent|developer|paddock"];
+  optional string session_id = 2; // the session whose terminal made it; null when unknown
+}
+
+// AgentCommitRejectedData is a commit the agent pushed that was refused.
+message AgentCommitRejectedData {
+  string commit = 1;
+  optional string session_id = 2;
+  repeated string reasons = 3; // one per problem, as the agent reads them
+}
+
+// AgentCommitStartFailedData is one attempt to start a version on trial, which
+// ended without a word from the model.
+message AgentCommitStartFailedData {
+  string commit = 1;
+  string session_id = 2; // the session whose settings the attempt had
+  int64 attempt = 3; // counted from 1
+  HarnessError error = 4;
+}
+
+// HarnessError is the error that ended a turn: one set of types across the
+// harnesses, and the harness's own words.
+message HarnessError {
+  string type = 1 [(paddock.values) = "model_unavailable|rate_limited|auth_failed|context_too_long|harness_failed"];
+  string message = 2;
+  optional int64 http_status = 3;
+}
+
+// AgentCommitRolledBackData is a version that did not start and was
+// replaced by a commit that restores the last good one's files.
+message AgentCommitRolledBackData {
+  string commit = 1; // the commit that restores them, live now
+  string from = 2; // the version that did not start
+  // To is the last good version. Left out in a marker.
+  string to = 3 [(paddock.omit_unset) = true];
+  // SessionId is the session whose settings the last attempt had. Left out in
+  // a marker.
+  string session_id = 4 [(paddock.omit_unset) = true];
+  HarnessError error = 5;
+}
+
+// AgentTemplateAvailableData is a newer version of the agent's template,
+// now in its repository under the tag template-N.
+message AgentTemplateAvailableData {
+  int64 version = 1;
+  string commit = 2;
+  optional string message = 3; // what its publisher says changed
+}
+
+// AgentSetupCompletedData is the setup script's success in a new sandbox.
+message AgentSetupCompletedData {
+  string commit = 1;
+  int64 duration_ms = 2;
+}
+
+// AgentSetupFailedData is the setup script's failure in a new sandbox.
+message AgentSetupFailedData {
+  string commit = 1;
+  string message = 2; // why it failed, ending with the last lines the script printed
+}
+
+// FieldChange is one field's value before and after a change; unset is null.
+message FieldChange {
+  google.protobuf.Value from = 1;
+  google.protobuf.Value to = 2;
+}
+
+message AgentSandboxSleptData {}
+
+message AgentSandboxWokeData {
+  string trigger = 1 [(paddock.values) = "message|file|exec|pty|fork|inbox|commit"];
+}
+
+message AgentSandboxLostData {
+  string message = 1;
+}
+
+message AgentSandboxRecreatedData {}
+
+message AgentSandboxFailedData {
+  string reason = 1 [(paddock.values) = "refused|daemon_hung"];
+  string message = 2;
+}
+
+message AgentSandboxRolledBackData {
+  string snapshot_at = 1;
+}
+
+message AgentSandboxRebootedData {
+  string reason = 1 [(paddock.values) = "daemon_hung|cold_boot"];
+}
+
+message AgentDaemonUpgradedData {
+  string from = 1;
+  string to = 2;
+}
+
+message AgentInboxOpenedData {
+  string name = 1;
+  string commit = 2;
+  string kind = 3 [(paddock.values) = "webhook|schedule"];
+  optional string next_run_at = 4; // of a schedule
+}
+
+message AgentInboxClosedData {
+  string name = 1;
+  string reason = 2 [(paddock.values) = "removed|finished"]; // finished: a one-time schedule has run
+}
+
+message AgentInboxConnectFailedData {
+  string name = 1;
+  string action = 2 [(paddock.values) = "open|close"]; // what the source could not do
+  string message = 3;
+}
+
+message AgentInboxReceivedData {
+  string name = 1;
+  int64 number = 2; // counts the entry's events from 1
+  int64 bytes = 3; // of the request's body
+  string kind = 4 [(paddock.values) = "request|tick"];
+}
+
+message AgentInboxHandledData {
+  string name = 1;
+  int64 number = 2;
+  int64 run = 3; // counts the event's runs from 1
+  string commit = 4; // the version it ran on
+  int64 duration_ms = 5;
+  optional int32 http_status = 6; // of the function's response; unset when it returned none
+  repeated string session_ids = 7; // where its messages went
+}
+
+message AgentInboxFailedData {
+  string name = 1;
+  int64 number = 2;
+  int64 run = 3;
+  string commit = 4;
+  int64 duration_ms = 5;
+  InboxError error = 6;
+}
+
+message InboxError {
+  string message = 1; // its first line
+  optional string file = 2; // the source position; unset when unknown
+  optional int64 line = 3;
+  optional int64 column = 4;
+}
+
+// AgentInboxRejectedData is a request over a size limit, which never runs.
+message AgentInboxRejectedData {
+  string name = 1;
+  int64 number = 2; // of its record, counted with the entry's events
+  string reason = 3 [(paddock.values) = "body_too_large|headers_too_large"];
+  int64 bytes = 4; // of what is over the limit, as far as it was read
+}
+
+message AgentInboxDroppedData {
+  string name = 1;
+  int64 count = 2;
+  string reason = 3 [(paddock.values) = "removed|expired|overflow|superseded"];
+}
+
+// changes is keyed by metadata key.
+message AgentMetadataUpdatedData {
+  map<string, FieldChange> changes = 1;
+}
+
+// SessionLifecycleCreatedData carries the session's harness, fixed for its
+// life, and its own config; never its system prompt.
+message SessionLifecycleCreatedData {
+  string harness = 1;
+  LayerConfig config = 2;
+  google.protobuf.Struct metadata = 3;
+  optional string external_id = 4;
+  optional string cwd = 5;
+}
+
+message SessionLifecycleDeletedData {}
+
+// SessionConfigUpdatedData is the session's own config before and after a
+// change, each whole.
+message SessionConfigUpdatedData {
+  reserved 1;
+  // From names a skill without its files.
+  LayerConfig from = 2;
+  LayerConfig to = 3;
+}
+
+// SessionConfigAppliedData is the config that the session's harness has now:
+// everything in config but what it refused. It names a skill without its
+// files.
+message SessionConfigAppliedData {
+  reserved 1, 2;
+  // Commit is the version of the agent's directory the session runs from
+  // here on.
+  string commit = 3;
+  // Config is the agent's config at that version, with the session's own on
+  // top.
+  Config config = 4;
+  // Had is what the harness had where it was not as config says, by its path
+  // in Config: a field's name, such as model, or a list's and an entry's
+  // name, such as mcpServers.github. Null when it had nothing there. Empty
+  // when nothing had to change.
+  map<string, google.protobuf.Value> had = 5;
+  // Refused says why the harness did not take a setting, by path.
+  map<string, string> refused = 6;
+}
+
+// changes is keyed by metadata key.
+message SessionMetadataUpdatedData {
+  map<string, FieldChange> changes = 1;
+}
+
+message SessionThreadStartedData {
+  reserved 4;
+  string kind = 1 [(paddock.values) = "main|subagent|workflow|workflow_agent"];
+  optional string harness_session_id = 2;
+  optional string parent_thread_id = 3;
+  // SpawnedBy is the tool call that spawned the thread. Null when none did.
+  optional MessageRef spawned_by = 9;
+  optional string agent_type = 5;
+  optional string description = 6;
+  optional string prompt = 7;
+  optional bool background = 8;
+}
+
+message SessionThreadEndedData {
+  string outcome = 1 [(paddock.values) = "completed|failed|stopped"];
+}
+
+// SessionThreadKilledData says that the child thread (thread_id), and its open
+// turn (turn_id, unset for a thread with no turn), is gone although the
+// harness reported no end. It is not an end: a later end event wins.
+message SessionThreadKilledData {
+  string reason = 1 [(paddock.values) = "not_running"];
+}
+
+message SessionTurnStartedData {
+  reserved 5;
+  optional string origin = 1 [(paddock.values) = "user|harness|system"];
+  repeated Trigger triggers = 2;
+  optional string harness_turn_id = 3;
+  optional string continues = 4;
+  // Via is the tool call that gave a child thread this turn. Null when none
+  // did.
+  optional MessageRef via = 6;
+}
+
+message Trigger {
+  string kind = 1 [(paddock.values) = "thread|task"];
+  string id = 2;
+  string outcome = 3 [(paddock.values) = "completed|failed|stopped"];
+}
+
+message SessionTurnEndedData {
+  reserved 3, 5;
+  string outcome = 1 [(paddock.values) = "completed|stopped|failed|interrupted"];
+  optional string reason = 2; // the error type of a failed turn, or the interrupt cause
+  // Error is what a session.error.raised of the turn said. A failed turn
+  // always has the one it failed with.
+  optional HarnessError error = 6;
+  optional TurnStats summary = 4;
+}
+
+// TurnStats is what the harness reports of a turn at its end.
+message TurnStats {
+  Usage usage = 1;
+  optional double cost_usd = 2;
+  optional string stop_reason = 3;
+  optional int64 round_trips = 4;
+  optional int64 duration_ms = 5;
+  optional ContextUsage context = 6;
+}
+
+// SessionRunEndedData is one harness run inside a main-thread turn: Claude
+// Code's result line. Each field is unset (null) when the harness does not
+// report it, subtype excepted.
+message SessionRunEndedData {
+  string subtype = 1;
+  optional bool is_error = 2;
+  optional string text = 3;
+  optional Usage usage = 4;
+  optional double cost_usd = 5;
+  optional int64 duration_ms = 6;
+}
+
+// SessionModelMessageStoppedData is the harness's stop reason for one
+// model message in this turn. It can arrive before or after the last block.
+message SessionModelMessageStoppedData {
+  string model_message_id = 1;
+  string stop_reason = 2;
+}
+
+message SessionTaskStartedData {
+  string task_id = 1;
+  string kind = 2 [(paddock.values) = "shell|monitor|other"];
+  optional string command = 3;
+  optional string description = 4;
+}
+
+message SessionTaskEndedData {
+  string task_id = 1;
+  string outcome = 2 [(paddock.values) = "completed|failed|stopped"];
+  optional int64 exit_code = 3;
+  optional TaskOutput output = 4;
+}
+
+// SessionTaskKilledData says that the task is gone although the harness
+// reported no end. It is not an end: a later session.task.ended wins.
+message SessionTaskKilledData {
+  string task_id = 1;
+  string reason = 2 [(paddock.values) = "not_running"];
+}
+
+message SessionContextCompactedData {
+  string trigger = 1 [(paddock.values) = "auto|manual"];
+  optional int64 tokens_before = 2;
+  optional int64 tokens_after = 3;
+}
+
+message SessionErrorRaisedData {
+  reserved 6;
+  string type = 1 [(paddock.values) = "model_unavailable|rate_limited|auth_failed|context_too_long|harness_failed"];
+  string message = 2;
+  // Retrying is true when the harness tries again by itself.
+  bool retrying = 3;
+  optional int64 attempt = 4;
+  optional int64 http_status = 5;
+}
+
+message SessionHarnessChangedData {
+  HarnessSections sections = 1;
+}
+
+// HarnessSections leaves each section out of the JSON when it is unset.
+message HarnessSections {
+  optional string model = 1 [(paddock.omit_unset) = true];
+  optional LiveMCPServerList mcp_servers = 2 [(paddock.omit_unset) = true];
+  optional LiveSkillList skills = 3 [(paddock.omit_unset) = true];
+  optional LivePluginList plugins = 4 [(paddock.omit_unset) = true];
+  optional string effort = 5 [(paddock.omit_unset) = true];
+}
+
+message SessionHarnessEmittedData {
+  string raw_type = 1;
+  google.protobuf.Struct raw = 2;
+}
+
+message SessionQuestionAskedData {
+  repeated Question questions = 1; // at least one, answered together
+}
+
+// SessionQuestionAnsweredData answers the request whose
+// session.question.asked has the id question_id; answers is keyed by
+// question id. message_id is the answer request's message id; unset for a
+// timeout.
+message SessionQuestionAnsweredData {
+  string question_id = 1;
+  string by = 2 [(paddock.values) = "user|dismissed|timeout"];
+  map<string, QuestionAnswer> answers = 3;
+  optional string message_id = 4 [(paddock.omit_unset) = true];
+}
+
+message MessageQueuedData {
+  Message message = 1;
+}
+
+message MessageAcceptedData {
+  string message_id = 1;
+  // Deliveries are how each of the message's attachments reached the
+  // harness, in the attachments' order: native, path or unavailable.
+  repeated string deliveries = 2 [(paddock.omit_unset) = true];
+}
+
+message MessageCancelledData {
+  string message_id = 1;
+  string reason = 2 [(paddock.values) = "stopped"];
+}
+
+// MessageCreatedData is a message of the harness. A text or a reasoning that
+// was cut off is one too, right before the event that cut it: only a complete
+// one is finished.
+message MessageCreatedData {
+  Message message = 1;
+  // State is superseded for a text or a reasoning that the harness begins
+  // again after an error, and unfinished for one that its turn's end cut off,
+  // each with its text so far. It is complete for every other message.
+  string state = 4 [(paddock.values) = "complete|superseded|unfinished"];
+  // ModelMessageId identifies one model message within this turn, if known.
+  optional string model_message_id = 2;
+  // BlockIndex is the zero-based source block index, if known. It may skip values.
+  optional int64 block_index = 3;
+}
+
+message MessagePartialData {
+  string message_id = 1;
+  string kind = 2 [(paddock.values) = "assistant.text|assistant.reason"];
+  string text = 3;
+  optional string model_message_id = 4;
+  optional int64 block_index = 5;
+}
+
+message MessageProgressData {
+  string call_id = 1;
+  string text = 2;
+}

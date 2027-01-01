@@ -1,0 +1,1430 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The routes of the public HTTP API. Every request carries Authorization:
+// Bearer with a deployment credential or a client token, unless its service
+// says otherwise.
+// A write with a deployment credential may carry a Paddock-Author header that
+// names the person it is made for; a request with a client token carries none.
+// Every response has a Request-Id header. Every write accepts an
+// Idempotency-Key header and replays its stored result on a retry, unless its
+// route stores no receipt or takes a message id instead.
+syntax = "proto3";
+
+package paddock.public.v1;
+
+import "google/api/annotations.proto";
+import "google/api/httpbody.proto";
+import "google/protobuf/empty.proto";
+import "paddock/options.proto";
+import "paddock/public/v1/resources.proto";
+import "paddock/public/v1/sandbox.proto";
+import "paddock/public/v1/view.proto";
+
+// Agents are the project's agents, each with one sandbox, one workspace and
+// one event log.
+service Agents {
+  // CreateAgent creates an agent from a template version, or bare. Every
+  // secret the version lists needs a value in the request: 400
+  // invalid_request whose details.missing names those without one.
+  // Naming an SSH sandbox provider another agent uses is 409
+  // conflict(sandbox_provider_in_use) with details.agentId.
+  rpc CreateAgent(CreateAgentProjectRequest) returns (Agent) {
+    option (paddock.route) = {action: "agents.write", sdk: "project.agents.create"};
+    option (google.api.http) = {
+      post: "/v1/projects/{project_id}/agents"
+      body: "body"
+    };
+  }
+  // ListAgents lists the project's agents, newest first.
+  rpc ListAgents(ListAgentsRequest) returns (AgentPage) {
+    option (paddock.route) = {action: "agents.read", sdk: "project.agents.list"};
+    option (google.api.http) = {get: "/v1/projects/{project_id}/agents"};
+  }
+  // GetAgent reads an agent, with its sandbox's state now.
+  rpc GetAgent(GetAgentRequest) returns (Agent) {
+    option (paddock.route) = {action: "agents.read", grant: "*", sdk: "agent.get"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}"};
+  }
+  // WatchAgent streams the agent: a snapshot of the agent alone, or the
+  // changes after since, then synced, then the agent and its agent-level
+  // markers as they change. A comment line is sent at an interval, 15
+  // seconds by default.
+  rpc WatchAgent(WatchAgentRequest) returns (stream AgentWatchFrame) {
+    option (paddock.route) = {action: "agents.read", grant: "*"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/watch"};
+  }
+  // GetAgentHarnesses reads what a new session of each harness would offer
+  // on the agent: the commands and subagents its harness probe last read
+  // in the agent's workspace with the agent's config. It never wakes the
+  // sandbox and never asks the daemon. Any token that reaches the agent
+  // reads it.
+  rpc GetAgentHarnesses(GetAgentHarnessesRequest) returns (AgentHarnesses) {
+    option (paddock.route) = {action: "agents.read", grant: "*", sdk: "agent.harnesses"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/harnesses"};
+  }
+  // UpdateAgent changes the agent's metadata, its sandbox provider, its
+  // idle sleep and whether it may change itself. A request that is refused
+  // changes nothing. Naming an SSH sandbox provider another agent uses is
+  // 409 conflict(sandbox_provider_in_use) with details.agentId.
+  rpc UpdateAgent(UpdateAgentAgentRequest) returns (Agent) {
+    option (paddock.route) = {action: "agents.write", sdk: "agent.update"};
+    option (google.api.http) = {
+      patch: "/v1/agents/{agent_id}"
+      body: "body"
+    };
+  }
+  // DeleteAgent deletes an agent, its sandbox and its log. The sandbox is
+  // deleted in the background; until then it is one of its instance's
+  // orphans.
+  rpc DeleteAgent(DeleteAgentRequest) returns (google.protobuf.Empty) {
+    option (paddock.route) = {action: "agents.delete", sdk: "agent.delete"};
+    option (google.api.http) = {delete: "/v1/agents/{agent_id}"};
+  }
+  // GetAgentConfig reads the agent's config: its live version's.
+  rpc GetAgentConfig(GetAgentConfigRequest) returns (ConfigLayers) {
+    option (paddock.route) = {action: "agents.read"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/config"};
+  }
+  // UpdateAgentConfig commits a change of the config: the fields and the
+  // entries that the patch gives. 404 when it turns an entry on or off that
+  // the agent does not have.
+  rpc UpdateAgentConfig(UpdateAgentConfigRequest) returns (ConfigLayers) {
+    option (paddock.route) = {action: "agents.write"};
+    option (google.api.http) = {
+      patch: "/v1/agents/{agent_id}/config"
+      body: "body"
+    };
+  }
+  // RecreateSandbox replaces a lost sandbox with an empty one. 409
+  // conflict(not_lost) while the sandbox is not lost.
+  rpc RecreateSandbox(RecreateSandboxRequest) returns (google.protobuf.Empty) {
+    option (paddock.route) = {action: "agents.write", sdk: "agent.recreateSandbox"};
+    option (google.api.http) = {post: "/v1/agents/{agent_id}/sandbox/recreate"};
+  }
+  // ForkAgent makes a new agent in the same project from this one, and
+  // returns it once it is claimed. Afterwards this agent's sandbox is
+  // stopped, every process ending with no memory kept, and copied. The new
+  // agent gets this agent's directory with its whole history but no inbox
+  // entries, its secrets, its metadata and every session under a new id,
+  // and its first sandbox gets this agent's /home/user. Until its log is
+  // copied, writes to it are 503 unavailable(forking). Its sandbox is
+  // sleeping until the copy is in: then awake, or lost with the reason. 409
+  // conflict(sandbox_lost) while this agent's sandbox is lost; 503
+  // unavailable(busy) while another operation holds it.
+  rpc ForkAgent(ForkAgentRequest) returns (Agent) {
+    option (paddock.route) = {action: "agents.write", sdk: "agent.fork"};
+    option (google.api.http) = {
+      post: "/v1/agents/{agent_id}/fork"
+      body: "body"
+    };
+  }
+  // ListAgentSecrets lists the agent's secrets, never their values.
+  rpc ListAgentSecrets(ListAgentSecretsRequest) returns (SecretInfoPage) {
+    option (paddock.route) = {action: "agents.read", sdk: "agent.secrets.list"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/secrets"};
+  }
+  // SetAgentSecret sets one of the agent's secrets, replacing its value and
+  // its hosts. A value its headers cannot carry is 400 invalid_request. An
+  // awake sandbox gets the change at once.
+  rpc SetAgentSecret(SetAgentSecretRequest) returns (SecretInfo) {
+    option (paddock.route) = {action: "agents.write", sdk: "agent.secrets.set"};
+    option (google.api.http) = {
+      put: "/v1/agents/{agent_id}/secrets/{secret}"
+      body: "body"
+    };
+  }
+  // DeleteAgentSecret deletes one of the agent's secrets, whether
+  // paddock.yaml lists its name or not.
+  rpc DeleteAgentSecret(DeleteAgentSecretRequest) returns (google.protobuf.Empty) {
+    option (paddock.route) = {action: "agents.write", sdk: "agent.secrets.delete"};
+    option (google.api.http) = {delete: "/v1/agents/{agent_id}/secrets/{secret}"};
+  }
+}
+
+// Commits are the versions of an agent's directory, which holds its whole
+// definition. The agent's own commits and the developer's go through the
+// same checks. They work while the sandbox sleeps; only a commit that
+// changes an inbox function or its packages wakes it, to load them.
+service Commits {
+  // ListCommits lists the commits that were the agent's live version, newest
+  // first.
+  rpc ListCommits(ListCommitsRequest) returns (AgentCommitPage) {
+    option (paddock.route) = {action: "agents.read", sdk: "agent.commits.list"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/commits"};
+  }
+  // GetCommit reads a commit, by its id or at least the first 7 characters of
+  // it, with what it changed.
+  rpc GetCommit(GetCommitRequest) returns (AgentCommitDetail) {
+    option (paddock.route) = {action: "agents.read", sdk: "agent.commits.get"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/commits/{commit}"};
+  }
+  // CreateCommit changes files of the agent's directory, or reverts a commit,
+  // on top of the live version, and makes the result live. A commit that
+  // changes an inbox function or its packages wakes the sandbox and is
+  // answered once they are loaded there. One that fails a check is 400
+  // invalid_request, its message is what the agent would read, and nothing
+  // changes. 409 conflict(behind) when parent is not the live version,
+  // conflict(revert) when a later commit changed the same place, and
+  // conflict(sandbox_lost) or 503 unavailable(sandbox) when a function has to
+  // be loaded and the sandbox cannot.
+  rpc CreateCommit(CreateCommitAgentRequest) returns (AgentCommit) {
+    option (paddock.route) = {
+      long: true
+      max_body: 5242880
+      action: "agents.write"
+      sdk: "agent.commits.create"
+    };
+    option (google.api.http) = {
+      post: "/v1/agents/{agent_id}/commits"
+      body: "body"
+    };
+  }
+  // ListDefinitionFiles lists the files of the live version, by path.
+  rpc ListDefinitionFiles(ListDefinitionFilesRequest) returns (DefinitionFilePage) {
+    option (paddock.route) = {action: "agents.read", sdk: "agent.definition.list"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/definition"};
+  }
+  // ReadDefinitionFile reads a file of the live version.
+  rpc ReadDefinitionFile(ReadDefinitionFileRequest) returns (google.api.HttpBody) {
+    option (paddock.route) = {action: "agents.read"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/definition/{path=**}"};
+  }
+}
+
+// Templates are the project's templates, published as numbered, immutable
+// versions.
+service Templates {
+  // CreateTemplateVersion uploads a bundle as the template's next version.
+  // A bundle with the same files as the latest version returns that
+  // version as it is, with its own message.
+  rpc CreateTemplateVersion(CreateTemplateVersionRequest) returns (CreateVersionResponse) {
+    option (paddock.route) = {action: "templates.write"};
+    option (google.api.http) = {
+      post: "/v1/projects/{project_id}/templates/{name}/versions"
+      body: "*"
+    };
+  }
+  // ListTemplates lists the project's templates.
+  rpc ListTemplates(ListTemplatesRequest) returns (TemplatePage) {
+    option (paddock.route) = {action: "templates.read", sdk: "project.templates.list"};
+    option (google.api.http) = {get: "/v1/projects/{project_id}/templates"};
+  }
+  // GetTemplate reads a template's latest version.
+  rpc GetTemplate(GetTemplateRequest) returns (Template) {
+    option (paddock.route) = {action: "templates.read", sdk: "project.templates.get"};
+    option (google.api.http) = {get: "/v1/projects/{project_id}/templates/{name}"};
+  }
+  // ListTemplateVersions lists a template's versions.
+  rpc ListTemplateVersions(ListTemplateVersionsRequest) returns (TemplateVersionPage) {
+    option (paddock.route) = {action: "templates.read", sdk: "project.templates.listVersions"};
+    option (google.api.http) = {get: "/v1/projects/{project_id}/templates/{name}/versions"};
+  }
+  // GetTemplateVersion reads one version of a template.
+  rpc GetTemplateVersion(GetTemplateVersionRequest) returns (TemplateVersion) {
+    option (paddock.route) = {action: "templates.read", sdk: "project.templates.getVersion"};
+    option (google.api.http) = {get: "/v1/projects/{project_id}/templates/{name}/versions/{version}"};
+  }
+  // ListTemplateVersionFiles lists the files of a version, by path.
+  rpc ListTemplateVersionFiles(ListTemplateVersionFilesRequest) returns (DefinitionFilePage) {
+    option (paddock.route) = {action: "templates.read", sdk: "project.templates.listFiles"};
+    option (google.api.http) = {get: "/v1/projects/{project_id}/templates/{name}/versions/{version}/definition"};
+  }
+  // ReadTemplateVersionFile reads a file of a version.
+  rpc ReadTemplateVersionFile(ReadTemplateVersionFileRequest) returns (google.api.HttpBody) {
+    option (paddock.route) = {action: "templates.read"};
+    option (google.api.http) = {get: "/v1/projects/{project_id}/templates/{name}/versions/{version}/definition/{path=**}"};
+  }
+  // DeleteTemplate deletes a template and every version of it. The agents
+  // made from it keep their directories. Its version numbers are never used
+  // again.
+  rpc DeleteTemplate(DeleteTemplateRequest) returns (google.protobuf.Empty) {
+    option (paddock.route) = {action: "templates.write", sdk: "project.templates.delete"};
+    option (google.api.http) = {delete: "/v1/projects/{project_id}/templates/{name}"};
+  }
+  // DeleteTemplateVersion deletes one version; deleting the last one
+  // deletes the template. The agents made from it keep their directories.
+  rpc DeleteTemplateVersion(DeleteTemplateVersionRequest) returns (google.protobuf.Empty) {
+    option (paddock.route) = {action: "templates.write", sdk: "project.templates.deleteVersion"};
+    option (google.api.http) = {delete: "/v1/projects/{project_id}/templates/{name}/versions/{version}"};
+  }
+  // ListModels lists the models of the deployment's model providers and of
+  // the project's, which every harness runs. It needs a deployment
+  // credential; a client token reads the same catalog through an agent.
+  rpc ListModels(ListModelsRequest) returns (ModelPage) {
+    option (paddock.route) = {action: "providers.read", sdk: "project.models.list"};
+    option (google.api.http) = {get: "/v1/projects/{project_id}/models"};
+  }
+  // ListAgentModels lists the model catalog of the agent's project: the
+  // models of the deployment's model providers and of the project's, which
+  // every harness runs. Any token that reaches the agent reads it.
+  rpc ListAgentModels(ListAgentModelsRequest) returns (ModelPage) {
+    option (paddock.route) = {action: "agents.read", grant: "*", sdk: "agent.models.list"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/models"};
+  }
+}
+
+// Sessions are an agent's harness conversations.
+service Sessions {
+  // CreateSession creates a session, with or without its first message. The
+  // request must name a harness when the agent's live version names none.
+  // A create with a message is a message write: its message id makes it
+  // safe to retry, and it takes no Idempotency-Key and stores no receipt.
+  // A create without a message takes an Idempotency-Key.
+  // The files of its message are written before, with WriteFirstAttachment.
+  rpc CreateSession(CreateSessionAgentRequest) returns (CreateSessionResult) {
+    option (paddock.route) = {optional_body: true, action: "agents.send", grant: "sessions:manage"};
+    option (google.api.http) = {
+      post: "/v1/agents/{agent_id}/sessions"
+      body: "body"
+    };
+  }
+  // ListSessions lists the project's sessions that are not deleted, across
+  // the given agents or every agent of the project, newest first by
+  // creation or by latest activity, each with its summary, in one page
+  // sequence. It needs a deployment credential.
+  rpc ListSessions(ListSessionsRequest) returns (SessionPage) {
+    option (paddock.route) = {action: "agents.read", sdk: "project.sessions.list"};
+    option (google.api.http) = {get: "/v1/projects/{project_id}/sessions"};
+  }
+  // ListAgentSessions lists one agent's sessions that are not deleted, newest
+  // first by creation or by latest activity, each with its summary. A token
+  // narrowed to a session lists only that session.
+  rpc ListAgentSessions(ListAgentSessionsRequest) returns (SessionPage) {
+    option (paddock.route) = {action: "agents.read", grant: "*", sdk: "agent.sessions.list"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/sessions"};
+  }
+  // WatchAgentSessions streams one agent's sessions, newest first, then
+  // synced, then each change as it happens. With since it begins with each
+  // session that changed after it. A comment line is sent at an interval, 15
+  // seconds by default. A token narrowed to a session sees only that session.
+  rpc WatchAgentSessions(WatchAgentSessionsRequest) returns (stream SessionsWatchFrame) {
+    option (paddock.route) = {action: "agents.read", grant: "*"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/sessions/watch"};
+  }
+  // GetSession reads a session resource, its summary included. A deleted
+  // session is read with deleted true.
+  rpc GetSession(GetSessionRequest) returns (Session) {
+    option (paddock.route) = {action: "agents.read", grant: "*", sdk: "session.get"};
+    option (google.api.http) = {get: "/v1/sessions/{session_id}"};
+  }
+  // GetSessionView reads the session with one consistent snapshot of its
+  // view.
+  rpc GetSessionView(GetSessionViewRequest) returns (SessionSnapshot) {
+    option (paddock.route) = {action: "agents.read", grant: "*", sdk: "session.view"};
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/view"};
+  }
+  // GetSessionHistory reads one page of a thread's turns, oldest first, each
+  // whole, with the markers of the page. The first page is the thread's
+  // newest, and its nextCursor reads the one before it.
+  rpc GetSessionHistory(GetSessionHistoryRequest) returns (TurnPage) {
+    option (paddock.route) = {action: "agents.read", grant: "*", sdk: "session.history"};
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/history"};
+  }
+  // GetTurn reads one turn of the session, whole.
+  rpc GetTurn(GetTurnRequest) returns (Turn) {
+    option (paddock.route) = {action: "agents.read", grant: "*", sdk: "session.getTurn"};
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/turns/{turn_id}"};
+  }
+  // ListThreads pages through the session's child threads, newest first,
+  // whatever their state, without turns.
+  rpc ListThreads(ListThreadsRequest) returns (ThreadPage) {
+    option (paddock.route) = {action: "agents.read", grant: "*", sdk: "session.threads"};
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/threads"};
+  }
+  // ListTasks pages through the session's tasks, newest first, whatever
+  // their state.
+  rpc ListTasks(ListTasksRequest) returns (TaskPage) {
+    option (paddock.route) = {action: "agents.read", grant: "*", sdk: "session.tasks"};
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/tasks"};
+  }
+  // GetThread reads one thread of the session, without its turns.
+  rpc GetThread(GetThreadRequest) returns (Thread) {
+    option (paddock.route) = {action: "agents.read", grant: "*", sdk: "session.getThread"};
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/threads/{thread_id}"};
+  }
+  // GetTask reads one task of the session.
+  rpc GetTask(GetTaskRequest) returns (Task) {
+    option (paddock.route) = {action: "agents.read", grant: "*", sdk: "session.getTask"};
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/tasks/{task_id}"};
+  }
+  // ReadAttachment reads one attachment of one of the session's inputs,
+  // ranged with a Range header like ReadFile. Any credential that reads
+  // the session may read it; it wakes a sleeping sandbox. 404 when the
+  // message is not the session's, has no such attachment or the file is
+  // gone; 409 conflict (attachment_changed) when the file's content is no
+  // longer the content sent.
+  rpc ReadAttachment(ReadAttachmentRequest) returns (google.api.HttpBody) {
+    option (paddock.route) = {action: "agents.read", grant: "*"};
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/messages/{message_id}/attachments/{name}"};
+  }
+  // WatchSession streams the session's view: a snapshot, or the changes
+  // after since, then synced, then each change as it happens. A comment
+  // line is sent at an interval, 15 seconds by default.
+  rpc WatchSession(WatchSessionRequest) returns (stream SessionWatchFrame) {
+    option (paddock.route) = {action: "agents.read", grant: "*"};
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/watch"};
+  }
+  // UpdateSession merges metadata into the session's; a key set to null is
+  // removed.
+  rpc UpdateSession(UpdateSessionRequest) returns (Session) {
+    option (paddock.route) = {action: "agents.send", grant: "sessions:manage", sdk: "session.update"};
+    option (google.api.http) = {
+      patch: "/v1/sessions/{session_id}"
+      body: "body"
+    };
+  }
+  // GetSessionConfig reads the agent's config, the session's own, and the
+  // two merged.
+  rpc GetSessionConfig(GetSessionConfigRequest) returns (ConfigLayers) {
+    option (paddock.route) = {action: "agents.read", grant: "*"};
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/config"};
+  }
+  // UpdateSessionConfig changes the session's own config: the fields and the
+  // entries that the patch gives. What it removes, the agent's applies again.
+  // An entry that only the agent has is turned on or off for the session. 404
+  // when neither has it.
+  rpc UpdateSessionConfig(UpdateSessionConfigRequest) returns (ConfigLayers) {
+    option (paddock.route) = {action: "agents.send", grant: "sessions:manage"};
+    option (google.api.http) = {
+      patch: "/v1/sessions/{session_id}/config"
+      body: "body"
+    };
+  }
+  // DeleteSession deletes a session: its harness closes, its watches end with
+  // deleted, and its external id is free again. Its log stays, and it is
+  // still read by its id. A client token needs sessions:manage.
+  rpc DeleteSession(DeleteSessionRequest) returns (google.protobuf.Empty) {
+    option (paddock.route) = {action: "agents.send", grant: "sessions:manage", sdk: "session.delete"};
+    option (google.api.http) = {delete: "/v1/sessions/{session_id}"};
+  }
+}
+
+// Messages are sends to a session, stops of its running turn, its child
+// threads and its tasks, and compactions of its context.
+service Messages {
+  // Send queues a user.text message for an existing session; it never
+  // creates one.
+  // The files of a message are written before it, with WriteAttachment.
+  rpc Send(SendSessionRequest) returns (SendReceipt) {
+    option (paddock.route) = {by_message_id: true, action: "agents.send", grant: "sessions:send"};
+    option (google.api.http) = {
+      post: "/v1/sessions/{session_id}/messages"
+      body: "body"
+    };
+  }
+  // WriteAttachment writes a file for a message that is sent after it, under
+  // the message id that the message will have. The file is the request's
+  // bytes, at most 20 MiB, and its media type their Content-Type. It goes to
+  // /home/user/workspace/.paddock/attachments/<message id>/<name>, waking a
+  // sleeping sandbox and waiting for it: 409 conflict(sandbox_lost) when the
+  // sandbox is lost, 503 unavailable when it does not wake, 507
+  // insufficient_storage when the workspace is full. Written again, the file
+  // is replaced whole, until the message is sent. From then on the same file
+  // gets the same answer, and another one 409 conflict(message_id_exists).
+  rpc WriteAttachment(WriteAttachmentRequest) returns (WrittenAttachment) {
+    option (paddock.route) = {no_receipt: true, long: true, action: "agents.send", grant: "sessions:send"};
+    option (google.api.http) = {
+      put: "/v1/sessions/{session_id}/messages/{message_id}/attachments/{name}"
+      body: "body"
+    };
+  }
+  // WriteFirstAttachment is WriteAttachment for the first message of a
+  // session that is created after it.
+  rpc WriteFirstAttachment(WriteFirstAttachmentRequest) returns (WrittenAttachment) {
+    option (paddock.route) = {no_receipt: true, long: true, action: "agents.send", grant: "sessions:manage"};
+    option (google.api.http) = {
+      put: "/v1/agents/{agent_id}/messages/{message_id}/attachments/{name}"
+      body: "body"
+    };
+  }
+  // Stop sends a user.stop message. Without a target it ends the main
+  // thread's running turn and cancels the session's queued messages; with
+  // one it stops that child thread or task only, and a target that is not
+  // running makes the stop a no-op.
+  rpc Stop(StopSessionRequest) returns (SendReceipt) {
+    option (paddock.route) = {
+      optional_body: true
+      by_message_id: true
+      action: "agents.send"
+      grant: "sessions:send"
+      sdk: "session.stop"
+    };
+    option (google.api.http) = {
+      post: "/v1/sessions/{session_id}/stop"
+      body: "body"
+    };
+  }
+  // Compact sends a user.compact message: once the main thread is idle, it
+  // runs as its own turn that compacts the conversation's context.
+  rpc Compact(CompactSessionRequest) returns (SendReceipt) {
+    option (paddock.route) = {
+      optional_body: true
+      by_message_id: true
+      action: "agents.send"
+      grant: "sessions:send"
+      sdk: "session.compact"
+    };
+    option (google.api.http) = {
+      post: "/v1/sessions/{session_id}/compact"
+      body: "body"
+    };
+  }
+}
+
+// Questions are the question requests a harness asks a person.
+service Questions {
+  // AnswerQuestion answers or dismisses a pending question request. The
+  // receipt confirms only that the answer was recorded; the question's new
+  // state is on the session's watch. A request that is no longer pending is
+  // 409 conflict(question_not_pending), unless the answer repeats the message id that
+  // answered it, which is a retry and writes nothing.
+  rpc AnswerQuestion(AnswerSessionRequest) returns (SendReceipt) {
+    option (paddock.route) = {by_message_id: true, action: "agents.send", grant: "sessions:send", sdk: "session.answer"};
+    option (google.api.http) = {
+      post: "/v1/sessions/{session_id}/questions/{question_id}/answer"
+      body: "body"
+    };
+  }
+}
+
+// Events are the agent's log: pages and the stream.
+service Events {
+  // ListEvents reads a page of the agent's log, forward after a seq or
+  // backward before one.
+  rpc ListEvents(ListEventsRequest) returns (EventPage) {
+    option (paddock.route) = {action: "agents.read"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/events"};
+  }
+  // Stream replays the stored events after a seq, or after the Last-Event-ID
+  // header, which wins, and then continues live. A comment line is sent
+  // at an interval, 15 seconds by default.
+  rpc Stream(StreamRequest) returns (stream StreamFrame) {
+    option (paddock.route) = {action: "agents.read"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/stream"};
+  }
+  // ListSessionEvents reads a page of one session's view of the log: the
+  // agent's route with session set to it.
+  rpc ListSessionEvents(ListSessionEventsRequest) returns (EventPage) {
+    option (paddock.route) = {action: "agents.read"};
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/events"};
+  }
+  // StreamSession follows one session's view of the log: the agent's
+  // stream with session set to it.
+  rpc StreamSession(StreamSessionRequest) returns (stream StreamFrame) {
+    option (paddock.route) = {action: "agents.read"};
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/stream"};
+  }
+}
+
+// Files are the agent's sandbox files. A file operation wakes a sleeping
+// sandbox.
+service Files {
+  // ListFiles lists a directory.
+  rpc ListFiles(ListFilesRequest) returns (FileEntryPage) {
+    option (paddock.route) = {no_receipt: true, action: "agents.files.read", grant: "files:read"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/files"};
+  }
+  // ReadFile reads a file's bytes, ranged with a Range header. A range
+  // outside the file is 416 range_not_satisfiable.
+  rpc ReadFile(ReadFileRequest) returns (google.api.HttpBody) {
+    option (paddock.route) = {no_receipt: true, action: "agents.files.read", grant: "files:read"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/files/{path=**}"};
+  }
+  // WriteFile replaces a file with the request's bytes. A full workspace is
+  // 507 insufficient_storage.
+  rpc WriteFile(WriteFileRequest) returns (FileEntry) {
+    option (paddock.route) = {no_receipt: true, action: "agents.files.write", grant: "files:write"};
+    option (google.api.http) = {
+      put: "/v1/agents/{agent_id}/files/{path=**}"
+      body: "body"
+    };
+  }
+  // DeleteFile deletes a file or a directory.
+  rpc DeleteFile(DeleteFileRequest) returns (google.protobuf.Empty) {
+    option (paddock.route) = {no_receipt: true, action: "agents.files.write", grant: "files:write"};
+    option (google.api.http) = {delete: "/v1/agents/{agent_id}/files/{path=**}"};
+  }
+}
+
+// Sandbox holds the sandbox primitives: exec, terminals and file watch.
+service Sandbox {
+  // Exec runs a command and streams its output and last its exit. Closing
+  // the connection kills the command; the end of the client token that began
+  // it does not.
+  rpc Exec(ExecAgentRequest) returns (stream ExecFrame) {
+    option (paddock.route) = {no_receipt: true, action: "agents.sandbox", grant: "terminal"};
+    option (google.api.http) = {
+      post: "/v1/agents/{agent_id}/exec"
+      body: "body"
+    };
+  }
+  // OpenTerminal opens a terminal with the client's id. Opening an id
+  // that exists with the same request returns it; with another request it
+  // is 409 conflict(terminal_exists).
+  rpc OpenTerminal(OpenTerminalAgentRequest) returns (Terminal) {
+    option (paddock.route) = {no_receipt: true, action: "agents.sandbox", grant: "terminal", sdk: "agent.terminals.open"};
+    option (google.api.http) = {
+      put: "/v1/agents/{agent_id}/terminals/{terminal_id}"
+      body: "body"
+    };
+  }
+  // ListTerminals lists the agent's terminals. 503 unavailable(sleeping),
+  // not retryable, while the sandbox is not awake.
+  rpc ListTerminals(ListTerminalsRequest) returns (TerminalList) {
+    option (paddock.route) = {no_receipt: true, action: "agents.sandbox", grant: "terminal", sdk: "agent.terminals.list"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/terminals"};
+  }
+  // GetTerminal reads a terminal. 503 unavailable(sleeping), not
+  // retryable, while the sandbox is not awake.
+  rpc GetTerminal(GetTerminalRequest) returns (Terminal) {
+    option (paddock.route) = {no_receipt: true, action: "agents.sandbox", grant: "terminal", sdk: "agent.terminals.get"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/terminals/{terminal_id}"};
+  }
+  // AttachTerminal attaches to a terminal over a WebSocket with the
+  // subprotocol paddock.terminal.v1; a browser also offers its token as the
+  // subprotocol bearer.<token>. The server sends the last 1 MiB of output,
+  // then live output.
+  rpc AttachTerminal(stream TerminalClientFrame) returns (stream TerminalServerFrame) {
+    option (paddock.route) = {no_receipt: true, action: "agents.sandbox", grant: "terminal"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/terminals/{terminal_id}/attach"};
+  }
+  // CloseTerminal closes a terminal and ends its process.
+  rpc CloseTerminal(CloseTerminalRequest) returns (google.protobuf.Empty) {
+    option (paddock.route) = {no_receipt: true, action: "agents.sandbox", grant: "terminal", sdk: "agent.terminals.close"};
+    option (google.api.http) = {delete: "/v1/agents/{agent_id}/terminals/{terminal_id}"};
+  }
+  // WatchFiles streams the changes to the files under a path, with resync
+  // first and after each gap. It neither wakes the sandbox nor holds it
+  // awake.
+  rpc WatchFiles(WatchRequest) returns (stream WatchFrame) {
+    option (paddock.route) = {no_receipt: true, action: "agents.files.read", grant: "files:read"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/file-watch"};
+  }
+}
+
+// Inbox holds the agent's inbox entries and their events.
+service Inbox {
+  // ListInboxEntries lists the agent's inbox entries: a webhook with its URL,
+  // a schedule with its next run.
+  rpc ListInboxEntries(ListInboxEntriesRequest) returns (InboxEntryPage) {
+    option (paddock.route) = {action: "agents.read", sdk: "agent.inbox.list"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/inbox"};
+  }
+  // ListInboxEvents lists an entry's events, newest first.
+  rpc ListInboxEvents(ListInboxEventsRequest) returns (InboxEventPage) {
+    option (paddock.route) = {action: "agents.read", sdk: "agent.inbox.events"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/inbox/{name}/events"};
+  }
+  // RerunInbox runs an entry's failed events again, or the one event named,
+  // whatever its status, and answers with the events it queued, in the order
+  // they run.
+  rpc RerunInbox(RerunInboxAgentRequest) returns (InboxEventList) {
+    option (paddock.route) = {optional_body: true, action: "agents.write", sdk: "agent.inbox.rerun"};
+    option (google.api.http) = {
+      post: "/v1/agents/{agent_id}/inbox/{name}/rerun"
+      body: "body"
+    };
+  }
+}
+
+// Tokens are client tokens, which an app's backend gives a browser.
+service Tokens {
+  // CreateToken creates a client token for 1 to 100 of the project's agents,
+  // or for one session, whose agent the server finds: exactly one of the
+  // two. It needs a deployment credential, and its value is returned only
+  // here.
+  rpc CreateToken(CreateTokenProjectRequest) returns (ClientToken) {
+    option (paddock.route) = {no_receipt: true, once: true, sdk: "project.tokens.create"};
+    option (google.api.http) = {
+      post: "/v1/projects/{project_id}/tokens"
+      body: "body"
+    };
+  }
+}
+
+// ModelProviders are the project's model providers. They take a deployment
+// credential.
+service ModelProviders {
+  // ListModelProviders lists the project's model providers by name.
+  rpc ListModelProviders(ListModelProvidersRequest) returns (ModelProviderPage) {
+    option (paddock.route) = {action: "providers.read", sdk: "project.modelProviders.list"};
+    option (google.api.http) = {get: "/v1/projects/{project_id}/model-providers"};
+  }
+  // CreateModelProvider verifies the key, then stores the provider. A name
+  // the project has is 409 conflict.
+  rpc CreateModelProvider(CreateModelProviderProjectRequest) returns (ModelProvider) {
+    option (paddock.route) = {action: "providers.write", sdk: "project.modelProviders.create"};
+    option (google.api.http) = {
+      post: "/v1/projects/{project_id}/model-providers"
+      body: "body"
+    };
+  }
+  // GetModelProvider reads a model provider.
+  rpc GetModelProvider(GetModelProviderRequest) returns (ModelProvider) {
+    option (paddock.route) = {action: "providers.read", sdk: "project.modelProviders.get"};
+    option (google.api.http) = {get: "/v1/projects/{project_id}/model-providers/{name}"};
+  }
+  // UpdateModelProvider changes a model provider. A new key or base URL is
+  // verified first. Removing a model that a template version or an agent
+  // names is 409 conflict.
+  rpc UpdateModelProvider(UpdateModelProviderProjectRequest) returns (ModelProvider) {
+    option (paddock.route) = {action: "providers.write", sdk: "project.modelProviders.update"};
+    option (google.api.http) = {
+      patch: "/v1/projects/{project_id}/model-providers/{name}"
+      body: "body"
+    };
+  }
+  // DeleteModelProvider deletes a model provider. While a template version or
+  // an agent names one of its models it is 409 conflict.
+  rpc DeleteModelProvider(DeleteModelProviderRequest) returns (google.protobuf.Empty) {
+    option (paddock.route) = {action: "providers.write", sdk: "project.modelProviders.delete"};
+    option (google.api.http) = {delete: "/v1/projects/{project_id}/model-providers/{name}"};
+  }
+  // TestModelProvider verifies the stored key and records the outcome as
+  // the provider's status.
+  rpc TestModelProvider(TestModelProviderRequest) returns (ProviderTest) {
+    option (paddock.route) = {optional_body: true, action: "providers.write", sdk: "project.modelProviders.test"};
+    option (google.api.http) = {
+      post: "/v1/projects/{project_id}/model-providers/{name}/test"
+      body: "body"
+    };
+  }
+}
+
+// SandboxProviders are the project's sandbox provider instances. They take
+// a deployment credential.
+service SandboxProviders {
+  // CreateSandboxProvider adds an instance, once a call to its backend has
+  // shown that the configuration works. A name another instance of the
+  // project has is 409 conflict(name_exists).
+  rpc CreateSandboxProvider(CreateSandboxProviderProjectRequest) returns (SandboxProvider) {
+    option (paddock.route) = {action: "sandboxes.write", sdk: "project.sandboxProviders.create"};
+    option (google.api.http) = {
+      post: "/v1/projects/{project_id}/sandbox-providers"
+      body: "body"
+    };
+  }
+  // ListSandboxProviders lists the deployment's instances, in the order of
+  // its file, then the project's, newest first.
+  rpc ListSandboxProviders(ListSandboxProvidersRequest) returns (SandboxProviderPage) {
+    option (paddock.route) = {action: "sandboxes.read", sdk: "project.sandboxProviders.list"};
+    option (google.api.http) = {get: "/v1/projects/{project_id}/sandbox-providers"};
+  }
+  // GetSandboxProvider reads an instance, by the id of a project's or the
+  // name of a deployment's.
+  rpc GetSandboxProvider(GetSandboxProviderRequest) returns (SandboxProvider) {
+    option (paddock.route) = {action: "sandboxes.read", sdk: "project.sandboxProviders.get"};
+    option (google.api.http) = {get: "/v1/projects/{project_id}/sandbox-providers/{id}"};
+  }
+  // UpdateSandboxProvider changes an instance's name and configuration. A
+  // kind other than the instance's is 400 invalid_request, a name another
+  // instance of the project has is 409 conflict(name_exists), and a
+  // deployment's instance, which is read-only, is 403 forbidden.
+  rpc UpdateSandboxProvider(UpdateSandboxProviderProjectRequest) returns (SandboxProvider) {
+    option (paddock.route) = {action: "sandboxes.write", sdk: "project.sandboxProviders.update"};
+    option (google.api.http) = {
+      patch: "/v1/projects/{project_id}/sandbox-providers/{id}"
+      body: "body"
+    };
+  }
+  // DeleteSandboxProvider deletes an instance. While an agent that is not
+  // deleted names it or has its sandbox on it, it is 409
+  // conflict(sandbox_provider_in_use) and details.agentId names the agent.
+  // The sandboxes of deleted agents still on it, its orphans, are left where
+  // they are and no longer deleted. A deployment's instance, which is
+  // read-only, is 403 forbidden.
+  rpc DeleteSandboxProvider(DeleteSandboxProviderRequest) returns (google.protobuf.Empty) {
+    option (paddock.route) = {action: "sandboxes.write", sdk: "project.sandboxProviders.delete"};
+    option (google.api.http) = {delete: "/v1/projects/{project_id}/sandbox-providers/{id}"};
+  }
+}
+
+// Projects are the units of isolation. What an identity may do here is the
+// deployment's auth plugin's decision; a client token is 403 forbidden.
+service Projects {
+  // CreateProject creates an empty project.
+  rpc CreateProject(CreateProjectRequest) returns (Project) {
+    option (paddock.route) = {action: "projects.create", sdk: "projects.create"};
+    option (google.api.http) = {
+      post: "/v1/projects"
+      body: "*"
+    };
+  }
+  // ListProjects lists the projects the credential may use, newest first.
+  rpc ListProjects(ListProjectsRequest) returns (ProjectPage) {
+    option (paddock.route) = {sdk: "projects.list"};
+    option (google.api.http) = {get: "/v1/projects"};
+  }
+  // GetProject reads a project.
+  rpc GetProject(GetProjectRequest) returns (Project) {
+    option (paddock.route) = {sdk: "project.get"};
+    option (google.api.http) = {get: "/v1/projects/{project_id}"};
+  }
+  // UpdateProject renames a project.
+  rpc UpdateProject(UpdateProjectProjectRequest) returns (Project) {
+    option (paddock.route) = {action: "projects.update", sdk: "project.update"};
+    option (google.api.http) = {
+      patch: "/v1/projects/{project_id}"
+      body: "body"
+    };
+  }
+  // DeleteProject deletes an empty project: one with no agent that is not
+  // deleted, no template, no model provider and no sandbox provider
+  // instance. Any other is 409 conflict(project_not_empty), and
+  // details.contents names what it holds.
+  rpc DeleteProject(DeleteProjectRequest) returns (google.protobuf.Empty) {
+    option (paddock.route) = {action: "projects.delete", sdk: "project.delete"};
+    option (google.api.http) = {delete: "/v1/projects/{project_id}"};
+  }
+}
+
+// Usage is what paddock measured of the model calls and the sandbox time,
+// kept by the minute. A session's, an agent's and a project's are cut the same
+// way, by hour or day and by the fields that group names, into the same rows.
+// Reading it is the action usage.read; a client token reads an agent's or a
+// session's usage with the grant usage:read. An answer of more than 10,000
+// rows is 400 invalid_request whose details.field is from.
+service Usage {
+  // GetSessionUsage reads a session's usage, deleted sessions included; a call
+  // counts within seconds of its end. It has no sandbox time, which is the
+  // agent's. A client token needs usage:read; one narrowed to another session
+  // gets 404.
+  rpc GetSessionUsage(GetSessionUsageRequest) returns (UsageRows) {
+    option (paddock.route) = {action: "usage.read", grant: "usage:read"};
+    option (google.api.http) = {get: "/v1/sessions/{session_id}/usage"};
+  }
+  // GetAgentUsage reads an agent's usage, its sandbox time included. A client
+  // token needs usage:read and may not be narrowed to a session: that is 403.
+  rpc GetAgentUsage(GetAgentUsageRequest) returns (UsageRows) {
+    option (paddock.route) = {action: "usage.read", grant: "usage:read"};
+    option (google.api.http) = {get: "/v1/agents/{agent_id}/usage"};
+  }
+  // GetProjectUsage reads a project's usage, deleted agents included. It needs
+  // a deployment credential.
+  rpc GetProjectUsage(GetProjectUsageRequest) returns (UsageRows) {
+    option (paddock.route) = {action: "usage.read"};
+    option (google.api.http) = {get: "/v1/projects/{project_id}/usage"};
+  }
+}
+
+message CreateAgentProjectRequest {
+  // ProjectId is the project's id, prj_ and a ULID.
+  string project_id = 1;
+  CreateAgentRequest body = 2;
+}
+
+message ListAgentsRequest {
+  string project_id = 3;
+  // Limit is the page size: default 50, at most 200.
+  optional int32 limit = 1 [(paddock.most) = 200, (paddock.unset) = 50];
+  // Cursor is the previous page's nextCursor.
+  optional Cursor cursor = 2;
+}
+
+message GetAgentRequest {
+  string agent_id = 1;
+}
+
+message UpdateAgentAgentRequest {
+  string agent_id = 1;
+  UpdateAgentRequest body = 2;
+}
+
+message DeleteAgentRequest {
+  string agent_id = 1;
+}
+
+message GetAgentConfigRequest {
+  string agent_id = 1;
+}
+
+message UpdateAgentConfigRequest {
+  string agent_id = 1;
+  ConfigPatch body = 2;
+  // ResetSessions also clears each session's own value of the fields given,
+  // and its own entries of the names given.
+  bool reset_sessions = 3;
+}
+
+message RecreateSandboxRequest {
+  string agent_id = 1;
+}
+
+message ForkAgentRequest {
+  string agent_id = 1;
+  ForkRequest body = 2;
+}
+
+message ListAgentSecretsRequest {
+  string agent_id = 1;
+  optional int32 limit = 2 [(paddock.most) = 200, (paddock.unset) = 50];
+  optional Cursor cursor = 3;
+}
+
+message SetAgentSecretRequest {
+  string agent_id = 1;
+  string secret = 2;
+  AgentSecretInput body = 3;
+}
+
+message DeleteAgentSecretRequest {
+  string agent_id = 1;
+  string secret = 2;
+}
+
+message ListCommitsRequest {
+  string agent_id = 1;
+  // Limit is the page size: default 50, at most 200.
+  optional int32 limit = 2 [(paddock.most) = 200, (paddock.unset) = 50];
+  // Cursor is the previous page's nextCursor.
+  optional Cursor cursor = 3;
+}
+
+message GetCommitRequest {
+  string agent_id = 1;
+  // Commit is the commit's id, or at least the first 7 characters of it.
+  string commit = 2;
+}
+
+message CreateCommitAgentRequest {
+  string agent_id = 1;
+  CreateCommitRequest body = 2;
+}
+
+message ListDefinitionFilesRequest {
+  string agent_id = 1;
+  optional int32 limit = 2 [(paddock.most) = 200, (paddock.unset) = 50];
+  optional Cursor cursor = 3;
+}
+
+message ReadDefinitionFileRequest {
+  string agent_id = 1;
+  // Path is the file's path in the agent's directory.
+  string path = 2;
+}
+
+message CreateTemplateVersionRequest {
+  string project_id = 4;
+  string name = 1;
+  // Bundle is a gzip tar of the version's files: paddock.yaml, the files
+  // it names, what its functions import, and package.json with its lock
+  // file. A file that is none of these is an error.
+  bytes bundle = 2;
+  // Message says what changed, for the agents made from an earlier version.
+  // At most 16 KiB.
+  optional string message = 3;
+}
+
+message ListTemplatesRequest {
+  string project_id = 3;
+  optional int32 limit = 1 [(paddock.most) = 200, (paddock.unset) = 50];
+  optional Cursor cursor = 2;
+}
+
+message GetTemplateRequest {
+  string project_id = 2;
+  string name = 1;
+}
+
+message ListTemplateVersionsRequest {
+  string project_id = 4;
+  string name = 1;
+  optional int32 limit = 2 [(paddock.most) = 200, (paddock.unset) = 50];
+  optional Cursor cursor = 3;
+}
+
+message GetTemplateVersionRequest {
+  string project_id = 3;
+  string name = 1;
+  int64 version = 2 [(paddock.most) = 2147483646];
+}
+
+message ListTemplateVersionFilesRequest {
+  string project_id = 1;
+  string name = 2;
+  int64 version = 3 [(paddock.most) = 2147483646];
+  optional int32 limit = 4 [(paddock.most) = 200, (paddock.unset) = 50];
+  optional Cursor cursor = 5;
+}
+
+message ReadTemplateVersionFileRequest {
+  string project_id = 1;
+  string name = 2;
+  int64 version = 3 [(paddock.most) = 2147483646];
+  // Path is the file's path in the version.
+  string path = 4;
+}
+
+message DeleteTemplateRequest {
+  string project_id = 2;
+  string name = 1;
+}
+
+message DeleteTemplateVersionRequest {
+  string project_id = 3;
+  string name = 1;
+  int64 version = 2 [(paddock.most) = 2147483646];
+}
+
+message ListModelsRequest {
+  reserved 1;
+  string project_id = 4;
+  optional int32 limit = 2 [(paddock.most) = 200, (paddock.unset) = 50];
+  optional Cursor cursor = 3;
+}
+
+message ListAgentModelsRequest {
+  reserved 1;
+  string agent_id = 4;
+  optional int32 limit = 2 [(paddock.most) = 200, (paddock.unset) = 50];
+  optional Cursor cursor = 3;
+}
+
+message GetAgentHarnessesRequest {
+  string agent_id = 1;
+}
+
+message CreateSessionAgentRequest {
+  string agent_id = 1;
+  CreateSessionRequest body = 2;
+}
+
+message ListSessionsRequest {
+  string project_id = 1;
+  // Agent narrows the list to these agents of the project, at most 100,
+  // sent as agent=<id>&agent=<id>. An agent outside the credential's scope
+  // is 404.
+  repeated string agent = 6;
+  optional int32 limit = 2 [(paddock.most) = 200, (paddock.unset) = 50];
+  optional Cursor cursor = 3;
+  // Order is the fact the list sorts on, newest first: createdAt (default)
+  // or lastActivityAt, the session's summary.lastActivityAt.
+  optional string order = 4 [(paddock.values) = "createdAt|lastActivityAt"];
+}
+
+message GetSessionRequest {
+  string session_id = 1;
+}
+
+message GetSessionViewRequest {
+  string session_id = 1;
+  // Turns is how many of the main thread's latest turns the snapshot
+  // holds: 1 to 50, default 20.
+  optional int32 turns = 2 [(paddock.most) = 50, (paddock.unset) = 20];
+}
+
+message GetSessionHistoryRequest {
+  string session_id = 1;
+  // ThreadId is the thread whose turns to page; default main.
+  optional string thread_id = 2;
+  // Cursor is the nextCursor of the page after the one wanted; unset reads
+  // the newest page.
+  optional Cursor cursor = 3;
+  // Limit is the page size in turns: 1 to 50, default 20.
+  optional int32 limit = 4 [(paddock.most) = 50, (paddock.unset) = 20];
+}
+
+message GetTurnRequest {
+  string session_id = 1;
+  string turn_id = 2;
+}
+
+message GetThreadRequest {
+  string session_id = 1;
+  string thread_id = 2;
+}
+
+message GetTaskRequest {
+  string session_id = 1;
+  string task_id = 2;
+}
+
+message ListThreadsRequest {
+  string session_id = 1;
+  optional int32 limit = 2 [(paddock.most) = 200, (paddock.unset) = 50];
+  optional Cursor cursor = 3;
+}
+
+message ListTasksRequest {
+  string session_id = 1;
+  optional int32 limit = 2 [(paddock.most) = 200, (paddock.unset) = 50];
+  optional Cursor cursor = 3;
+}
+
+message WatchSessionRequest {
+  string session_id = 1;
+  // Since continues after a cursor of an earlier watch of the same
+  // session; unset starts with a snapshot.
+  optional Cursor since = 2;
+  // Turns is how many main turns the snapshot holds: 1 to 50, default 20.
+  optional int32 turns = 3 [(paddock.most) = 50, (paddock.unset) = 20];
+}
+
+message ListAgentSessionsRequest {
+  string agent_id = 1;
+  optional int32 limit = 2 [(paddock.most) = 200, (paddock.unset) = 50];
+  optional Cursor cursor = 3;
+  // Order is the fact the list sorts on, newest first: createdAt (default)
+  // or lastActivityAt, the session's summary.lastActivityAt.
+  optional string order = 4 [(paddock.values) = "createdAt|lastActivityAt"];
+}
+
+message WatchAgentSessionsRequest {
+  string agent_id = 1;
+  // Since continues after a cursor of an earlier watch of the same agent's
+  // sessions; unset begins with the sessions that the agent has, newest
+  // first.
+  optional Cursor since = 2;
+  // Limit is how many sessions a watch without since begins with: unset, all
+  // of them; 0, none.
+  optional int32 limit = 3;
+  // Order is the fact that says which sessions are the newest: createdAt
+  // (default) or lastActivityAt.
+  optional string order = 4 [(paddock.values) = "createdAt|lastActivityAt"];
+}
+
+message WatchAgentRequest {
+  string agent_id = 1;
+  // Since continues after a cursor of an earlier watch of the same agent;
+  // unset starts with a snapshot.
+  optional Cursor since = 2;
+}
+
+message UpdateSessionRequest {
+  string session_id = 1;
+  UpdateMetadataRequest body = 2;
+}
+
+message GetSessionConfigRequest {
+  string session_id = 1;
+}
+
+message UpdateSessionConfigRequest {
+  string session_id = 1;
+  ConfigPatch body = 2;
+}
+
+message DeleteSessionRequest {
+  string session_id = 1;
+}
+
+message ReadAttachmentRequest {
+  string session_id = 1;
+  string message_id = 2;
+  string name = 3;
+}
+
+message SendSessionRequest {
+  string session_id = 1;
+  SendRequest body = 2;
+}
+
+message WriteAttachmentRequest {
+  string session_id = 1;
+  string message_id = 2;
+  // Name is 1 to 255 bytes of UTF-8 with no / and no NUL, and not . or ...
+  string name = 3;
+  google.api.HttpBody body = 4;
+}
+
+message WriteFirstAttachmentRequest {
+  string agent_id = 1;
+  string message_id = 2;
+  // Name is 1 to 255 bytes of UTF-8 with no / and no NUL, and not . or ...
+  string name = 3;
+  google.api.HttpBody body = 4;
+}
+
+message StopSessionRequest {
+  string session_id = 1;
+  StopRequest body = 2;
+}
+
+message CompactSessionRequest {
+  string session_id = 1;
+  ControlRequest body = 2;
+}
+
+message AnswerSessionRequest {
+  string session_id = 1;
+  // QuestionId is the id of the request's session.question.asked.
+  string question_id = 2;
+  AnswerRequest body = 3;
+}
+
+message ListEventsRequest {
+  string agent_id = 1;
+  // Session reads only that session's view: its events, and the agent-level
+  // events appended after its creation.
+  optional string session = 2;
+  // Types reads only these event types, comma-separated.
+  optional string types = 3;
+  // After reads forward: the events with a seq above it. Default 0.
+  optional int64 after = 4;
+  // Before reads backward: the limit events just below it. head ends at the
+  // newest event.
+  optional string before = 5;
+  // Limit is the page size: default 100, at most 1000.
+  optional int32 limit = 6 [(paddock.most) = 1000, (paddock.unset) = 100];
+  // Cursor is the previous page's nextCursor: it continues in that page's
+  // direction, in place of after and before.
+  optional Cursor cursor = 7;
+}
+
+message StreamRequest {
+  string agent_id = 1;
+  // Session follows only that session's view, its live frames included.
+  optional string session = 2;
+  // Types follows only these event types, comma-separated, for stored
+  // events and live frames alike.
+  optional string types = 3;
+  // After replays the stored events with a seq above it.
+  optional int64 after = 4;
+}
+
+message ListSessionEventsRequest {
+  string session_id = 1;
+  // Types reads only these event types, comma-separated.
+  optional string types = 2;
+  // After reads forward: the events with a seq above it. Default 0.
+  optional int64 after = 3;
+  // Before reads backward: the limit events just below it. head ends at the
+  // newest event.
+  optional string before = 4;
+  // Limit is the page size: default 100, at most 1000.
+  optional int64 limit = 5 [(paddock.most) = 1000, (paddock.unset) = 100];
+  // Cursor is the previous page's nextCursor: it continues in that page's
+  // direction, in place of after and before.
+  optional Cursor cursor = 6;
+}
+
+message StreamSessionRequest {
+  string session_id = 1;
+  // Types follows only these event types, comma-separated, for stored
+  // events and live frames alike.
+  optional string types = 2;
+  // After replays the stored events with a seq above it.
+  optional int64 after = 3;
+}
+
+message ListFilesRequest {
+  string agent_id = 1;
+  // Path is the directory: relative to the workspace, or absolute. Unset:
+  // the workspace.
+  optional string path = 2;
+  // Recursive lists every entry under the directory.
+  optional bool recursive = 3;
+  optional int32 limit = 4 [(paddock.most) = 200, (paddock.unset) = 50];
+  optional Cursor cursor = 5;
+}
+
+message ReadFileRequest {
+  string agent_id = 1;
+  // Path is relative to the workspace, or absolute.
+  string path = 2;
+}
+
+message WriteFileRequest {
+  string agent_id = 1;
+  string path = 2;
+  google.api.HttpBody body = 3;
+}
+
+message DeleteFileRequest {
+  string agent_id = 1;
+  string path = 2;
+  // Recursive deletes a directory with everything under it.
+  optional bool recursive = 3;
+}
+
+message ExecAgentRequest {
+  string agent_id = 1;
+  ExecRequest body = 2;
+}
+
+message OpenTerminalAgentRequest {
+  string agent_id = 1;
+  // TerminalId is chosen by the client: 1 to 64 of [A-Za-z0-9_-].
+  string terminal_id = 2;
+  OpenTerminalRequest body = 3;
+}
+
+message ListTerminalsRequest {
+  string agent_id = 1;
+}
+
+message GetTerminalRequest {
+  string agent_id = 1;
+  string terminal_id = 2;
+}
+
+message CloseTerminalRequest {
+  string agent_id = 1;
+  string terminal_id = 2;
+}
+
+message WatchRequest {
+  string agent_id = 1;
+  // Path is the watched path: relative to the workspace, or absolute.
+  // Unset: the workspace.
+  optional string path = 2;
+}
+
+message ListInboxEntriesRequest {
+  string agent_id = 1;
+  optional int32 limit = 2 [(paddock.most) = 200, (paddock.unset) = 50];
+  optional Cursor cursor = 3;
+}
+
+message ListInboxEventsRequest {
+  string agent_id = 1;
+  // Name is the entry's name.
+  string name = 2;
+  // Status keeps only the events of that status.
+  optional string status = 3 [(paddock.values) = "queued|running|done|failed|dropped"];
+  // Limit is the page size: default 50, at most 200.
+  optional int32 limit = 4 [(paddock.most) = 200, (paddock.unset) = 50];
+  // Cursor is the previous page's nextCursor.
+  optional Cursor cursor = 5;
+}
+
+message RerunInboxAgentRequest {
+  string agent_id = 1;
+  // Name is the entry's name.
+  string name = 2;
+  RerunInboxRequest body = 3;
+}
+
+message CreateTokenProjectRequest {
+  string project_id = 1;
+  CreateClientTokenRequest body = 2;
+}
+
+message ListModelProvidersRequest {
+  string project_id = 3;
+  optional int32 limit = 1 [(paddock.most) = 200, (paddock.unset) = 50];
+  optional Cursor cursor = 2;
+}
+
+message CreateModelProviderProjectRequest {
+  string project_id = 1;
+  CreateModelProviderRequest body = 2;
+}
+
+message GetModelProviderRequest {
+  string project_id = 2;
+  string name = 1;
+}
+
+message UpdateModelProviderProjectRequest {
+  string project_id = 3;
+  string name = 1;
+  UpdateModelProviderRequest body = 2;
+}
+
+message DeleteModelProviderRequest {
+  string project_id = 2;
+  string name = 1;
+}
+
+message TestModelProviderRequest {
+  string project_id = 3;
+  string name = 1;
+  TestProviderRequest body = 2;
+}
+
+message ListSandboxProvidersRequest {
+  string project_id = 1;
+}
+
+message CreateSandboxProviderProjectRequest {
+  string project_id = 1;
+  CreateSandboxProviderRequest body = 2;
+}
+
+message GetSandboxProviderRequest {
+  string project_id = 2;
+  string id = 1;
+}
+
+message UpdateSandboxProviderProjectRequest {
+  string project_id = 3;
+  string id = 1;
+  UpdateSandboxProviderRequest body = 2;
+}
+
+message DeleteSandboxProviderRequest {
+  string project_id = 2;
+  string id = 1;
+}
+
+message ListProjectsRequest {
+  optional int32 limit = 1 [(paddock.most) = 200, (paddock.unset) = 50];
+  optional Cursor cursor = 2;
+}
+
+message GetProjectRequest {
+  // ProjectId is the project's id, prj_ and a ULID.
+  string project_id = 1;
+}
+
+message UpdateProjectProjectRequest {
+  string project_id = 1;
+  UpdateProjectRequest body = 2;
+}
+
+message DeleteProjectRequest {
+  // ProjectId is the project's id, prj_ and a ULID.
+  string project_id = 1;
+}
+
+message GetSessionUsageRequest {
+  string session_id = 1;
+  // From and to bound the period, RFC 3339 times. Usage is kept by the minute,
+  // so a period is widened to whole minutes. Without from it begins with the
+  // first usage, without to it ends now. From after to is 400.
+  optional string from = 2;
+  optional string to = 3;
+  // Bucket cuts the period by hour or by day, both UTC. Without it a row is of
+  // the whole period.
+  optional string bucket = 4 [(paddock.values) = "hour|day"];
+  // Group names the fields to split by, sent as group=<field>&group=<field>.
+  // Provider splits by a provider and its scope. Without group and bucket the
+  // answer is one row, the total.
+  repeated string group = 5 [(paddock.values) = "agent|session|provider|model|mode"];
+}
+
+message GetAgentUsageRequest {
+  string agent_id = 1;
+  // From and to bound the period, RFC 3339 times. Usage is kept by the minute,
+  // so a period is widened to whole minutes. Without from it begins with the
+  // first usage, without to it ends now. From after to is 400.
+  optional string from = 2;
+  optional string to = 3;
+  // Bucket cuts the period by hour or by day, both UTC. Without it a row is of
+  // the whole period.
+  optional string bucket = 4 [(paddock.values) = "hour|day"];
+  // Group names the fields to split by, sent as group=<field>&group=<field>.
+  // Provider splits by a provider and its scope. Without group and bucket the
+  // answer is one row, the total.
+  repeated string group = 5 [(paddock.values) = "agent|session|provider|model|mode"];
+}
+
+message GetProjectUsageRequest {
+  string project_id = 1;
+  // From and to bound the period, RFC 3339 times. Usage is kept by the minute,
+  // so a period is widened to whole minutes. Without from it begins with the
+  // first usage, without to it ends now. From after to is 400.
+  optional string from = 2;
+  optional string to = 3;
+  // Bucket cuts the period by hour or by day, both UTC. Without it a row is of
+  // the whole period.
+  optional string bucket = 4 [(paddock.values) = "hour|day"];
+  // Group names the fields to split by, sent as group=<field>&group=<field>.
+  // Provider splits by a provider and its scope. Without group and bucket the
+  // answer is one row, the total.
+  repeated string group = 6 [(paddock.values) = "agent|session|provider|model|mode"];
+  // Agent keeps only these agents' usage, sent as agent=<id>&agent=<id>.
+  // An agent the project never had is 400; a deleted one is accepted.
+  repeated string agent = 7;
+}

@@ -1,0 +1,55 @@
+{
+  "name": "@paddockai/react-dom",
+  "version": "0.1.0",
+  "description": "Browser interaction hooks for @paddockai/react: a timeline that sticks to the bottom, and a composer input with Enter, IME and pasted files. Web only.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "test:browser": "playwright test",
+    "lint": "eslint . && tsc -p tsconfig.json && tsc -p test/tsconfig.json"
+  },
+  "peerDependencies": {
+    "@paddockai/react": "workspace:*",
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@paddockai/client": "workspace:*",
+    "@paddockai/react": "workspace:*",
+    "@playwright/test": "1.65.2",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@types/react-test-renderer": "19.3.1",
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-18": "npm:react@18.3.1",
+    "react-dom": "19.3.1",
+    "react-dom-18": "npm:react-dom@18.3.1",
+    "react-test-renderer": "19.3.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wenfengwang/paddock.git",
+    "directory": "sdk/js/packages/react-dom"
+  }
+}

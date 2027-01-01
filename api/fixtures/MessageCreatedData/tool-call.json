@@ -1,0 +1,1 @@
+{"message":{"id":"msg_01JEXAMPLETOOL","kind":"assistant.tool_call","tool":"shell","rawName":"Bash","input":{"command":"go test ./..."},"replyTo":null,"metadata":{}},"state":"complete","modelMessageId":"m1","blockIndex":2}

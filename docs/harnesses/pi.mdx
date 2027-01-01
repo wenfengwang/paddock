@@ -1,0 +1,46 @@
+---
+title: "Pi"
+description: "Run sessions on Pi: a minimal harness for any model of your project, with skills and MCP, and what it does not support."
+---
+
+Pi is a minimal coding agent that runs models of many providers. Paddock runs the real Pi CLI, unmodified, at the version it pins (currently **1.6.1**), in each agent's sandbox, in its RPC mode. A session runs on Pi when it is created with `harness: "pi"`, or when it names no harness and `harness` in the agent's [`paddock.yaml`](/guides/agent-directory#paddock-yaml) is `pi`.
+
+## Models
+
+Pi runs every model your project can use: the models of the deployment's providers and of the project's, of every kind. It calls an `anthropic` provider's models over the Anthropic Messages API and the others over the OpenAI Responses API, which the model endpoint translates for a `gemini` provider. See [Models](/guides/models).
+
+Pi uses the smaller of the model's total context window and its separate input limit, or whichever is known. If neither is known, Pi uses its own default. A smaller window lets Pi compact history earlier and can leave less room for a reply near the limit. Your automatic compaction setting and token reserve still apply. The session's `windowTokens` is the window Pi reports, which can differ from the model catalog's total.
+
+## Configuration
+
+| Config | On Pi | Takes effect |
+| --- | --- | --- |
+| `model` | The session's model | Restarts the session's harness |
+| `smallModel` | Not supported | |
+| `effort` | Pi's thinking level, among the levels the model offers: `low` to `max` on the Claude models, `low` to `xhigh` on `gpt-5.5`, `gemini-4-neon` and `gemini-4-hydrogen`, `low` to `high` on `gemini-4-carbon`. A model Paddock has no metadata for is registered with Pi without thinking levels, so it takes no `effort`. A session that goes on from such a model on one with levels runs at the lowest one until you set `effort` | Mid-turn |
+| `speed` | Only `standard`: Pi has no fast mode | |
+| `permissionMode` | Only `bypass`: Pi has no permission system. With another mode, [no turn starts](/guides/permission-modes#when-the-harness-refuses-a-mode-or-a-rule) | |
+| `rules` | Not supported: Pi has no rule system | |
+| `env` | The harness's environment | Restarts the session's harness |
+| `mcpServers`, `plugins`, `skills` | Pi's MCP servers, plugins, and skills | Restarts the session's harness |
+| `marketplaces` | Not supported | |
+
+Any other field that Pi does not support fails in that session's `session.config.applied`, and the session keeps running without it.
+
+The agent's [instructions](/guides/agent-directory) and the index of its [memory](/patterns/memory) reach Pi as its user-level `AGENTS.md`, and it reads an `AGENTS.md` in the workspace beside them.
+
+## Tools
+
+| Paddock tool | Pi tool |
+| --- | --- |
+| `shell` | `bash` |
+| `file_read`, `file_write`, `file_edit` | `read`, `write`, `edit` |
+| `grep`, `glob` | `grep`, `find` |
+| `mcp` | An MCP tool |
+| `other` | Anything else; `rawName` keeps Pi's name |
+
+A tool result's `output` is the text Pi gives the model. When Pi reports `details` for the call, such as the `diff` and `patch` of an `edit`, they are the result's `report`, as Pi reports them. A result above 8 MiB is cut: first the `report`, then the end of the `output`, and in place of what is missing stands how large it was.
+
+## Threads, tasks, and questions
+
+A Pi turn runs from a prompt until Pi settles. A message sent during a turn steers it. Pi has no child threads and no background tasks. Pi asks a person through a built-in `ask_user` tool, which becomes a [question](/guides/questions).

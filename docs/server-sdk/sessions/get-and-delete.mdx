@@ -1,0 +1,71 @@
+---
+title: "Get and delete a session"
+description: "Read a session with its facts and summary, read a snapshot of its view with the live facts its harness last reported, and delete it."
+---
+
+Reading one session returns its stored facts and its summary, and asks nothing of the daemon; `session.view()` returns the session with a snapshot of its view, and the snapshot's `live` is what the harness last reported it runs: Paddock keeps the last report of each session and never asks the daemon for it on a read, so it is there also while the sandbox sleeps or is lost, and reading it never wakes the sandbox. It is `null` only when the session has never reported. A query that failed is `null` in its own field.
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const session = paddock.session("ses_01h455vb4pex5vsknk084sn02q");
+const { agentId, summary } = await session.get();
+console.log(agentId, summary.running, summary.pendingQuestions.length);
+const snapshot = await session.view({ turns: 10 });
+console.log(snapshot.turns.length, snapshot.queue.length);
+const live = snapshot.live;
+console.log(live?.facts.model, live?.facts.context?.usedTokens, live?.checkedAt);
+await session.delete();
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	session, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Get(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	snapshot, err := client.Session(session.ID).View(ctx, paddock.ViewOptions{Turns: 10})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(session.Summary.Running, len(snapshot.Turns))
+	if live := snapshot.Live; live != nil && live.Facts.Model != nil {
+		fmt.Println(*live.Facts.Model, live.CheckedAt)
+	}
+	if err := client.Session(session.ID).Delete(ctx); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+</CodeGroup>
+
+## Result
+
+`get` returns the `Session`, its `summary` included. `view` returns it with a snapshot of its [view](/frontend-sdk/client/live-state): the main thread's newest page (its latest turns, `turns` 1 to 50, default 20, fewer when they are large, and the page's items in no turn, markers, child threads and tasks), the main thread and every child thread and task still `running` or `unknown`, the queue, the `nextCursor` that `history` continues from, and its `cursor`. `threads` and `tasks` (`ThreadsPage`/`Threads` and `TasksPage`/`Tasks` in Go) list every child thread and task of the session, newest first. Its `live` is the session's `SessionLive`: `facts`, the live facts the harness last reported (`model`, `smallModel`, `effort`, `speed`, `permissionMode`, `rules`, `mcpServers`, `marketplaces`, `plugins`, `skills`, `env`, `context`, `commands` and `subagents`), and `checkedAt`, when the daemon last read them from the harness; in Go a `*paddock.SessionLive` with `Facts` and `CheckedAt`. It is `null` (`nil` in Go) only when the session has never reported, it is there while the sandbox sleeps or is lost, and reading it never wakes the sandbox. A [session watch](/frontend-sdk/client/live-state#live-facts) carries the same facts as they change.
+
+Deleting appends `session.lifecycle.deleted` and closes the harness. Open turns, threads and tasks end `killed` with reason `session_deleted`, pending questions become `closed`, queued inputs `refused`, and watches end with `deleted`. A deleted session is not listed but can still be read by ID, with `deleted: true`, its events stay in the log, and its external id is free again. Deleting needs `agents.send` with a deployment credential, as creating does, or a client token with `sessions:manage` whose scope covers the session.
+
+## API reference
+
+- [Get a session](/api-reference/sessions/get-session)
+- [Get a session's view](/api-reference/sessions/get-session-view)
+- [Delete a session](/api-reference/sessions/delete-session)

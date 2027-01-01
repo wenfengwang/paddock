@@ -1,0 +1,12 @@
+{
+  "name": "paddock-api-tools",
+  "license": "AGPL-3.0-only",
+  "private": true,
+  "description": "Pinned JavaScript tools for the contracts under api/: Redocly CLI lints the generated OpenAPI document and bundles it for the API reference.",
+  "scripts": {
+    "lint": "redocly lint openapi/paddock.v1.yaml"
+  },
+  "devDependencies": {
+    "@redocly/cli": "2.78.0"
+  }
+}

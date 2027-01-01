@@ -1,0 +1,27 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// Wrappers that give a list or a map presence, for the fields the core model makes
+// nullable. Every message named *List or *Map in this package holds one field,
+// values, and is written in JSON as that field alone: null when unset.
+syntax = "proto3";
+
+package paddock.core.v1;
+
+import "paddock/options.proto";
+
+message StringList {
+  repeated string values = 1;
+}
+
+message StringMap {
+  map<string, string> values = 1;
+}
+
+message NullableString {
+  option (paddock.scalar) = true;
+  optional string value = 1;
+}
+
+message NullableStringMap {
+  map<string, NullableString> values = 1;
+}

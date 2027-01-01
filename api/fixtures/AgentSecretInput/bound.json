@@ -1,0 +1,1 @@
+{"value":"ghp_example","hosts":[{"host":"api.github.com"},{"host":"github.com","auth":"basic","username":"x-access-token"},{"host":"api.example.com","header":"X-Api-Key","auth":"raw"}]}

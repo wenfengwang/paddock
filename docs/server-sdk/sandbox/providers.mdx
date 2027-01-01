@@ -1,0 +1,92 @@
+---
+title: "Sandbox providers"
+description: "Add, change, and delete your project's sandbox providers."
+---
+
+A sandbox provider is an E2B or InstaBox account of your own, or a machine of your own reached over SSH, that the project's agents' sandboxes run in, named by an agent's `sandboxProvider`. See [Sandbox providers](/guides/sandbox-providers). Paddock checks the configuration with the backend before it stores it; the key or private key is stored encrypted and never returned.
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const providers = paddock.project("prj_01h455vb4pex5vsknk084sn02q").sandboxProviders;
+const provider = await providers.create({
+  name: "team-instabox",
+  kind: "instabox",
+  config: { apiKey: "ibx_example", image: "snap_paddock_base", idleSleepSeconds: 900 },
+});
+await providers.update(provider.id, { kind: "instabox", config: { idleSleepSeconds: 1800 } });
+await paddock.agent("agt_01h455vb4pex5vsknk084sn02q").update({ sandboxProvider: provider.id });
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	config, err := json.Marshal(paddock.E2BProviderConfigInput{APIKey: "e2b_example", Image: "paddock-base"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	provider, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").SandboxProviders.Create(ctx, paddock.CreateSandboxProviderRequest{
+		Name:   "team-e2b",
+		Kind:   paddock.CreateSandboxProviderRequestKindE2b,
+		Config: config,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	_, err = client.Agent("agt_01h455vb4pex5vsknk084sn02q").Update(ctx, paddock.UpdateAgentRequest{SandboxProvider: paddock.Set(provider.ID)})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(provider.ID, provider.Config)
+}
+```
+</CodeGroup>
+
+| Operation | TypeScript | Go |
+| --- | --- | --- |
+| List | `sandboxProviders.list()` | `SandboxProviders.List(ctx)` |
+| Create | `sandboxProviders.create(request)` | `SandboxProviders.Create(ctx, req)` |
+| Read | `sandboxProviders.get(id)` | `SandboxProviders.Get(ctx, id)` |
+| Change | `sandboxProviders.update(id, request)` | `SandboxProviders.Update(ctx, id, req)` |
+| Delete | `sandboxProviders.delete(id)` | `SandboxProviders.Delete(ctx, id)` |
+
+Each acts in one project: in TypeScript call them on its handle, `paddock.project(id).sandboxProviders`, in Go call them on `client.Project(id)`. The list shows the deployment's providers first, in the order of its file, then the project's, newest first. Read takes a project provider's id or a deployment provider's name; another project's id is `404 not_found`. Change and delete of a deployment's provider are `403 forbidden`.
+
+## Parameters
+
+| Field | Meaning |
+| --- | --- |
+| `name` | 1 to 200 characters, unique in the project; required at create, and an update may change it. A name another provider of the project has is `409 conflict(name_exists)`. Calls and agents address a provider by its `id`, never by its name |
+| `kind` | `e2b`, `instabox` or `ssh`; never changes |
+| `config` | The kind's fields, as in [the guide](/guides/sandbox-providers): e2b `{ apiKey, image, domain?, idleSleepSeconds? }`, instabox `{ apiKey, image, endpoint?, idleSleepSeconds? }`, ssh `{ host, user, hostKey, privateKey, port?, idleSleepSeconds? }`. An update names the same `kind` and replaces each field given, keeping the others; `idleSleepSeconds: null` returns the provider to its kind's idle sleep |
+
+## Result
+
+A `SandboxProvider`: `id` (`sbp_` and a ULID, or a deployment provider's name), `name`, `kind`, `scope` (`deployment` or `project`), `default` (the deployment's default provider), `config` with every default filled in, `idleSleepSeconds` its kind's when the provider sets none, and without `apiKey` and `privateKey`, `createdAt` (`null` for a deployment's provider), and `orphans`, the sandboxes of deleted agents still on it, each with `agentId` and `lastError` ([orphans](/guides/sandbox-providers#orphans)). Deleting a provider that an agent that is not deleted points to, or whose sandbox it holds, is `409 conflict(sandbox_provider_in_use)` with `details.agentId`; its orphans do not hold the delete.
+
+## API reference
+
+- [List sandbox providers](/api-reference/sandboxproviders/list-sandbox-providers)
+- [Create a sandbox provider](/api-reference/sandboxproviders/create-sandbox-provider)
+- [Get a sandbox provider](/api-reference/sandboxproviders/get-sandbox-provider)
+- [Update a sandbox provider](/api-reference/sandboxproviders/update-sandbox-provider)
+- [Delete a sandbox provider](/api-reference/sandboxproviders/delete-sandbox-provider)

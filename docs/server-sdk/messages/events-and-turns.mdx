@@ -1,0 +1,98 @@
+---
+title: "Read events and turns"
+description: "Read an agent's log page by page, forward or backward, and find a session's turns with their outcome, usage, and cost."
+---
+
+The raw log is read as pages in ascending seq order, forward with `after` or backward with `before`; it is the server SDK's alone. A session's turns are objects of its [view](/frontend-sdk/client/live-state): `session.history()` pages them whole, with their state and, in `stats`, their usage and cost, and `session.getTurn(id)` reads one. In the log, each turn is a `session.turn.started` and a `session.turn.ended`.
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const session = paddock.session("ses_01h455vb4pex5vsknk084sn02q");
+const page = await session.events.list({ types: ["session.turn.ended"], before: "head", limit: 20 });
+for (const ev of page.data) {
+  if (ev.type === "session.turn.ended") console.log(ev.turnId, ev.data.outcome, ev.data.summary?.costUsd);
+}
+const history = await session.history({ limit: 20 });
+for (const turn of history.turns) console.log(turn.id, turn.state, turn.stats?.costUsd);
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	page, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Events.ListPage(ctx, paddock.EventListOptions{
+		Types:    []paddock.EventType{paddock.EventTypeSessionTurnEnded},
+		Backward: true,
+		Limit:    20,
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, ev := range page.Data {
+		data, err := ev.Decode()
+		if err != nil {
+			log.Fatal(err)
+		}
+		if ended, ok := data.(*paddock.SessionTurnEndedData); ok {
+			fmt.Println(ev.Seq, ended.Outcome)
+		}
+	}
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Parameter | TypeScript | Go | Meaning |
+| --- | --- | --- | --- |
+| Session | `session` | `client.Session(id).Events` | That session's view |
+| Types | `types` | `Types` | Only these event types |
+| Forward | `after` | `After` | The events above this seq; default 0 |
+| Backward | `before` | `Backward`, `Before` | The events just below a seq, or `head` |
+| Limit | `limit` | `Limit` | Default 100, at most 1,000 |
+| Cursor | `cursor` | `Cursor` | A page's `nextCursor`: the next page in that page's direction, in place of forward and backward |
+
+## Result
+
+An `EventPage`, `{ data, nextCursor }`; `nextCursor` is an opaque cursor that continues in the page's direction, and is `null` at the end. `.pages()` in TypeScript and `List` in Go read page after page.
+
+A `session.turn.started` holds `origin` (`user`, `harness`, or `system` on the main thread, `null` on a child), `triggers`, and `continues`. A turn of origin `system` was started by a [note of Paddock's own](/frontend-sdk/client/live-state#when-paddock-writes-to-the-agent), a message of kind `system`.
+
+A `session.turn.ended` holds:
+
+- `outcome`: `completed`, `stopped`, `failed`, or `interrupted`.
+- `reason`: the error type or interrupt cause.
+- `error`: the `type`, `message` and `httpStatus` of a `session.error.raised` of the turn. A `failed` turn always has the error it failed with. It is `null` when there was none, and on an interruption.
+- `summary`: `usage` (input, output, cache read, and cache write tokens), `costUsd`, `stopReason`, `roundTrips`, `durationMs`, and `context`. It is `null` when no statistics were reported, including on interruption or process exit.
+
+A start that accepts no input can produce a standalone `session.error.raised` (`turnId: null`, `retrying: false`) while the input stays queued. There is no turn to end. Follow the original message ID for acceptance, cancellation or refusal.
+
+To see what started a [Native notification turn](/harnesses/native#completion-and-stops), read its `triggers`. One turn can respond to several child runs or tasks. The event's `cause` alone cannot identify them all and can be `null` when a child finished its run but stayed idle.
+
+When the harness retries automatically, `session.error.raised` has `retrying: true`. The retry writes new messages.
+
+**Only a `message.created` whose `data.state` is `complete` is finished.** A text or a reasoning that was cut off is stored too, right before the event that cut it, with its text so far. Its state is `superseded` when the harness began it again after an error, and `unfinished` when its turn ended first.
+
+For [model messages and blocks](/guides/streaming#model-messages-and-blocks), `message.created` carries `data.modelMessageId` and `data.blockIndex` **beside** `data.message`. The same fields travel on live `message.partial` events. `session.model_message.stopped` records `data.modelMessageId` and `data.stopReason` on the same thread and turn. It never edits earlier events. If you only need the reasons, read `turn.modelMessageStops` in the view.
+
+## API reference
+
+- [List events](/api-reference/events/list-events)

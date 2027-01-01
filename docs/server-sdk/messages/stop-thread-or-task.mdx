@@ -1,0 +1,65 @@
+---
+title: "Stop a subagent or a task"
+description: "Stop one child thread or one background task of a session, without ending its running turn."
+---
+
+A stop can name one child thread, such as a background subagent or a workflow, or one task, such as a background shell. It stops only that target: the main thread's turn goes on, and no queued message is cancelled unless the stop sets `cancelQueued: true`. A target that is not running makes the stop a no-op. See [Stop a subagent or a task](/guides/agents-and-sessions#stop-a-subagent-or-a-task).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const session = paddock.session("ses_01h455vb4pex5vsknk084sn02q");
+const receipt = await session.stop({ target: { threadId: "agent-a1b2c3" } }, { author: { id: "u_7", name: "Ada" } });
+console.log(receipt.messageId);
+await session.stop({ target: { taskId: "b7x2k9" } });
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	receipt, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Stop(ctx, paddock.StopRequest{Target: &paddock.StopTarget{ThreadID: paddock.Ptr("agent-a1b2c3")}})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(receipt.MessageID)
+	if _, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Stop(ctx, paddock.StopRequest{Target: &paddock.StopTarget{TaskID: paddock.Ptr("b7x2k9")}}); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Field | Meaning |
+| --- | --- |
+| `target` | `{ threadId }`, a child thread's id from the view (`main` is `400 invalid_request`), or `{ taskId }`, a task's id |
+| `cancelQueued` | Optional: whether the stop also cancels every message queued in the session when it is taken. Unset, `false` with a target, so the queue is kept |
+| `messageId` | Optional: the stop's message ID; minted when unset |
+| `author` | The user your backend acts for |
+
+## Result
+
+A `SendReceipt`. The target's thread or task becomes `stopped` in the view. A harness that refuses, such as Claude Code for one agent of a workflow, leaves the target `running`.
+
+## API reference
+
+- [Stop a turn, a child thread or a task](/api-reference/messages/stop)

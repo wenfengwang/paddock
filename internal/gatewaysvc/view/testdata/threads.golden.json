@@ -1,0 +1,701 @@
+{
+  "agentId": "",
+  "config": {
+    "askUserTimeout": null,
+    "effort": null,
+    "env": {},
+    "marketplaces": [],
+    "mcpServers": [],
+    "model": null,
+    "permissionMode": null,
+    "plugins": [],
+    "rules": null,
+    "skills": [],
+    "smallModel": null,
+    "speed": null
+  },
+  "createdAt": "",
+  "cursor": "",
+  "cwd": null,
+  "deleted": false,
+  "externalId": null,
+  "harness": "",
+  "id": "ses_1",
+  "items": [],
+  "live": null,
+  "markers": [],
+  "metadata": {},
+  "nextCursor": null,
+  "queue": [],
+  "summary": {
+    "background": [
+      {
+        "direct": true,
+        "kind": "subagent",
+        "running": 0,
+        "total": 2
+      },
+      {
+        "direct": true,
+        "kind": "workflow",
+        "running": 1,
+        "total": 1
+      },
+      {
+        "direct": false,
+        "kind": "workflow_agent",
+        "running": 1,
+        "total": 1
+      },
+      {
+        "direct": true,
+        "kind": "shell",
+        "running": 1,
+        "total": 1
+      }
+    ],
+    "lastActivityAt": "2026-12-08T10:00:47.000Z",
+    "lastTurn": {
+      "endedAt": {
+        "occurredAt": "2026-12-08T10:00:47.000Z",
+        "recordedAt": "2026-12-08T10:00:47.000Z"
+      },
+      "id": "trn_m4",
+      "reason": null,
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:44.000Z",
+        "recordedAt": "2026-12-08T10:00:44.000Z"
+      },
+      "state": "stopped"
+    },
+    "pendingQuestions": [],
+    "queued": 0,
+    "running": false,
+    "turns": 4,
+    "turnsDurationMs": 37000
+  },
+  "tasks": [
+    {
+      "command": "npm run dev",
+      "description": "dev server",
+      "endedAt": null,
+      "exitCode": null,
+      "id": "bash_1",
+      "kind": "shell",
+      "output": null,
+      "position": "0000000137",
+      "reason": null,
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:37.000Z",
+        "recordedAt": "2026-12-08T10:00:37.000Z"
+      },
+      "startedBy": {
+        "turnId": "trn_m3"
+      },
+      "state": "running",
+      "threadId": "main"
+    }
+  ],
+  "threads": [
+    {
+      "agentType": null,
+      "background": null,
+      "description": null,
+      "endedAt": null,
+      "error": null,
+      "generation": 1,
+      "harnessSessionId": "claude-code-1",
+      "id": "main",
+      "kind": "main",
+      "model": null,
+      "openTurnId": null,
+      "parentThreadId": null,
+      "phase": null,
+      "phases": null,
+      "plan": null,
+      "position": "0000000101",
+      "prompt": null,
+      "reason": null,
+      "result": null,
+      "spawnedBy": null,
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:02.000Z",
+        "recordedAt": "2026-12-08T10:00:02.000Z"
+      },
+      "state": "idle",
+      "totalTokens": null,
+      "usage": null
+    },
+    {
+      "agentType": "Explore",
+      "background": false,
+      "description": "explore",
+      "endedAt": null,
+      "error": null,
+      "generation": 1,
+      "harnessSessionId": null,
+      "id": "sub_1",
+      "kind": "subagent",
+      "model": null,
+      "openTurnId": null,
+      "parentThreadId": "main",
+      "phase": null,
+      "phases": null,
+      "plan": null,
+      "position": "0000000107",
+      "prompt": "Explore",
+      "reason": null,
+      "result": null,
+      "spawnedBy": {
+        "messageId": "msg_cA",
+        "turnId": "trn_m1"
+      },
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:07.000Z",
+        "recordedAt": "2026-12-08T10:00:07.000Z"
+      },
+      "state": "idle",
+      "totalTokens": null,
+      "usage": null
+    },
+    {
+      "agentType": "general",
+      "background": false,
+      "description": null,
+      "endedAt": null,
+      "error": null,
+      "generation": 2,
+      "harnessSessionId": null,
+      "id": "sub_2",
+      "kind": "subagent",
+      "model": null,
+      "openTurnId": null,
+      "parentThreadId": "main",
+      "phase": null,
+      "phases": null,
+      "plan": null,
+      "position": "0000000129",
+      "prompt": null,
+      "reason": null,
+      "result": null,
+      "spawnedBy": {
+        "messageId": "msg_cE",
+        "turnId": "trn_m3"
+      },
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:34.000Z",
+        "recordedAt": "2026-12-08T10:00:34.000Z"
+      },
+      "state": "idle",
+      "totalTokens": null,
+      "usage": null
+    },
+    {
+      "agentType": null,
+      "background": true,
+      "description": null,
+      "endedAt": null,
+      "error": null,
+      "generation": 1,
+      "harnessSessionId": null,
+      "id": "wf_1",
+      "kind": "workflow",
+      "model": null,
+      "openTurnId": "trn_w1",
+      "parentThreadId": "main",
+      "phase": null,
+      "phases": null,
+      "plan": null,
+      "position": "0000000139",
+      "prompt": null,
+      "reason": null,
+      "result": null,
+      "spawnedBy": {
+        "messageId": "msg_cW",
+        "turnId": "trn_m3"
+      },
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:39.000Z",
+        "recordedAt": "2026-12-08T10:00:39.000Z"
+      },
+      "state": "running",
+      "totalTokens": null,
+      "usage": null
+    },
+    {
+      "agentType": "reviewer",
+      "background": true,
+      "description": null,
+      "endedAt": null,
+      "error": null,
+      "generation": 1,
+      "harnessSessionId": null,
+      "id": "wfa_1",
+      "kind": "workflow_agent",
+      "model": null,
+      "openTurnId": null,
+      "parentThreadId": "wf_1",
+      "phase": null,
+      "phases": null,
+      "plan": null,
+      "position": "0000000141",
+      "prompt": null,
+      "reason": null,
+      "result": null,
+      "spawnedBy": null,
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:41.000Z",
+        "recordedAt": "2026-12-08T10:00:41.000Z"
+      },
+      "state": "running",
+      "totalTokens": null,
+      "usage": null
+    }
+  ],
+  "turns": [
+    {
+      "endedAt": {
+        "occurredAt": "2026-12-08T10:00:12.000Z",
+        "recordedAt": "2026-12-08T10:00:12.000Z"
+      },
+      "error": null,
+      "generation": 1,
+      "harnessTurnId": null,
+      "id": "trn_m1",
+      "index": 1,
+      "items": [
+        {
+          "actor": {
+            "id": null,
+            "kind": "user",
+            "name": null
+          },
+          "at": {
+            "occurredAt": "2026-12-08T10:00:05.000Z",
+            "recordedAt": "2026-12-08T10:00:05.000Z"
+          },
+          "id": "msg_u1",
+          "message": {
+            "id": "msg_u1",
+            "kind": "user.text",
+            "metadata": {},
+            "replyTo": null,
+            "text": "Research the codebase"
+          },
+          "position": "0000000105",
+          "state": "accepted",
+          "threadId": "main",
+          "turnId": "trn_m1"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:06.000Z",
+            "recordedAt": "2026-12-08T10:00:06.000Z"
+          },
+          "id": "msg_cA",
+          "message": {
+            "id": "msg_cA",
+            "input": {
+              "description": "explore"
+            },
+            "kind": "assistant.tool_call",
+            "metadata": {},
+            "rawName": "Task",
+            "replyTo": null,
+            "tool": "agent"
+          },
+          "position": "0000000106",
+          "result": {
+            "at": {
+              "occurredAt": "2026-12-08T10:00:11.000Z",
+              "recordedAt": "2026-12-08T10:00:11.000Z"
+            },
+            "message": {
+              "id": "msg_rA",
+              "isError": false,
+              "kind": "assistant.tool_result",
+              "metadata": {},
+              "output": "Found 3 packages.",
+              "replyTo": {
+                "messageId": "msg_cA",
+                "turnId": "trn_m1"
+              },
+              "tool": "agent"
+            }
+          },
+          "spawnedThreadId": "sub_1",
+          "state": "done",
+          "threadId": "main",
+          "turnId": "trn_m1"
+        }
+      ],
+      "modelMessageStops": {},
+      "origin": "user",
+      "position": "0000000104",
+      "reason": null,
+      "results": [],
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:04.000Z",
+        "recordedAt": "2026-12-08T10:00:04.000Z"
+      },
+      "state": "completed",
+      "stats": {
+        "context": null,
+        "costUsd": null,
+        "durationMs": 1200,
+        "roundTrips": 1,
+        "stopReason": "end_turn",
+        "usage": {
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "inputTokens": 100,
+          "outputTokens": 20
+        }
+      },
+      "stoppedBy": null,
+      "threadId": "main",
+      "triggers": null
+    },
+    {
+      "endedAt": {
+        "occurredAt": "2026-12-08T10:00:20.000Z",
+        "recordedAt": "2026-12-08T10:00:20.000Z"
+      },
+      "error": null,
+      "generation": 1,
+      "harnessTurnId": null,
+      "id": "trn_m2",
+      "index": 2,
+      "items": [
+        {
+          "actor": {
+            "id": null,
+            "kind": "user",
+            "name": null
+          },
+          "at": {
+            "occurredAt": "2026-12-08T10:00:15.000Z",
+            "recordedAt": "2026-12-08T10:00:15.000Z"
+          },
+          "id": "msg_u2",
+          "message": {
+            "id": "msg_u2",
+            "kind": "user.text",
+            "metadata": {},
+            "replyTo": null,
+            "text": "Ask it more (2)"
+          },
+          "position": "0000000115",
+          "state": "accepted",
+          "threadId": "main",
+          "turnId": "trn_m2"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:16.000Z",
+            "recordedAt": "2026-12-08T10:00:16.000Z"
+          },
+          "continuedThreadId": "sub_1",
+          "id": "msg_cB",
+          "message": {
+            "id": "msg_cB",
+            "input": {
+              "to": "sub_1"
+            },
+            "kind": "assistant.tool_call",
+            "metadata": {},
+            "rawName": "SendMessage",
+            "replyTo": null,
+            "tool": "other"
+          },
+          "position": "0000000116",
+          "state": "unfinished",
+          "threadId": "main",
+          "turnId": "trn_m2"
+        }
+      ],
+      "modelMessageStops": {},
+      "origin": "user",
+      "position": "0000000114",
+      "reason": null,
+      "results": [],
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:14.000Z",
+        "recordedAt": "2026-12-08T10:00:14.000Z"
+      },
+      "state": "completed",
+      "stats": {
+        "context": null,
+        "costUsd": null,
+        "durationMs": 1200,
+        "roundTrips": 1,
+        "stopReason": "end_turn",
+        "usage": {
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "inputTokens": 100,
+          "outputTokens": 20
+        }
+      },
+      "stoppedBy": null,
+      "threadId": "main",
+      "triggers": null
+    },
+    {
+      "endedAt": {
+        "occurredAt": "2026-12-08T10:00:42.000Z",
+        "recordedAt": "2026-12-08T10:00:42.000Z"
+      },
+      "error": null,
+      "generation": 1,
+      "harnessTurnId": null,
+      "id": "trn_m3",
+      "index": 3,
+      "items": [
+        {
+          "actor": {
+            "id": null,
+            "kind": "user",
+            "name": null
+          },
+          "at": {
+            "occurredAt": "2026-12-08T10:00:23.000Z",
+            "recordedAt": "2026-12-08T10:00:23.000Z"
+          },
+          "id": "msg_u3",
+          "message": {
+            "id": "msg_u3",
+            "kind": "user.text",
+            "metadata": {},
+            "replyTo": null,
+            "text": "Ask it more (3)"
+          },
+          "position": "0000000123",
+          "state": "accepted",
+          "threadId": "main",
+          "turnId": "trn_m3"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:24.000Z",
+            "recordedAt": "2026-12-08T10:00:24.000Z"
+          },
+          "continuedThreadId": "sub_1",
+          "id": "msg_cC",
+          "message": {
+            "id": "msg_cC",
+            "input": {
+              "to": "sub_1"
+            },
+            "kind": "assistant.tool_call",
+            "metadata": {},
+            "rawName": "SendMessage",
+            "replyTo": null,
+            "tool": "other"
+          },
+          "position": "0000000124",
+          "state": "unfinished",
+          "threadId": "main",
+          "turnId": "trn_m3"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:28.000Z",
+            "recordedAt": "2026-12-08T10:00:28.000Z"
+          },
+          "id": "msg_cD",
+          "message": {
+            "id": "msg_cD",
+            "input": {
+              "description": "lint"
+            },
+            "kind": "assistant.tool_call",
+            "metadata": {},
+            "rawName": "Task",
+            "replyTo": null,
+            "tool": "agent"
+          },
+          "position": "0000000128",
+          "spawnedThreadId": "sub_2",
+          "state": "unfinished",
+          "threadId": "main",
+          "turnId": "trn_m3"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:33.000Z",
+            "recordedAt": "2026-12-08T10:00:33.000Z"
+          },
+          "id": "msg_cE",
+          "message": {
+            "id": "msg_cE",
+            "input": {
+              "description": "lint again"
+            },
+            "kind": "assistant.tool_call",
+            "metadata": {},
+            "rawName": "Task",
+            "replyTo": null,
+            "tool": "agent"
+          },
+          "position": "0000000133",
+          "spawnedThreadId": "sub_2",
+          "state": "unfinished",
+          "threadId": "main",
+          "turnId": "trn_m3"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:37.000Z",
+            "recordedAt": "2026-12-08T10:00:37.000Z"
+          },
+          "data": {
+            "command": "npm run dev",
+            "description": "dev server",
+            "kind": "shell",
+            "taskId": "bash_1"
+          },
+          "id": "evt_CL0037",
+          "position": "0000000137",
+          "state": "complete",
+          "threadId": "main",
+          "turnId": "trn_m3",
+          "type": "session.task.started"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:38.000Z",
+            "recordedAt": "2026-12-08T10:00:38.000Z"
+          },
+          "id": "msg_cW",
+          "message": {
+            "id": "msg_cW",
+            "input": {
+              "name": "review"
+            },
+            "kind": "assistant.tool_call",
+            "metadata": {},
+            "rawName": "Workflow",
+            "replyTo": null,
+            "tool": "agent"
+          },
+          "position": "0000000138",
+          "spawnedThreadId": "wf_1",
+          "state": "unfinished",
+          "threadId": "main",
+          "turnId": "trn_m3"
+        }
+      ],
+      "modelMessageStops": {},
+      "origin": "user",
+      "position": "0000000122",
+      "reason": null,
+      "results": [],
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:22.000Z",
+        "recordedAt": "2026-12-08T10:00:22.000Z"
+      },
+      "state": "completed",
+      "stats": {
+        "context": null,
+        "costUsd": null,
+        "durationMs": 1200,
+        "roundTrips": 1,
+        "stopReason": "end_turn",
+        "usage": {
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "inputTokens": 100,
+          "outputTokens": 20
+        }
+      },
+      "stoppedBy": null,
+      "threadId": "main",
+      "triggers": null
+    },
+    {
+      "endedAt": {
+        "occurredAt": "2026-12-08T10:00:47.000Z",
+        "recordedAt": "2026-12-08T10:00:47.000Z"
+      },
+      "error": null,
+      "generation": 1,
+      "harnessTurnId": null,
+      "id": "trn_m4",
+      "index": 4,
+      "items": [
+        {
+          "actor": {
+            "id": null,
+            "kind": "user",
+            "name": null
+          },
+          "at": {
+            "occurredAt": "2026-12-08T10:00:45.000Z",
+            "recordedAt": "2026-12-08T10:00:45.000Z"
+          },
+          "id": "msg_u4",
+          "message": {
+            "id": "msg_u4",
+            "kind": "user.text",
+            "metadata": {},
+            "replyTo": null,
+            "text": "Deploy?"
+          },
+          "position": "0000000145",
+          "state": "accepted",
+          "threadId": "main",
+          "turnId": "trn_m4"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:46.000Z",
+            "recordedAt": "2026-12-08T10:00:46.000Z"
+          },
+          "data": {
+            "questions": [
+              {
+                "freeText": false,
+                "header": null,
+                "id": "q1",
+                "multiSelect": false,
+                "options": [
+                  {
+                    "description": null,
+                    "id": "y",
+                    "label": "Yes"
+                  }
+                ],
+                "prompt": "Deploy now?"
+              }
+            ]
+          },
+          "id": "evt_CL0046",
+          "position": "0000000146",
+          "state": "closed",
+          "threadId": "main",
+          "turnId": "trn_m4",
+          "type": "session.question.asked"
+        }
+      ],
+      "modelMessageStops": {},
+      "origin": "user",
+      "position": "0000000144",
+      "reason": null,
+      "results": [],
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:44.000Z",
+        "recordedAt": "2026-12-08T10:00:44.000Z"
+      },
+      "state": "stopped",
+      "stats": null,
+      "stoppedBy": {
+        "id": null,
+        "kind": "user",
+        "name": null
+      },
+      "threadId": "main",
+      "triggers": null
+    }
+  ]
+}

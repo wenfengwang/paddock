@@ -1,0 +1,1 @@
+{"id":"sbp_01JEXAMPLE0000000000000002","name":"build-1","kind":"ssh","scope":"project","default":false,"config":{"host":"build-1.example.com","port":22,"user":"paddock","hostKey":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample","idleSleepSeconds":0},"createdAt":"2026-12-03T10:00:00.120Z","orphans":[]}

@@ -1,0 +1,80 @@
+---
+title: "Sandbox providers"
+description: "Run a project's agents in your own E2B or InstaBox account or on your own machine: add a sandbox provider with your key, name it on an agent, and change or delete it safely."
+---
+
+Every agent runs in a sandbox, and a sandbox provider creates it. A deployment lists its own providers in its file, `sandbox.providers`, which every project's agents can use, each named there; the one marked `default` is the provider of every agent that names none. A project can add providers of its own, each a kind with its own configuration and key, so that its agents' sandboxes run in its own account or on its own machine:
+
+| Kind | Backend | Configuration |
+| --- | --- | --- |
+| `e2b` | [E2B](https://e2b.dev) | `apiKey`, the E2B API key; `domain`, default `e2b.app`; `image`, the E2B template Paddock's base image is built as |
+| `instabox` | InstaBox | `apiKey`, the InstaBox workspace key; `endpoint`, the API's `https` URL, default `https://api.instabox.sh`; `image`, the InstaBox snapshot of Paddock's base image |
+| `ssh` | A machine of your own, reached over SSH (see [SSH machines](/guides/ssh-machines)) | `host`, the host name or address; `port`, default `22`; `user`, the login account; `privateKey`, the private key it logs in with, in OpenSSH format; `hostKey`, the machine's host key |
+
+Every kind also takes `idleSleepSeconds` (see [Idle sleep](#idle-sleep)).
+
+The server dials a provider's `domain`, `endpoint` or `host` from its own network, so it refuses some addresses there: link-local and cloud metadata addresses always, and whatever else the deployment lists, such as loopback and private addresses on Paddock's hosted service (see [SSH machines](/guides/ssh-machines#add-the-provider)). The address is checked on every connection, after the name is resolved, and a refused one fails the operation with the same error whether anything listens there or not.
+
+Two providers of one kind are independent: two `e2b` providers with different keys create their sandboxes in different E2B accounts. An `ssh` provider is one machine and holds one sandbox, so only one agent names it at a time (see [One agent per SSH provider](#one-agent-per-ssh-provider)). Only the project's own agents can use a provider it adds.
+
+## Add a provider
+
+Manage providers with a server SDK's `sandboxProviders` (see [Sandbox providers](/server-sdk/sandbox/providers)), the CLI's [`paddock sandbox-providers`](/platform/cli#model-and-sandbox-providers), or the HTTP API, with a deployment credential, at `/projects/{projectId}/sandbox-providers`. A client token is `403 forbidden` there. Its identity needs the `sandboxes.write` action to add, change, or delete a provider, and `sandboxes.read` to list or get one.
+
+```bash
+curl $PADDOCK_BASE_URL/v1/projects/$PADDOCK_PROJECT/sandbox-providers \
+  -H "Authorization: Bearer $PADDOCK_CREDENTIAL" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "team-e2b", "kind": "e2b", "config": {"apiKey": "e2b_example", "image": "paddock-base"}}'
+```
+
+`name` is required: 1 to 200 characters, unique in the project, for people to tell the providers apart. A name another provider of the project has is `409 conflict` with `reason` `name_exists`. The id, not the name, is what an agent's `sandboxProvider` and every route use, so a rename changes nothing else.
+
+The answer is the provider, with its id (`sbp_` and a ULID), its `name`, its `kind`, its `config` with every default filled in, and `createdAt`. The key is stored encrypted and never returned: no route shows `apiKey` or `privateKey`. Paddock checks the configuration's form and then opens the provider with it: a key or an address the backend refuses is `400 invalid_request`, with `details.field` such as `config.apiKey` and what the backend answered in the message, and a backend that does not answer is `503 unavailable`. A kind other than `e2b`, `instabox` or `ssh`, a required field left out, a field the kind does not have, or a value of the wrong form is `400 invalid_request`, and `details.field` names it, such as `kind`, `config.image` or `config.hostKey`.
+
+`GET` lists the deployment's providers first, in the order of its file, with `scope` `deployment`, `default` set on the default one, and `createdAt` `null`, then the project's, newest first, with `scope` `project`. It gets a project's provider by its id and a deployment's by its name, which is also its `id`. A deployment's provider is read-only: its `config` holds no key, and `PATCH` and `DELETE` of it are `403 forbidden`. The id of another project's provider is `404 not_found`.
+
+## Name it on an agent
+
+`sandboxProvider` on [an agent's create and update](/guides/agents-and-sessions) is a provider id of the agent's project, or the name of a deployment's provider. Left out at create it is the deployment's default provider, whose name the agent then holds; when the deployment has no default, the create is `400 invalid_request` with `details.field` `sandboxProvider`. Left out of an update it stays as it is. An unknown id or name and another project's id are all `400 invalid_request` with `details.field` `sandboxProvider`. The agent resource shows its provider, and `sandbox.provider` and `sandbox.scope` the provider its sandbox is on now.
+
+An agent's sandbox stays on the provider it was created on. A new `sandboxProvider` takes effect at the agent's next sandbox: its first, when it has none yet, or the [recreate](/server-sdk/agents/recreate-sandbox) of a lost one, which deletes what is left of the old sandbox and creates the new one on the agent's provider. Changing it writes no event.
+
+### One agent per SSH provider
+
+An `ssh` provider is one machine and holds one sandbox. Naming it on an agent, at the agent's create or by its update, is `409 conflict` with `reason` `sandbox_provider_in_use` and `details.agentId` naming the other agent, while another agent that is not deleted names it or has its sandbox on it, or a deleted agent's sandbox is still on the machine, one of the provider's [orphans](#orphans). Of two requests that name the same `ssh` provider at once, at most one succeeds. Delete the other agent, or name another provider on it and recreate its sandbox, first. For an orphan, the message says why it is still there, the error of its last delete or that its delete is in progress: fix the provider's configuration so that Paddock can delete it, or delete the provider. This answer is not stored, so a retry with the same idempotency key is carried out again.
+
+## Change a provider
+
+`PATCH /projects/{projectId}/sandbox-providers/{id}` takes `kind`, `config` and, to rename the provider, `name`, under the same rules as at create; a rename alone sends an empty `config`. Each `config` field given replaces the stored one, and a field left out keeps its value, the key included; a field other than `idleSleepSeconds` set to `null` is `400`. A provider's kind never changes: a body without `kind`, or with another kind, is `400 invalid_request`. Every field may change at any time, also while sandboxes live on the provider. The next operation on each sandbox uses the new configuration; one already running finishes with the configuration it started with.
+
+A change can point the provider at another account, service or machine: a key of another E2B account, another `domain`, another `endpoint`, an SSH `host` and `hostKey` of another machine. The provider's sandboxes are not there, so each one is proven gone over a few minutes and its agent's sandbox is lost (`agent.sandbox.lost`). A change undone within those minutes loses nothing. A lost sandbox stays lost, also when the change is undone later: a recreate makes a new one. On SSH, a new `hostKey` is the key checked from then on: a machine that shows another key is refused.
+
+## Idle sleep
+
+An awake agent sleeps once it has had no work and no hold on its sandbox for its idle sleep: the agent's own `idleSleepSeconds` when it sets one, else its provider's, `idleSleepSeconds` in the provider's `config`. Both are 300 to 86400 seconds, or `0` for never. A provider that sets none has its kind's, which its `config` shows:
+
+| Kind | What a sleep does | Idle sleep when the provider sets none |
+| --- | --- | --- |
+| `e2b`, `instabox` | Keeps the sandbox's memory, and the backend stops billing the sandbox's compute | 600 seconds, ten minutes |
+| `ssh`, `local` | Stops every process in the sandbox and saves nothing: the machine stays on | `0`, never |
+
+A sandbox that only an [inbox](/guides/inbox#order-and-sleep) event woke sleeps sooner: 30 to 60 seconds after its last event. An idle sleep of `0` still means never.
+
+A provider sets its own at create or with an update, where `idleSleepSeconds: null` returns it to its kind's. An agent sets its own at create or with an update, and `null` returns it to its provider's; `Agent.sandbox.idleSleepSeconds` is the one in effect. An agent that never sleeps keeps its sandbox running, and the backend bills it for all that time. On E2B the sandbox is still paused and resumed with its memory at the end of each run, which drops its connections to the outside; on SSH and the local provider its processes keep running.
+
+A change of the provider's idle sleep reaches every agent of the provider that sets none of its own: an awake agent takes it within ten minutes, and a sleeping one at its next wake. A deployment's provider takes its `idle_sleep_seconds` from the deployment's file, else its kind's.
+
+## Delete a provider
+
+`DELETE` is `409 conflict` with `reason` `sandbox_provider_in_use` and `details.agentId` naming an agent, while an agent that is not deleted names the provider or has its sandbox on it, a lost one included: without the provider, Paddock could not reach that sandbox, not even to delete it. Name another provider on the agent and recreate its sandbox, or delete the agent, first. The provider's [orphans](#orphans) do not hold the delete: it succeeds and leaves them where they are. A project holding a provider is not empty, so delete its providers before the project. A deployment's provider changes only in the deployment's file.
+
+## Orphans
+
+Deleting an agent never waits for its sandbox: the agent is deleted at once, and Paddock deletes its sandbox afterwards. Until it has, the sandbox is one of its provider's `orphans`, each with the deleted agent's `agentId` and `lastError`, the error of its last delete, or `null` while none has failed. Most orphans last a moment. Until cleanup succeeds, an orphan on an SSH provider keeps another agent off that machine.
+
+- If the provider times out, rate limits a call or gives no definite answer, Paddock keeps retrying with backoff. A machine down for maintenance is not proof that the sandbox is gone.
+- If a provider confirms that cleanup needs a change, such as a blocked address or a rejected credential, scheduled retries stop. Check `lastError`, restore access to the original machine or account, then update the provider with at least one `config` field. You can submit the same value again. This retries its orphans at once; a rename alone does not.
+- Deleting the provider leaves its orphans where they are, and Paddock no longer touches them: an E2B or InstaBox sandbox stays in your account, and an SSH machine that still runs keeps Paddock's processes and the files in `/etc/paddock`, the agent's secret values in `secrets.json` among them.
+
+A deleted agent's sandbox reaches nothing of Paddock's: its credentials stop working when the agent is deleted. A deployment's provider lists no orphans. Its operator sees an alert in the ops logs when cleanup needs a change. Restore access and restart the runtime: loading its deployment configuration gives each blocked deployment cleanup one more attempt.

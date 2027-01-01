@@ -1,0 +1,61 @@
+---
+title: "Stop a turn"
+description: "Stop a session's running turn and cancel its queued messages."
+---
+
+A stop is a `user.stop` message, sent to one session. It ends the main thread's running turn, `stopped`, and cancels the messages still queued, unless it sets `cancelQueued: false`. Background subagents, workflows, and tasks keep running; [stop one by name](/server-sdk/messages/stop-thread-or-task) instead. See [Stop a turn](/guides/agents-and-sessions#stop-a-turn).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const receipt = await paddock.session("ses_01h455vb4pex5vsknk084sn02q").stop({}, {
+  author: { id: "u_7", name: "Ada" },
+});
+console.log(receipt.messageId, receipt.sessionId);
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	receipt, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Stop(ctx, paddock.StopRequest{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(receipt.MessageID, receipt.SessionID)
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Field | Meaning |
+| --- | --- |
+| `cancelQueued` | Optional: whether the stop also cancels every message queued in the session when it is taken. Unset, `true` for a stop without a target and `false` for one with a target |
+| `messageId` | Optional: the stop's message ID; minted when unset |
+| `author` | The user your backend acts for |
+
+## Result
+
+A `SendReceipt`. In the session's view the turn ends `stopped` and each queued input becomes `cancelled`; a harness that does not stop in time is ended, and the child threads and tasks that ran in it show as `stopped`.
+
+## API reference
+
+- [Stop a turn](/api-reference/messages/stop)

@@ -1,0 +1,92 @@
+---
+title: "Agent config and secrets"
+description: "Change an agent's model, permissions, MCP servers, plugins and skills with typed calls, and set its secrets."
+---
+
+An agent's config is the `config` section of its [`paddock.yaml`](/guides/agent-directory#paddock-yaml): model, permissions, environment, MCP servers, plugins and skills. With these calls your code changes one part of it without writing the file itself. Each write is a commit to the agent's directory. To change any other file, [commit](/server-sdk/agents/commits) it. See [Configuration](/guides/configuration) and [Secrets](/guides/secrets).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const agent = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
+
+const config = await agent.config.get();
+console.log(config.agent.model, config.agent.permissionMode);
+await agent.config.update({ model: "claude-opus-5-5", env: { DEBUG: "1" } });
+await agent.config.mcpServers.set("docs", { kind: "http", url: "https://docs.example.com/mcp" });
+await agent.config.mcpServers.setEnabled("github", false);
+await agent.secrets.set("GITHUB_TOKEN", { value: "github_pat_example", hosts: [{ host: "api.github.com" }] });
+for await (const s of agent.secrets.list()) console.log(s.name, s.setAt, s.hosts);
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	agent := client.Agent("agt_01h455vb4pex5vsknk084sn02q")
+
+	config, err := agent.Config.Update(ctx, paddock.ConfigPatch{
+		Model: paddock.Set("claude-opus-5-5"),
+		Env:   paddock.Set(map[string]string{"DEBUG": "1"}),
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(*config.Agent.Model)
+	if _, err := agent.Config.MCPServers.SetEnabled(ctx, "github", false); err != nil {
+		log.Fatal(err)
+	}
+	_, err = agent.Secrets.Set(ctx, "GITHUB_TOKEN", paddock.AgentSecretInput{
+		Value: "github_pat_example",
+		Hosts: &[]paddock.SecretHost{{Host: "api.github.com"}},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Call | Meaning |
+| --- | --- |
+| `config.get()` | The config of the live version |
+| `config.update(patch)` | The fields to change: `model`, `smallModel`, `effort`, `speed`, `permissionMode`, `rules`, `env`, `askUserTimeout`. A field you leave out stays. `null` takes it out of the file, so the harness's default applies. `rules` and `env` replace the whole value. `mcpServers`, `plugins`, `skills` and `marketplaces` change entries by name: an entry given whole is added or replaces the one of that name, `{ enabled }` alone turns it on or off, and `null` takes it out |
+| `config.mcpServers`, `plugins`, `skills` | `set(name, spec)` adds an entry or replaces the one of that name, `remove(name)` takes it out, and `setEnabled(name, enabled)` turns it on or off. `setEnabled` with a name the agent does not have is `404 not_found` |
+| `config.marketplaces` | `set(name, { source })` and `remove(name)`. A marketplace cannot be turned off |
+| `resetSessions` | An option of every write of the agent's config, `false` by default: a session keeps its own value of the same field or entry. With `true`, the write also clears the sessions' own values of it. In TypeScript it goes with the write's other options, in Go through `Config.ResetSessions()` |
+| `secrets.list()` | The agent's secrets: `name`, `setAt` and `hosts`, never a value |
+| `secrets.set(name, { value, hosts })` | Sets a secret, or replaces its value and its hosts as a whole. Without `hosts` it is an environment variable that every program in the sandbox can read. With `hosts`, it goes in a header of requests to those hosts, and [on E2B](/guides/secrets#on-each-provider) the value stays outside the sandbox |
+| `secrets.delete(name)` | Deletes a secret. Whatever used it then runs without it |
+
+## Result
+
+The config calls return `ConfigLayers`: `agent`, the agent's config; `session`, which is `null` here and holds a session's own config on [`session.config`](/server-sdk/sessions/metadata); and `merged`, both together.
+
+A write passes the [checks of a commit](/guides/agent-directory#what-a-commit-has-to-pass). It shows as an `agent.commit.accepted` marker in every session's view, and then as a `session.config.applied` marker in each session, with what its harness had before and what it refused. A write that changes nothing makes no commit.
+
+A secret is not in the directory, so setting one is no commit.
+
+## API reference
+
+- [Get agent config](/api-reference/agents/get-agent-config)
+- [Update agent config](/api-reference/agents/update-agent-config)
+- [Set an agent secret](/api-reference/agents/set-agent-secret)

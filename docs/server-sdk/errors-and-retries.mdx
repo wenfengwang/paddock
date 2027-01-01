@@ -1,0 +1,92 @@
+---
+title: "Errors and retries"
+description: "The error each SDK raises for an API error or a lost connection, and how writes are retried safely with idempotency keys."
+---
+
+An answer outside `2xx` raises the SDK's API error with the [error body's](/platform/errors) code, reason, message, and details: `code` is the category, such as `conflict`, and `reason` the specific condition, such as `question_not_pending`; no answer raises a connection error. A message write (a send, a stop, a compact, an answer, or a session's create with a message) carries its message id, and every other write an `Idempotency-Key` the SDK mints once per call; the SDK retries what can be retried with the same id or key, so a retry never does the work twice. A token's create and an exec are sent once and never retried.
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock, PaddockConnectionError, PaddockError } from "@paddockai/server";
+
+const paddock = new Paddock();
+try {
+  await paddock.session("ses_01h455vb4pex5vsknk084sn02q").answer("evt_01h455vb4pex5vsknk084sn02q", { dismiss: true });
+} catch (e) {
+  if (PaddockError.is(e) && e.reason === "question_not_pending") console.log("already answered");
+  else if (PaddockError.is(e) && e.reason === "model_in_use") console.log("still used by", e.details.agentId);
+  else if (PaddockConnectionError.is(e)) console.log("no answer; safe to retry");
+  else throw e;
+}
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	_, err = client.Session("ses_01h455vb4pex5vsknk084sn02q").Answer(ctx, "evt_01h455vb4pex5vsknk084sn02q", paddock.AnswerRequest{Dismiss: paddock.Ptr(true)})
+	var apiErr *paddock.APIError
+	var connErr *paddock.ConnectionError
+	switch {
+	case errors.As(err, &apiErr) && apiErr.Code == paddock.ErrorCodeConflict && apiErr.Reason == "question_not_pending":
+		fmt.Println("already answered")
+	case errors.As(err, &connErr):
+		fmt.Println("no answer; safe to retry")
+	case err != nil:
+		log.Fatal(err)
+	}
+}
+```
+</CodeGroup>
+
+## Error types
+
+| | TypeScript | Go |
+| --- | --- | --- |
+| API error | `PaddockError`, checked with `PaddockError.is(e)` | `*paddock.APIError` |
+| Fields | `status`, `code`, `reason`, `message`, `details`, `requestId`, `retryAfterMs`, `retryable` | `Status`, `Code`, `Reason`, `Message`, `Details`, `RequestID`, `RetryAfter`, `Retryable` |
+| No answer | `PaddockConnectionError`, `PaddockTimeoutError` | `*paddock.ConnectionError` |
+
+## Retries
+
+`retryable` means exactly that the SDK retries the error itself: both SDKs retry every error whose `retryable` is true, a connection error, and a timed-out attempt, up to `maxRetries` (default 2), honoring `Retry-After` and otherwise backing off with jitter, from 0.5 to 8 seconds by default. So an error that reaches your code with `retryable` true has already been retried, except on the calls the SDK sends once (`tokens.create`, `exec.run`, `exec.stream`) and once `maxRetries` is used up; there you may retry it yourself. `retryable` is true for `409 conflict(request_in_progress)`, `429 rate_limited`, `500 internal`, and `503 unavailable` except for `sleeping` and `wake_failed`. With `wake_failed`, the SDK stops immediately: `details.retryAt` tells you when a new request may start another wake, not when the SDK will retry. A response with no error body of the API, such as a proxy's, is retried when its status is 5xx and not otherwise, `408` and `429` included. Every other error is not retryable; `409 conflict(sandbox_provider_in_use)` on a sandbox provider's delete just after you deleted the agent that used it means the agent's sandbox is still being destroyed: try again shortly, with the same idempotency key or a new one, since this answer is not stored.
+
+In TypeScript, a message write takes `retryForMs`: how long the call may go on trying, instead of `maxRetries` times. The time covers reading and writing the attachments, the credential, every attempt and every wait. When it is over, the call fails with the error of the last attempt, or with a `PaddockTimeoutError` when no attempt has ended:
+
+```ts send.ts
+import { Paddock } from "@paddockai/server";
+
+const session = new Paddock().session("ses_01h455vb4pex5vsknk084sn02q");
+await session.send({ text: "Run the tests." }, { retryForMs: 30_000 });
+```
+
+| Write | Safe to repeat because |
+| --- | --- |
+| `session.send`, `stop`, `compact`, `answer` | Their message id, minted once per call or passed as `messageId`, finds the first result forever: a repeat writes nothing and returns the same receipt. They take no idempotency key; pass the same `messageId` to repeat across processes |
+| `agent.sessions.create` | With a message it is a message write: repeated with the same message id from any process, it is always one session and one message. Without one it stores a receipt: pass `idempotencyKey`, or an `externalId`, to repeat it across processes |
+| Project, agent, template, provider, secret and config writes; `commits.create`, `commits.revert` and `inbox.rerun`; `recreateSandbox`; updating and deleting a session | They store a receipt, kept 24 hours by default: a repeat with the same `Idempotency-Key` returns the first answer. Pass `idempotencyKey` in `WriteOptions` to repeat across processes |
+| `files.write`, `terminals.open` | They are idempotent themselves |
+| `files.delete`, `terminals.close` | They store no receipt; a retry that finds the thing gone (`404`) after a first attempt of unknown result counts as success |
+| `tokens.create`, `exec.run`, `exec.stream` | Never retried: each call mints another token or runs the command again |
+
+A receipt is stored for a success and for a 4xx but `401`, `403`, `429`, `409 conflict(request_in_progress)` and the `409 conflict(sandbox_provider_in_use)` of a deleted agent's sandbox still on an SSH machine, never for a 5xx. The same key with another body is `409 conflict(idempotency_key_reused)`.
+
+## API reference
+
+- [Errors](/platform/errors)

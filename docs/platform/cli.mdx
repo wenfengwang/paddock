@@ -1,0 +1,363 @@
+---
+title: "CLI"
+description: "The Paddock command-line tool: log in from your terminal or run Paddock locally, then operate templates, agents and sessions, as tables or as JSON, and watch agents and sessions live."
+---
+
+`paddock` is a single binary for macOS and Linux, on amd64 and arm64. It logs in to a deployment and saves the credential it issues, which the CLI uses and a server SDK can be given, or runs Paddock on your machine and saves that server's credentials apart from your login, and it operates templates, agents, sessions and their sandboxes: it sends messages, answers questions, follows an agent's log live, and runs commands and terminals in the agent's sandbox. It calls only the public API, so anything it does your backend can do with a server SDK. It is built for people and for coding agents such as Claude Code and Codex: it prints tables for people and the API's own JSON with `--json`, and every error says what to fix.
+
+## Install
+
+```bash
+curl -fsSL https://paddockai.dev/install | sh
+```
+
+Releases are published at `https://dl.paddockai.dev`. The script detects your OS and architecture, downloads `paddock`, `paddockd` (the daemon the local server runs beside each agent), and the release's `SHA256SUMS`, checks each binary's SHA-256, and installs both only when every checksum matches, printing `Checksum verified`. It installs into `/usr/local/bin` when that is writable, else into `~/.local/bin`, and prints how to add the directory to your `PATH` when it is not on it.
+
+| Variable | Meaning |
+| --- | --- |
+| `PADDOCK_INSTALL_DIR` | The directory to install into |
+| `PADDOCK_VERSION` | A version to install instead of the latest, such as `0.0.1` or `v0.0.1` |
+| `PADDOCK_INSTALL_URL` | Where releases are served, default `https://dl.paddockai.dev` |
+
+`paddock version` prints the installed version.
+
+## Log in
+
+```bash
+$ paddock auth login --url https://console.paddockai.dev/api/cli
+Open https://console.paddockai.dev/cli?code=WDJB-MJHT in your browser (opened for you).
+Check that the page shows the code WDJB-MJHT, then confirm.
+Waiting for approval…
+Logged in to https://paddock.example.com.
+Default project: prj_01jd7b3kq2v8w5x0m4n6p9r3t1 (acme).
+Credentials saved to /Users/ada/.config/paddock/client/credentials.
+```
+
+`auth login` logs in at the login URL of a deployment, given with `--url` or `PADDOCK_LOGIN_URL` and required: the CLI knows no deployment's URL. On the hosted service it is `https://console.paddockai.dev/api/cli`. The CLI asks the deployment for a login code and opens the page it names, which carries the code: sign in there, check that the page shows the same code, and confirm. The deployment then issues a credential, which reaches what its auth plugin allows, with the API base URL it is used against; the CLI checks the credential by listing the projects at that base URL and saves both. When it reaches exactly one project, that project becomes the default; otherwise the CLI prints them, and you choose one with `paddock projects use`. No secret is typed or pasted. The credential is revoked where it was issued. If no browser opens, open the printed URL on any device. `--no-browser` never opens one and only prints the URL and the code, for a remote machine, a container, or a coding agent's shell, and so does Linux with none of `DISPLAY`, `WAYLAND_DISPLAY`, and `BROWSER` set (VS Code Remote and Codespaces set `BROWSER` to open the URL on your own machine). When the code expires, run `auth login` again. The routes a login URL serves are in [Projects and the auth plugin](/platform/projects-and-auth-plugin#device-login-for-paddock-auth-login). A deployment without a login URL, such as one that runs the default plugin, gives you its credential and base URL to set in `PADDOCK_CREDENTIAL` and `PADDOCK_BASE_URL`. A local server needs no login: its commands use its deployment secret with `--local`.
+
+| Command | Does |
+| --- | --- |
+| `paddock auth login --url URL [--no-browser]` | Logs in at a deployment's login URL and saves the credential, the base URL and the default project to the client credentials file, replacing it |
+| `paddock auth status [--json]` | Prints the base URL, the credential and the project in use, the credential masked or `none`, each with where it came from, and whether the API accepts the credential; with `--local`, those of the local server. With no base URL and no `PADDOCK_CREDENTIAL`, it prints that you are not logged in and exits 0. Exits 1 when the API refuses the credential |
+| `paddock auth logout` | Removes the client credentials file; the local server's stay |
+
+## Projects
+
+```bash
+$ paddock projects list
+   PROJECT                         NAME     CREATED
+*  prj_01jd7b3kq2v8w5x0m4n6p9r3t1  acme     2026-11-22 09:15:41 +01:00
+   prj_01jd7b4m2c9x8v7b6n5m4k3j2h  staging  2026-11-20 14:02:10 +01:00
+$ paddock projects use prj_01jd7b4m2c9x8v7b6n5m4k3j2h
+Default project: prj_01jd7b4m2c9x8v7b6n5m4k3j2h (staging), saved to /Users/ada/.config/paddock/client/credentials.
+```
+
+Creating, listing, reading and deleting templates, creating and listing agents, the model and sandbox provider commands, listing sessions, creating tokens, and the project's usage act in a project: the first of `--project PROJECT`, `PADDOCK_PROJECT`, and the default project of the credentials file. With none, the command fails and names `paddock projects use` and `--project`. Commands on an agent or a session need no project: the agent's is known.
+
+| Command | Does |
+| --- | --- |
+| `paddock projects list [--json]` | Prints the projects the credential reaches, newest first, `*` marking the default, or `No projects.`; with `--json`, each project with `default` |
+| `paddock projects use PROJECT` | Sets the default project of the client credentials file, after checking that the credential reaches it. Refused while `PADDOCK_CREDENTIAL` is set, because the file's default goes only with the file's credential |
+| `paddock projects get PROJECT [--json]` | Prints one project |
+| `paddock projects create NAME [--json]` | Creates an empty project and prints it |
+| `paddock projects rename PROJECT NAME [--json]` | Renames a project |
+| `paddock projects delete PROJECT [--json]` | Deletes an empty project: one with no agents, templates, model providers or sandbox providers. A project that is not empty is refused with `conflict(project_not_empty)`, and the kinds it still holds are printed under `contents` |
+
+## Local server
+
+`paddock server` runs Paddock on your own machine: the API, the Gateway, and the Runtime service in one process listening on `127.0.0.1`, an embedded PostgreSQL it downloads and runs itself, and a model endpoint that forwards your harnesses' calls to Anthropic, OpenAI and Gemini with your own keys. There is no Docker, no E2B account, and no tunnel. It is local mode: an agent runs its harness, and every command the harness runs, as you, on your machine, with no sandbox around it. Use it to try Paddock and to develop your agents.
+
+<Warning>
+The local server is not a security boundary. An agent's harness, and every command it runs, can read what you can read and use what you are logged in to: your login keychain and the git credential helper that uses it, your SSH agent, and the command-line tools you are logged in to. Each agent has its own home directory, but that does not isolate any of these. Do not run an agent you do not trust on the local server. The local server has no egress rules either: a secret bound to hosts is in the environment of the harness, the setup script and every command as its real value, not a placeholder (see [Secrets](/guides/secrets#on-each-provider)).
+</Warning>
+
+```bash
+$ paddock server start
+PostgreSQL  17.6 on 127.0.0.1:15432, data in /Users/ada/.paddock/postgres/data
+Harnesses   claude 2.1.352, codex 0.179.0, pi 1.6.1 in /Users/ada/.paddock/harnesses
+warning: no deployment model is bound, so agents can only use the models of project providers: configure models.catalog and models.providers in /Users/ada/.paddock/paddock-server.yaml and run paddock server restart, or add one to a project with paddock model-providers create, effective at once
+Paddock is running at http://127.0.0.1:8080 (local mode: agents run on this machine, not in sandboxes)
+Config:  /Users/ada/.paddock/paddock-server.yaml
+Deployment secret: k3Jx9vQ2…
+  generated now; give it to a server SDK as its credential. It is keys.deployment_secret in /Users/ada/.paddock/paddock-server.yaml
+Credential: the deployment secret, saved with the base URL to /Users/ada/.config/paddock/server/credentials
+Agents:  /Users/ada/.paddock/agents
+Logs:    /Users/ada/.paddock/logs/server.log
+```
+
+`server start` writes the server's configuration file on first use, installs the pinned PostgreSQL after checking its SHA-256 and the pinned Claude Code, Codex, and Pi CLIs with `npm` (Node 22.19 or later), starts the server in the background, and saves its base URL, its deployment secret, and its one project to the server credentials file, so every other command reaches it with `--local`, in that project; it never touches your login. The daemon can run [Paddock Harness](/harnesses/native) (`native`) without a separate CLI installation. It needs `git` 2.38 or later on the `PATH`, with which it keeps each agent's [directory](/guides/agent-directory); without it, the start fails and says how to install one. The local server requires a credential like the hosted API: every `/v1` request but one to an [inbox address](/api-reference/inbox-addresses) needs `Authorization: Bearer <credential>` with its deployment secret or a client token, and anything else gets `401 unauthenticated`, so a web page open in your browser cannot call it. The server SDKs reach it with `PADDOCK_BASE_URL=http://127.0.0.1:8080` and `PADDOCK_CREDENTIAL=$(jq -r .credential ~/.config/paddock/server/credentials)`. Everything lives under the home, `~/.paddock` or the directory `--home` names: the configuration file, each agent's sandbox in `agents/`, the harnesses, PostgreSQL's binaries and data, a cache of the agents' repositories, the logs, and the running server's files in `run/`. The server resolves symlinks in the home, so an agent's directory is named by its real path, the one `pwd` prints; a path spelled through the symlinks names the same place. Only the agents' Unix sockets live elsewhere, in `/tmp/paddock-<uid>` (or `$XDG_RUNTIME_DIR/paddock` on Linux), so the home can be as long as you like; `server stop` removes them.
+
+| Command | Does |
+| --- | --- |
+| `paddock server start [--home DIR] [--config FILE] [--json]` | Starts the server in the background and prints every warning about its configuration, its base URL, its deployment secret when it wrote the file, where it is saved, and where agents and logs are; with `--json`, `{ baseUrl, credentialsFile, home, configFile, logFile, warnings, configChanged }`, and `deploymentSecret` when it wrote the file. When the server fails to start, the reason is printed. A server already running is reported and kept, with the configuration it was started with; when the file has changed since, `start` says so. While another `start` is still at work on the home, it says that and fails |
+| `paddock server run [--home DIR] [--config FILE] [--install-harnesses]` | Runs the server in the foreground, logging to standard output and the log file, until Ctrl-C, which stops it as `server stop` does. It writes the configuration file when there is none, like `start`, and installs the pinned harness CLIs that the home lacks only with `--install-harnesses`, where `server start` always does; one that cannot be installed is a warning in the log, and agents on it are unavailable. It saves no server credentials file; its deployment secret is `keys.deployment_secret` in the configuration file and its project is in `<home>/run/local-project`. The error that stops it is also written to `<home>/run/server.error` |
+| `paddock server stop [--home DIR] [--yes]` | With the `local` sandbox provider, puts every agent's processes to sleep; an `e2b` or `instabox` machine is left as it is. Then it stops the server and PostgreSQL, waiting up to 85 seconds. Stopping interrupts running turns, so it first asks `Stop the paddock server and N running agents? [y/N]` and goes on only on `y`; `--yes` skips the question, which a script without a terminal must pass. The data and each agent's directory stay. After `server start`, each agent wakes on its next message or inbox event, and at once when one arrived while the server stopped |
+| `paddock server restart [--home DIR] [--config FILE] [--yes] [--json]` | `server stop`, then `server start`: the way a changed configuration file takes effect |
+| `paddock server status [--home DIR] [--config FILE] [--json]` | Prints whether the server and its PostgreSQL run, the server's process ID and base URL, each installed harness's version, every warning about the configuration file, and whether the file has changed since the server started |
+
+### The configuration file
+
+The local server reads its configuration from one file, `paddock-server.yaml` in the home, or the file `--config` names, and none from its environment. From the environment it takes only where to find programs and sockets: `PATH`, for Node.js, npm, the harness CLIs and `paddockd`; `PADDOCK_DAEMON_BIN`, a `paddockd` to use instead of the one beside `paddock` or on `PATH`; and on Linux `XDG_RUNTIME_DIR`, which holds the agents' sockets. The file is the deployment configuration every Paddock binary reads, in the form `paddock server` takes; [Server configuration](/platform/server-configuration) describes every key. The file holds every key and secret of the server, so it has mode `0600`, and the server refuses a file that grants any permission to others. The first `start` or `run` on a home without one writes it:
+
+```yaml
+deployment:
+  name: local
+  public_url: http://127.0.0.1:8080
+database:
+  embedded: { port: 15432, password: "…" }
+keys:
+  token: ["…"]
+  runtime: ["…"]
+  encryption: "…"
+  deployment_secret: "…"
+server:
+  listen: { http: "127.0.0.1:8080", grpc: "127.0.0.1:9443" }
+gateway:
+  public_addr: "127.0.0.1:9443"
+models:
+  public_url: http://127.0.0.1:8080/models
+  # providers:
+  #   - { name: anthropic, kind: anthropic, api_key: … }
+  catalog: { … }
+sandbox:
+  providers:
+    - { name: local, kind: local, default: true }
+```
+
+The keys are generated, and the embedded PostgreSQL gets port `15432`, or a free port when that one is taken. An existing file is never rewritten. The server reads the file when it starts; after a change, `paddock server restart` applies it, and until then `start` and `status` say that the file has changed. A file with a problem stops the start, and every problem is printed, one line each, starting with the key's path.
+
+- **Model providers.** `models.providers` lists the model vendors every project of the server uses, each with its `name`, `kind` (`anthropic`, `openai` or `gemini`), `api_key`, and a `base_url` for a vendor other than the kind's official address. The [catalog](/platform/server-configuration#model-catalog) under `models.catalog` starts with facts only (abbreviated above). Set `provider` on each id the deployment offers. The keys stay in the server: they never reach an agent's files or environment. Without any bindings, `start` and `status` warn, and an agent can use only the models of a provider its project adds with `paddock model-providers create`.
+- **Addresses.** The server listens on `server.listen`, on `127.0.0.1`, so only your machine reaches it; a host of `0.0.0.0` listens on every interface. To change a port, change it in each key that holds it: the HTTP port in `server.listen.http`, `deployment.public_url` and `models.public_url`; the gRPC port in `server.listen.grpc` and `gateway.public_addr`.
+- **Database.** `database.url` names a PostgreSQL to use instead of the embedded one; `database.embedded` sets the embedded one's port and password.
+- **Logging.** `deployment.log_level` is `debug`, `info`, `warn` or `error`, default `info`.
+- **Sandboxes.** The `local` instance runs agents on this machine. An `e2b` or `instabox` instance in `sandbox.providers`, made the default, runs each agent in a hosted sandbox, where Paddock's own processes run as root and the agent runs as the sandbox user. Such an instance needs `runtime.daemon_releases_url`: serve each `paddockd` your sandboxes run at `URL/VERSION/paddockd`. At every wake the server compares the sandbox's `paddockd` with the release of its version and reinstalls the release when they differ; `gateway.daemon_release_version` names the release the daemons update themselves to. The sandboxes reach the server over the internet, so `gateway.public_addr` must be a public `host:443` of the gRPC port, and `models.public_url` a public HTTPS URL of the HTTP port followed by `/models`, for E2B on another host; on loopback the start fails, and `status` warns. An agent sleeps after `idle_sleep_seconds` of its instance without work: 300 to 86400 seconds, or `0` for never. Left out, it is 600 on `e2b` and `instabox`, and never on `local`. `runtime.provider_blocked_cidrs` lists address ranges that the server never connects to for a sandbox provider you add, such as `[127.0.0.0/8, 10.0.0.0/8]`; it is empty by default, so a provider may reach loopback and your private network. Link-local addresses, `169.254.0.0/16` and `fe80::/10`, and the cloud metadata addresses are refused whatever it lists.
+
+The `paddockd` the `local` instance runs is the `paddockd` beside `paddock`, else the one on `PATH`, or the one `PADDOCK_DAEMON_BIN` names.
+
+`scripts/build-sandbox-image.sh --name NAME --version VERSION` in the Paddock repository builds the sandbox image, with a `paddockd` of that version in it, as the E2B template `NAME`. It reads the E2B API key from `config/e2bapikey` and records the template's ID in `config/sandbox-image`. With `--provider instabox --image-ref REF` it builds the image with Docker, pushes it to the registry reference `REF`, imports it as an InstaBox snapshot, and records the snapshot's ID in `config/instabox-sandbox-image`. Set the recorded ID as the instance's `image`. The script leaves the image's `paddockd` in `bin/releases/paddockd/VERSION/paddockd`, ready to serve under `runtime.daemon_releases_url`.
+
+On InstaBox, each machine is created at its snapshot's size, with no maximum run time and no idle pause, so only the server puts it to sleep; a plan that refuses them, such as the free plan, refuses the machine. Each machine keeps the agent's workspace and harness state on its persistent `/data` disk, pauses when the agent sleeps, and is deleted with the agent.
+
+Drive a local server with the CLI and the server SDKs. A webhook reaches an agent at the [address](/api-reference/inbox-addresses) of its [inbox](/guides/inbox) entry on the HTTP port, without a credential. A sender on the internet cannot reach your machine: run your own tunnel to the HTTP port, such as `ngrok http 8080`, and set `deployment.public_url` to the tunnel's origin, without `/v1`. The addresses then begin with it.
+
+The `paddockai/paddock` image runs `paddock server run` with its home at `/var/lib/paddock`. On first start it writes the configuration file there with `server.listen` on `0.0.0.0`, so the container's ports `8080` and `9443` reach the server; the deployment secret is `keys.deployment_secret` in `/var/lib/paddock/paddock-server.yaml`. Mount your own file there to configure it.
+
+The image contains no harness CLIs. It runs the server with `--install-harnesses`, so the first start downloads the pinned Claude Code, Codex, and Pi from the npm registry into `/var/lib/paddock/harnesses`, each under its own license, and answers once they are installed. Keep `/var/lib/paddock` on a volume, as in `docker run -p 127.0.0.1:8080:8080 -v paddock:/var/lib/paddock paddockai/paddock`: later starts then use the installed CLIs and download only a version that a newer image pins.
+
+### The hosted model endpoint
+
+`paddock models serve [--config FILE]` runs a hosted deployment's model endpoint, which every model call of its harnesses goes through, listening on `models.listen`. It reads the file every service of the deployment reads, `/etc/paddock/paddock-server.yaml` unless `--config` names another; [Server configuration](/platform/server-configuration) describes its keys. `paddock server` serves the same endpoint itself, at `/models`.
+
+## Credentials
+
+The CLI keeps two sets of credentials apart, each a JSON file with mode `0600` in a directory of mode `0700`:
+
+| File | Holds | Written by |
+| --- | --- | --- |
+| `~/.config/paddock/client/credentials` | The base URL, credential and default project of the deployment you log in to | `paddock auth login`, `paddock projects use` |
+| `~/.config/paddock/server/credentials` | The base URL, deployment secret and project of the local server | `paddock server start` |
+
+`$XDG_CONFIG_HOME` replaces `~/.config` when it is set, on macOS too. Each file holds:
+
+```json
+{ "credential": "…", "baseUrl": "https://paddock.example.com", "project": "prj_01jd7b3kq2v8w5x0m4n6p9r3t1" }
+```
+
+Every command uses the client credentials. `--local`, accepted by every command that calls the API but `projects use`, uses the server credentials instead, so starting a local server never replaces a login, and `paddock agents list --local` lists the local server's agents while `paddock agents list` lists those of the deployment you logged in to. `--local` without a server credentials file, or with one that holds no credential, fails and says to run `paddock server start`. The server SDKs read no credentials file.
+
+The CLI looks up the credential, the base URL and the project in this order:
+
+1. **Credential**: `PADDOCK_CREDENTIAL`, then the credentials file. With none, requests carry no `Authorization`, and the API answers `401 unauthenticated`.
+2. **Base URL**: `PADDOCK_BASE_URL`, then the credentials file when no credential comes from the environment. With neither, a command fails and says to run `paddock auth login` or set `PADDOCK_BASE_URL`.
+3. **Project**: `--project`, then `PADDOCK_PROJECT`, then the credentials file when its credential is used. With `--local`, `PADDOCK_PROJECT` is read only when `PADDOCK_BASE_URL` is set, as `PADDOCK_CREDENTIAL` is.
+
+A server SDK takes the credential from its option, then `PADDOCK_CREDENTIAL`, the base URL from its option, then `PADDOCK_BASE_URL`, and fails without one; each call names its project, and it never reads a credentials file. After `paddock auth login`, a program on your machine passes the credential and the project itself, such as `PADDOCK_CREDENTIAL=$(jq -r .credential ~/.config/paddock/client/credentials)` and `PADDOCK_PROJECT=$(jq -r .project ~/.config/paddock/client/credentials)`.
+
+The file's credential and base URL were saved together, so they are used only together: a credential from `PADDOCK_CREDENTIAL` never goes to the file's base URL, and the file's credential is never sent to another base URL. The file is read only when no credential comes from the environment. A missing client file means no credentials; a file that is needed but cannot be read fails with its path; run `paddock auth login` to replace the client file or `paddock server start` to replace the server file. See [Authentication](/platform/authentication#deployment-credentials).
+
+## Templates
+
+```bash
+$ paddock init agents/repo-explainer
+wrote paddock.yaml
+wrote AGENTS.md
+wrote inbox/deploys.ts
+wrote inbox/weekly.ts
+
+Next:
+  paddock server start
+  paddock templates create --local agents/repo-explainer
+$ paddock templates create agents/repo-explainer --message "The first version"
+created repo-explainer@1 (4 files)
+```
+
+| Command | Does |
+| --- | --- |
+| `paddock init [DIR] [--name NAME] [--harness claude-code\|codex\|pi\|native] [--description TEXT] [--minimal] [--json]` | Writes a template into `DIR`, the current directory by default: `paddock.yaml`, `AGENTS.md`, and two [functions](/guides/inbox), one that a webhook runs and one that runs every week, both listed in `paddock.yaml`. `--minimal` writes only `paddock.yaml` and `AGENTS.md`. It overwrites nothing |
+| `paddock templates create DIR [--message TEXT] [--project PROJECT] [--json]` | Publishes the template in `DIR`: `paddock.yaml`, the files it names, what its functions import, and `package.json` with its lock file. It checks them first and prints every problem, then prints which files of `DIR` it left out, and the version. `--message` says what changed, for the agents made from an earlier version. A version only names the secrets an agent of it must have; it holds no value. The files of the latest version return that version as it is, `unchanged` |
+| `paddock templates list [--project PROJECT] [--json]` | Prints the latest version of every template, or `No templates.` when there are none |
+| `paddock templates get NAME[@VERSION] [--project PROJECT] [--json]` | Prints a version, the latest by default, with its message, the secrets it names and its files. `--json` prints `{ version, files }` |
+| `paddock templates delete NAME[@VERSION] [--project PROJECT] [--json]` | `NAME` deletes the template and every version of it; `NAME@VERSION` deletes that version, whose number is never used again. The agents made from it keep their files |
+
+A template version only names the secrets its agents need. On `agents create`, a secret's value comes from the first of `--secret NAME=VALUE` and `--secret-from-env NAME[=VAR]` (the environment variable `VAR`, default `NAME`, which keeps the value out of the command line). See [Secrets](/guides/secrets).
+
+## Model and sandbox providers
+
+A project's model providers hold the keys and models its agents' configs name as `provider/model`; its sandbox providers are the instances its agents run their sandboxes on, which `agents create --sandbox-provider` names by id.
+
+```bash
+$ printf %s "$ACME_KEY" | paddock model-providers create acme --kind anthropic --models acme-large,acme-small --base-url https://llm.acme.dev --api-key-stdin
+$ paddock sandbox-providers create --kind e2b --config @e2b.json --idle-sleep 900
+```
+
+| Command | Does |
+| --- | --- |
+| `paddock model-providers list [--project PROJECT] [--json]` | Prints the project's model providers with their kind, models and status, or `No model providers.` |
+| `paddock model-providers get NAME [--project PROJECT] [--json]` | Prints one model provider: its kind, base URL, the first and last four characters of its key, its models, its status (whether the key worked when last seen), the vendor’s last error while failing, and when the status last changed |
+| `paddock model-providers delete NAME [--project PROJECT] [--json]` | Deletes a model provider. While a template version or an agent names one of its models, it is refused with `conflict` |
+| `paddock model-providers create NAME --kind KIND --models M1,M2 [--base-url URL] [--test-model M] (--api-key-env VAR\|--api-key-stdin) [--project PROJECT] [--json]` | Adds a model provider. `KIND` is `anthropic`, `openai` or `gemini`; `--base-url` names another vendor of the kind's API, by default the official address. The key comes from the environment variable `--api-key-env` names, or from standard input with `--api-key-stdin`, which refuses a terminal; never from the command line. The server verifies the key before it stores the provider and refuses one that fails; when the provider lists no models, and always for `gemini`, it verifies with a one-token request to `--test-model`, by default the first of `--models` |
+| `paddock model-providers update NAME [--models M1,M2] [--base-url URL] [--test-model M] [--api-key-env VAR\|--api-key-stdin] [--project PROJECT] [--json]` | Changes a model provider: each flag given replaces the stored value, `--models` the whole list; without `--api-key-env` or `--api-key-stdin` the key is kept. A new key or base URL is verified first. Removing a model a template version or an agent names is refused with `conflict`. The kind never changes |
+| `paddock sandbox-providers list [--project PROJECT] [--json]` | Prints the deployment's sandbox providers, then the project's, newest first, or `No sandbox providers.` |
+| `paddock sandbox-providers get ID [--project PROJECT] [--json]` | Prints one sandbox provider with its configuration, every field with its effective value and no secret field, and an `orphan` line for each deleted agent's sandbox still on it |
+| `paddock sandbox-providers delete ID [--project PROJECT] [--json]` | Deletes a sandbox provider. While an agent that is not deleted names it or has its sandbox on it, it is refused with `conflict(sandbox_provider_in_use)`; the sandboxes of deleted agents still on it are left where they are |
+| `paddock sandbox-providers create --kind e2b\|instabox\|ssh --config JSON\|@FILE [--name NAME] [--idle-sleep SECONDS] [--project PROJECT] [--json]` | Adds a sandbox provider of the kind. `--config` is the kind's configuration with its secret fields, such as `{"apiKey": "…", "image": "…"}` for `e2b`: inline JSON, or `@FILE` to read a JSON file and keep the secrets out of the command line. `--idle-sleep` sets its `idleSleepSeconds`. `--name` defaults to the kind and is unique in the project. A configuration that does not work, such as one with a wrong key, is refused |
+| `paddock sandbox-providers update ID [--config JSON\|@FILE] [--name NAME] [--idle-sleep SECONDS\|none] [--project PROJECT] [--json]` | Changes a sandbox provider: each field of `--config` replaces the stored one, and a field left out keeps its value; `--idle-sleep` sets `idleSleepSeconds`, `none` removes it so the kind's idle sleep applies, and `--name` renames it. The kind never changes |
+
+## Agents
+
+```bash
+$ paddock agents create --template hello
+id:                agt_01jd7b3kq2v8w5x0m4n6p9r3t1
+template:          hello@1
+commit:            63ee660b1f0c4c1e9a5d7f28b3e64a90cd12ef34
+self edit:         true
+sandbox:           sleeping
+sandbox provider:  e2b
+idle sleep:        600s (the instance's)
+metadata:          {}
+created:           2026-11-22 09:15:41 +01:00
+$ paddock config set model=claude-opus-5-5 --agent agt_01jd7b3kq2v8w5x0m4n6p9r3t1
+$ paddock agents update agt_01jd7b3kq2v8w5x0m4n6p9r3t1 --idle-sleep 1800
+```
+
+| Command | Does |
+| --- | --- |
+| `paddock agents create [--template NAME[@N]] [--id agt_...] [--metadata K=V]... [--secret NAME=VALUE]... [--secret-from-env NAME[=VAR]]... [--secret-host NAME=HOST[:HEADER[:AUTH[:USERNAME]]]]... [--sandbox-provider ID] [--idle-sleep SECONDS] [--self-edit true\|false] [--project PROJECT] [--json]` | Creates an agent from a template version, `NAME@N`, or the template's latest version, `NAME`, which the server resolves. Without `--template` the agent is bare. `--id` supplies the agent's id, so a script can compute what depends on it first. `--metadata` repeats; `V` is JSON, or else a string. `--secret` and `--secret-from-env` give the agent's secrets: every name the version lists needs one, and a missing one is refused with the names under `missing`; you may add others. A secret is a plain environment variable; `--secret-host` binds it to a host, `AUTH` being `bearer`, `basic` (with `USERNAME`) or `raw`. `--idle-sleep` overrides the sandbox provider instance's idle sleep. With `--self-edit false` the agent cannot change itself: its own commits are refused, and yours take effect |
+| `paddock agents list [--project PROJECT] [--json]` | Prints every agent with its template and sandbox state, or `No agents.` when there are none |
+| `paddock agents get AGENT [--json]` | Prints one agent: the version of its template it has, and the latest when that is newer; the commit that is live; whether it may change itself; its sandbox provider and the idle sleep in effect |
+| `paddock agents update AGENT [--sandbox-provider ID] [--idle-sleep SECONDS\|none] [--self-edit true\|false] [--json]` | Names the provider instance of the agent's next sandbox, sets its idle sleep, `none` bringing the instance's back, or says whether the agent may change itself. With `--self-edit false` its own commits are refused from then on, and yours take effect |
+| `paddock agents delete AGENT [--json]` | Deletes an agent and its log; its sandbox is deleted in the background |
+| `paddock agents metadata set AGENT K=V... [--json]` | Merges into the agent's metadata; `K=` removes `K` |
+| `paddock agents watch AGENT [--since CURSOR] [--json]` | Prints the agent with its sandbox's state, then each change of it and its agent-level markers, until Ctrl-C. Each line ends with the cursor to pass as `--since` to continue later; `--json` prints each update as one JSON line |
+| `paddock agents fork AGENT [--sandbox-provider ID] [--json]` | Makes a new agent from `AGENT` and prints it: a [fork](/server-sdk/agents/fork) gets its config, secrets, sessions and the whole of `/home/user`, on its own sandbox provider instance or on `AGENT`'s. `AGENT`'s sandbox is stopped first. The new agent's sandbox reads `sleeping` until the files are copied, then `awake`, or `lost` with the reason |
+| `paddock agents recreate-sandbox AGENT [--json]` | Replaces a lost sandbox with an empty one; the files of its workspace are gone, its sessions and their log are kept |
+| `paddock agents secrets list AGENT [--json]` | Prints the agent's secrets: names, the hosts they are bound to, and set times, never values |
+| `paddock agents secrets set AGENT NAME [--host HOST[:HEADER[:AUTH[:USERNAME]]]]... [--json]` | Sets a secret of the agent. It reads the value only from standard input and refuses a terminal: pipe it in. Without `--host` it is a plain environment variable; with `--host` it is bound to those hosts |
+| `paddock agents secrets delete AGENT NAME [--json]` | Deletes a secret of the agent, whether `paddock.yaml` lists its name or not |
+| `paddock config get (--agent AGENT\|--session SESSION) [--json]` | Prints the merged config, each field and each MCP server, plugin, skill and marketplace with whose it is: `agent` or `session`, and `(enabled only)` for an entry of the session that only switches the agent's |
+| `paddock config set FIELD=VALUE... (--agent AGENT [--reset-sessions]\|--session SESSION) [--json]` | Sets fields that are not lists, such as `model` or `askUserTimeout`, for the agent or for one session. `VALUE` is JSON, or else a string. On an agent it is a [commit](/guides/configuration#change-the-config-of-an-agent) to its directory, and the sessions keep their own values of the same fields, unless `--reset-sessions` |
+| `paddock config unset FIELD... (--agent AGENT [--reset-sessions]\|--session SESSION) [--json]` | Removes the values of the fields. An agent then has the harness's default, and a session its agent's value |
+| `paddock config mcp\|plugin\|skill set NAME JSON\|@FILE (--agent AGENT [--reset-sessions]\|--session SESSION) [--json]` | Sets the full definition of an MCP server, a plugin or a skill, for the agent or for one session |
+| `paddock config mcp\|plugin\|skill remove\|enable\|disable NAME (--agent AGENT [--reset-sessions]\|--session SESSION) [--json]` | `remove` takes the entry out; on a session, the agent's entry of that name applies again. `enable` and `disable` turn an entry on and off. On a session they also take a name that only the agent has: the definition stays the agent's, and only the switch is the session's |
+| `paddock config marketplace set NAME SOURCE (--agent AGENT [--reset-sessions]\|--session SESSION) [--json]` | Sets a plugin marketplace, for the agent or for one session, replacing the one of that name |
+| `paddock config marketplace remove NAME (--agent AGENT [--reset-sessions]\|--session SESSION) [--json]` | Removes the marketplace of that name. A marketplace has no switch, so a session cannot turn off one of its agent's |
+
+## Sessions, messages and events
+
+```bash
+$ paddock sessions create agt_01jd7b3kq2v8w5x0m4n6p9r3t1 --external-id thread_7f3 --message "Explain this repository." --json | jq -r .session.id
+ses_01jd7b4m2c9x8v7b6n5m4k3j2h
+$ paddock sessions send ses_01jd7b4m2c9x8v7b6n5m4k3j2h "Then list its tests."
+queued msg_01jd7b4n5p6q7r8s9t0v1w2x3y in ses_01jd7b4m2c9x8v7b6n5m4k3j2h
+$ paddock events stream --session ses_01jd7b4m2c9x8v7b6n5m4k3j2h --after 3
+4  2026-11-22 09:16:02 +01:00  message.queued  ses_01jd7b4m2c9x8v7b6n5m4k3j2h  user.text: Explain this repository.
+5  2026-11-22 09:16:02 +01:00  agent.sandbox.woke  -
+6  2026-11-22 09:16:03 +01:00  session.config.applied  ses_01jd7b4m2c9x8v7b6n5m4k3j2h
+7  2026-11-22 09:16:03 +01:00  session.thread.started  ses_01jd7b4m2c9x8v7b6n5m4k3j2h
+8  2026-11-22 09:16:03 +01:00  session.turn.started  ses_01jd7b4m2c9x8v7b6n5m4k3j2h
+9  2026-11-22 09:16:03 +01:00  message.accepted  ses_01jd7b4m2c9x8v7b6n5m4k3j2h
+^C
+```
+
+| Command | Does |
+| --- | --- |
+| `paddock sessions create AGENT [--harness H] [--cwd DIR] [--system-prompt TEXT] [--config FILE] [--external-id ID] [--metadata K=V]... [--message TEXT\|-] [--message-id ID] [--attach FILE[=TYPE]]... [--json]` | Creates a session of an agent and prints it; with `--json`, `{session, created, messageId}`. `--harness` is needed when the agent's `paddock.yaml` names none. `--config` is a JSON file of the session's [own config](/guides/configuration#the-config-of-one-session), a `LayerConfigInput`. An `--external-id` a live session of the agent has returns that session, `created` false: the flags that describe a new session are ignored, and `--message` is queued in it. `--message` queues the first message; `-` reads it from standard input. `--attach` sends files with it, as `sessions send` does, and `--message-id` names it, so that running the command again sends no second message |
+| `paddock sessions list [--agent AGENT]... [--order createdAt\|lastActivityAt] [--project PROJECT] [--json]` | Prints the project's live sessions with each one's metadata as JSON, its agent, external ID and harness, whether it is running, and its last activity, newest first or, with `--order lastActivityAt`, most recently active first; each `--agent` narrows the list to that agent |
+| `paddock sessions get SESSION [--json]` | Prints the session; with `--json`, with its summary |
+| `paddock sessions snapshot SESSION [--turns N] [--json]` | Prints the session with its summary, its queue, the main thread's latest turns (20, or `--turns`, at most 50) with their items, the cursor `history` continues from, and the cursor a watch continues from |
+| `paddock sessions metadata set SESSION K=V... [--json]` | Merges metadata into the session's; an empty `V` removes `K` |
+| `paddock sessions history SESSION [--thread ID] [--cursor CURSOR] [--limit N] [--json]` | Prints a page of a thread's turns, the main thread's unless `--thread`, oldest first and each whole: the latest page, or with `--cursor` the page a printed `next cursor` names |
+| `paddock sessions watch SESSION \| --agent AGENT [--since CURSOR] [--json]` | With `SESSION`, prints the session's view, then each change, until Ctrl-C or the session's deletion. With `--agent`, prints each session of that agent created, changed or deleted, until Ctrl-C or the agent's deletion. Both reconnect on their own, and say on standard error why an attempt failed. `--since` continues after a cursor printed earlier; `--json` prints each update as one JSON line |
+| `paddock sessions live SESSION [--json]` | Prints the live facts the session's harness last reported with `checkedAt`, as JSON, from the session's snapshot, or that it has never reported, `null` with `--json`; it answers while the sandbox sleeps and never wakes it |
+| `paddock sessions delete SESSION [--json]` | Deletes a session |
+| `paddock sessions send SESSION TEXT\|- [--attach FILE[=TYPE]]... [--message-id ID] [--json]` | Sends a message to the session. `-` reads the text from standard input. It returns once the message is taken and never creates a session. Each `--attach` sends a file with the message, named after the file and typed by `TYPE` or else by its extension in a fixed table; see [Attachments](/guides/attachments). `--message-id` names the message, so that running the command again sends no second message |
+| `paddock sessions attachment SESSION MESSAGE NAME [--output FILE]` | Prints an attachment of one of the session's messages, or writes it to `--output`. A file changed since the send is `409 conflict(attachment_changed)` |
+| `paddock sessions stop SESSION [--thread ID\|--task ID] [--cancel-queued=BOOL] [--message-id ID] [--json]` | Without a target, ends the main thread's running turn and cancels the session's queued messages. `--thread` or `--task` stops one child thread or one task instead; the running turn goes on and no queued message is cancelled. `--cancel-queued=true` or `=false` chooses whether the queued messages are cancelled. A target that is not running is accepted and changes nothing. `--message-id` names the stop, so that running the command again stops once |
+| `paddock sessions compact SESSION [--message-id ID] [--json]` | Compacts the session's context in a turn of its own, once the running turn ends. `--message-id` names the compact, so that running the command again compacts once |
+| `paddock events list [AGENT] [--session ID] [--types T,...] [--before SEQ\|head] [--after SEQ] [--limit N] [--json]` | Prints the raw log of the agent, or of one session with `--session` and no agent, one event per line: from `--after` to the head, or with `--before` the page just below a seq or the head |
+| `paddock events stream [AGENT] [--session ID] [--types T,...] [--after SEQ] [--json]` | Prints the stored events after `--after`, then follows the log until Ctrl-C, reconnecting on its own from the last seq it printed |
+| `paddock questions answer SESSION QUESTION --answers ANSWERS [--message-id ID] [--json]` | Answers every question of a pending request, `ANSWERS` a JSON object of question id to `{"optionIds": [...], "text": ...}`; a question left out gets the empty answer. Prints the receipt; `--message-id` names the answer, so that running the command again answers once. The question's new state is on `sessions watch` |
+| `paddock questions dismiss SESSION QUESTION [--message-id ID] [--json]` | Dismisses a pending request: every question gets the empty answer |
+| `paddock usage [--session SESSION\|--agent AGENT] [--from TIME] [--to TIME] [--bucket hour\|day] [--group FIELD]... [--project PROJECT] [--json]` | Prints what Paddock measured. With `--session`, the session's usage the way Claude Code's `/usage` prints it: model time, the session's age, its ended turns, the tokens of each model, and the share of input tokens read from cache. With `--agent`, the agent's totals over `--from` and `--to` (RFC 3339), with a line per sandbox provider. With neither, the project's usage per UTC day (or `--bucket hour`), split by each `--group`: `agent`, `session`, `provider`, `model` or `mode`. See [Usage](/guides/usage) |
+| `paddock tokens create (--agent AGENT... \| --session ID) --author ID[:NAME] [--grant GRANT]... [--ttl DURATION] [--project PROJECT] [--json]` | Creates a [client token](/platform/authentication) for a browser, valid for `--ttl` (default `1h`): for each `--agent` (1 to 100), or narrowed to one session with `--session`; one of the two is required. `--author` is the person the token acts for, whom its writes are recorded with. Each `--grant` allows more: `sessions:send`, `sessions:manage` or `usage:read`, and with `--agent` also `files:read`, `files:write` or `terminal` |
+
+<Warning>
+`tokens create` prints a credential: only the token and a newline, so you can pipe it. Anyone holding it can do what its grants allow until it expires.
+</Warning>
+
+## Sandbox
+
+```bash
+$ paddock exec agt_01jd7b3kq2v8w5x0m4n6p9r3t1 -- git status --porcelain
+ M src/app.ts
+$ paddock terminal agt_01jd7b3kq2v8w5x0m4n6p9r3t1
+terminal cli-3f9a1c2b7d4e; detach with Ctrl-], reattach with paddock terminal agt_01jd7b3kq2v8w5x0m4n6p9r3t1 cli-3f9a1c2b7d4e
+```
+
+| Command | Does |
+| --- | --- |
+| `paddock exec AGENT [--cwd DIR] [--timeout SECONDS] -- COMMAND [ARG]...` | Runs a command in the agent's sandbox, not through a shell, streams its standard output and error, and exits with its exit code. Ctrl-C kills it |
+| `paddock terminal AGENT [ID]` | Opens the terminal `ID`, or a new one, and attaches this terminal to it, sending its size and resizes. Ctrl-] detaches; the terminal keeps running in the sandbox, and `paddock terminal AGENT ID` reattaches it with its scrollback. A dropped connection reattaches on its own and redraws the screen |
+| `paddock files watch AGENT [PATH]` | Prints each change under `PATH`, the workspace by default, with the file's absolute path, until Ctrl-C, and `resync` first and after every gap. It neither wakes the sandbox nor keeps it awake |
+
+The CLI has no commands for an agent's commits and inbox, the model catalog, or file reads and writes; use the server SDKs or the API for them.
+
+## JSON output
+
+Every command but `auth login`, `auth logout`, `projects use`, `sessions attachment`, `server run`, `server stop`, `models serve`, `exec`, `terminal`, `files watch` and `version` takes `--json`. It prints what the API returns: a resource such as a template version, an agent, a session, a receipt or a token as the [API reference](/api-reference/introduction) documents it, a list as a JSON array of every item across every page (`[]` when there are none), `events` as one JSON event per line, a delete as `{ "deleted": ... }` with the ID it deleted, and `auth status` as `{ baseUrl, baseUrlSource, credential, credentialSource, project, projectSource, valid, loggedIn: true }` with the credential masked, or `{ loggedIn: false }` when not logged in. Flags may come before or after the arguments.
+
+Tables show times in your local time zone with its offset from UTC, such as `2026-11-19 09:15:30 +01:00`.
+
+## Errors and exit codes
+
+An API error goes to standard error as `error: <code>: <message>`, with the reason after the code when there is one, such as `conflict(project_not_empty)`. Then come its details, one `name: value` on each line, then for some errors what to do, and the request ID:
+
+```text
+error: invalid_request: model "acme/acme-xl" is not available to this agent. Models: acme/acme-large, acme/acme-small, claude-opus-5-6
+  field: config.model
+  request: req_01jd7b3kq2v8w5x0m4n6p9r3t1
+```
+
+`templates create` checks the template before it sends anything, and prints every problem:
+
+```text
+error: agents/repo-explainer is not a valid template:
+  paddock.yaml has no harness, which a template needs. Add harness: claude-code, or codex, pi or native.
+  paddock.yaml names inbox/deploys.ts as inbox.deploys, and the template does not have that file. Add it, or correct the path.
+```
+
+`config set` and `config unset` refuse a field that does not exist, and so do the commands that take an entry, a config or answers as JSON. They send nothing:
+
+```text
+paddock config set: no field "modle" to set. Fields: model, smallModel, effort, speed, permissionMode, rules, env, askUserTimeout
+```
+
+With `--json`, the error is one line of the API's [error body](/platform/errors) with `requestId` added: `{"error":{"code":…,"message":…,"details":…,"requestId":…}}`.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Success, or `--help` |
+| `1` | Any failure: an API error, an unreadable file, no credential; `exec` and `terminal` exit with the command's own exit code |
+| `2` | A usage error, such as `templates create` without a directory, or a flag the command does not take (`paddock auth login: unknown flag --x`), which prints the command's usage and flags; an unknown command prints `unknown command` and every command's usage |
+
+`paddock --help` lists every command; `paddock <command> --help`, such as `paddock templates create --help` or `paddock sessions send --help`, prints that command's usage and flags.

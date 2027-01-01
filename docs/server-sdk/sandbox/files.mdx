@@ -1,0 +1,78 @@
+---
+title: "Files"
+description: "List, read, write, and delete the files of an agent's sandbox, with ranged reads."
+---
+
+The files API reads and writes the agent's sandbox, the files the agent works on. A relative path is under the workspace, an absolute one anywhere in the sandbox. A file operation wakes a sleeping sandbox. See [Files](/guides/files).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const agent = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
+const written = await agent.files.write("uploads/spec.md", "# Spec\n");
+console.log(written.path, written.size, written.modifiedAt);
+for await (const e of agent.files.list({ path: "uploads", recursive: true })) console.log(e.type, e.path);
+const tail = await agent.files.read("uploads/spec.md", { range: { suffix: 16 } });
+console.log(tail.range, tail.size);
+await agent.files.delete("uploads/spec.md");
+```
+
+```go Go
+package main
+
+import (
+	"strings"
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	agentID := "agt_01h455vb4pex5vsknk084sn02q"
+	written, err := client.Agent(agentID).Files.Write(ctx, "uploads/spec.md", strings.NewReader("# Spec\n"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(written.Path, written.Size)
+	data, err := client.Agent(agentID).Files.Read(ctx, "uploads/spec.md", paddock.ReadOptions{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(data.Data))
+	if err := client.Agent(agentID).Files.Delete(ctx, "uploads/spec.md", false); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Call | Meaning |
+| --- | --- |
+| `list({ path, recursive })` | A directory's entries, the workspace by default |
+| `read(path, { range })` | The bytes; a range in TypeScript (`{ start, end }` or `{ suffix }`), `ReadOptions{Range}` in Go. `readStream` in TypeScript returns a `ReadableStream` instead |
+| `write(path, data)` | Replaces the whole file, creating its directories; at most 100 MiB. TypeScript takes a string, bytes, a `Blob` or a `ReadableStream` |
+| `delete(path, { recursive })` | Deletes a file, or a directory with `recursive` |
+
+## Result
+
+A `FileEntry` is `{ path, type, size, modifiedAt, mode, target, targetType }`, where `path` is absolute, also when you gave a relative one. In TypeScript, a read returns `{ data, size, range }`, with the whole file's `size` and the range served. A lost sandbox is `409 conflict(sandbox_lost)`; a range outside the file `416`.
+
+## API reference
+
+- [List files](/api-reference/files/list-files)
+- [Read a file](/api-reference/files/read-file)
+- [Write a file](/api-reference/files/write-file)
+- [Delete a file](/api-reference/files/delete-file)

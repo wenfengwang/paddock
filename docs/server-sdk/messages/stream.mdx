@@ -1,0 +1,80 @@
+---
+title: "Stream an agent's log"
+description: "Follow an agent's log live from a seq, filtered to a session or to event types, and resume after any disconnect."
+---
+
+The stream replays the stored events after a seq and continues live. The SDKs reconnect after any disconnect from the seq of the last stored event they delivered. It is the server SDK's alone, for audits, exports, integrations and debugging; an app shows a session from its view with `watch`. See [Follow the raw log](/guides/streaming#follow-the-raw-log).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const controller = new AbortController();
+const stream = paddock.agent("agt_01h455vb4pex5vsknk084sn02q").events.stream({
+  session: "ses_01h455vb4pex5vsknk084sn02q",
+  types: ["message.created", "session.turn.ended"],
+  after: 0,
+  signal: controller.signal,
+});
+for await (const frame of stream) {
+  if (frame.kind === "synced") console.log("live from seq", frame.seq);
+  if (frame.kind === "event" && frame.event.type === "session.turn.ended") controller.abort();
+}
+console.log("stopped at", stream.cursor);
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	opts := paddock.StreamOptions{
+		Types: []paddock.EventType{paddock.EventTypeMessageCreated, paddock.EventTypeSessionTurnEnded},
+	}
+	for frame, err := range client.Session("ses_01h455vb4pex5vsknk084sn02q").Events.Stream(ctx, opts) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		if frame.Kind == paddock.StreamFrameSynced {
+			fmt.Println("live from seq", frame.Seq)
+		}
+		if frame.Kind == paddock.StreamFrameEvent && frame.Event.Type == paddock.EventTypeSessionTurnEnded {
+			break
+		}
+	}
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Option | Meaning |
+| --- | --- |
+| `session` | Only that session's view |
+| `types` | Only these event types, stored and live alike |
+| `after` | Replay the stored events after this seq first; default 0 |
+
+## Result
+
+Frames by `kind`: `event` (a stored event), `live` (`message.partial` or `message.progress`), `synced` (with the head's seq), `connection`, and `end` (with its reason). `session.events.stream()` is the same stream of one session.
+
+Only a `message.created` whose `data.state` is `complete` is finished: a text that was [cut off](/server-sdk/messages/events-and-turns#result) is stored as one too.
+
+## API reference
+
+- [Stream the log](/api-reference/events/stream)

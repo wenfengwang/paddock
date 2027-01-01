@@ -1,0 +1,1 @@
+{"error":{"code":"invalid_request","reason":null,"message":"config.hostKey is not an SSH public key","retryable":false,"retryAfterMs":null,"details":{"field":"config.hostKey"}}}

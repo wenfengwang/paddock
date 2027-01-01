@@ -1,0 +1,96 @@
+---
+title: "Introduction"
+description: "Build always-on agents with Claude Code, Codex, Pi, or Paddock Harness: a directory of files you and the agent change with commits, webhooks and schedules that wake it, and every session in a live view."
+---
+
+Paddock Framework runs always-on agents for your application. An agent is a directory of files, its instructions, skills, model, webhooks and schedules, with a sandbox of its own, a small Linux machine with a workspace. Choose Claude Code, Codex, Pi, or [Paddock Harness](/harnesses/native) (**Experimental**) for each of its sessions. Use the hosted API or run the server locally, with server SDKs in TypeScript and Go, a browser SDK, and a CLI.
+
+The agents worth building carry work instead of answering one request: they run for hours, keep going while their user is away, and take new input at any moment. Paddock is built for that:
+
+- **Agents that change themselves.** Tell an agent how to work from now on, and it edits its own files and commits. You change it the same way, from your code. A change that does not start is taken back, every version is in the history, and one switch turns the agent's own changes off. See [The agent's directory](/guides/agent-directory).
+- **Webhooks and schedules.** A small function in the directory turns a request from GitHub, Slack or your own systems, or a moment in time, into a message for the right session. An event waits until it was handled, also when the function has a bug. See [Inbox](/guides/inbox).
+- **Session views, live.** Your client reads a session as a view of its turns, threads, tasks and pending questions, and watches it for changes; after any disconnect the watch resumes where it left off. Underneath, every message, tool call, turn and change of the sandbox is an event in the agent's log, numbered without gaps, which your backend can read as raw events with its deployment credential.
+- **Sessions that share a sandbox.** An agent's sessions are harness conversations that share one workspace, and each may run a different harness. A message sent during a turn goes into that turn.
+- **Sleep and wake.** An agent with no work sleeps, and the next message, event, file operation, or command wakes it with its files where they were, and on E2B and InstaBox its running processes too. A turn cut off by a restart is continued once, automatically.
+- **Questions for people.** When a harness asks a person a question, the question waits on the session until someone answers it, even for hours, and the sandbox may sleep meanwhile.
+- **The workspace, from your app.** Read and write the agent's files, run commands, open terminals, and watch for changes in the same sandbox the agent works in.
+- **Safe retries.** The SDKs retry every write but a token's create and an exec: a message carries its own message id and every other write an idempotency key, so a retried create never makes a second session and a retried send never queues a second message.
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  backend["Your backend<br/>deployment credential"] -- "create agent, send" --> agent["Agent<br/>sandbox, log"]
+  agent --> session["Sessions<br/>Claude Code, Codex, Pi, Native"]
+  backend -- "client token" --> browser["Your frontend"]
+  browser -- "watch, send, answer" --> agent
+  outside["GitHub, Slack,<br/>a schedule"] -- "event" --> agent
+```
+
+Your backend holds a deployment credential. It creates an agent, creates a session of it with the thread's first message, and watches the session's view. A watch starts with a snapshot of the view, which may already hold the reply and the turn's end, and then pushes each change:
+
+```ts server.ts
+import { Paddock, newMessageId, type Item } from "@paddockai/server";
+
+const paddock = new Paddock();
+const agent = await paddock.project("prj_01h455vb4pex5vsknk084sn02q").agents.create({ template: "code-maintainer" });
+const { session } = await paddock.agent(agent.id).sessions.create({
+  externalId: "thread_7f3",
+  message: { messageId: newMessageId(), text: "Write a script that prints the first ten primes, and run it." },
+});
+
+const print = (item: Item) => {
+  if (item.message?.kind === "assistant.text" && item.state === "complete") console.log(item.message.text);
+};
+
+for await (const update of paddock.session(session.id).watch()) {
+  if (update.kind === "snapshot") {
+    update.session.turns.forEach((turn) => turn.items.forEach(print));
+    if (update.session.turns.at(-1)?.endedAt) break;
+  }
+  if (update.kind === "item") print(update.item);
+  if (update.kind === "turn" && update.turn.threadId === "main" && update.turn.endedAt) break;
+}
+```
+
+A browser never holds the deployment credential: your backend gives it a short-lived [client token](/platform/authentication#client-tokens) for one agent or one session, and the [client SDK](/frontend-sdk/overview) watches the same views and sends with it.
+
+<Columns cols={2}>
+  <Card title="Quickstart" icon="rocket" href="/quickstart">
+    Run an agent and watch its session in about five minutes.
+  </Card>
+  <Card title="Core concepts" icon="book-open" href="/concepts">
+    What an agent is, how it changes, what wakes it, and its sessions.
+  </Card>
+  <Card title="The agent's directory" icon="folder-tree" href="/guides/agent-directory">
+    Every file and field, commits, the history, and undoing a change.
+  </Card>
+  <Card title="Inbox" icon="inbox" href="/guides/inbox">
+    Wake an agent with a webhook or on a schedule.
+  </Card>
+  <Card title="Build a workspace app" icon="table-columns" href="/guides/workspace-app">
+    One workspace is one agent, one thread is one session.
+  </Card>
+  <Card title="Server SDK" icon="server" href="/server-sdk/overview">
+    TypeScript and Go for your backend.
+  </Card>
+  <Card title="Frontend SDK" icon="browser" href="/frontend-sdk/overview">
+    Session views, sends, and the workspace from a browser.
+  </Card>
+  <Card title="API reference" icon="terminal" href="/api-reference/introduction">
+    Every operation of the HTTP API.
+  </Card>
+</Columns>
+
+## Harnesses
+
+In a framework session, all four harnesses use the same [model catalog](/guides/models). Paddock Harness also [runs directly in Go](/harnesses/native#embed-native-in-go) with your own model access and no server.
+
+| Harness | Models |
+| --- | --- |
+| [Claude Code](/harnesses/claude-code) | Any model of your project |
+| [Codex](/harnesses/codex) | Any model of your project |
+| [Pi](/harnesses/pi) | Any model of your project |
+| [Paddock Harness](/harnesses/native) (`native`, **Experimental**) | Any model of your project, set explicitly |
+
+You keep the mapping between your own users and Paddock's agents and sessions: store agent and session IDs next to your records, or use your own IDs as agent IDs and as session external ids.

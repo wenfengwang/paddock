@@ -1,0 +1,1 @@
+{"id":"e2b","name":"e2b","kind":"e2b","scope":"deployment","default":true,"config":{"domain":"e2b.app","image":"paddock-base-0-2","idleSleepSeconds":600},"createdAt":null,"orphans":[]}

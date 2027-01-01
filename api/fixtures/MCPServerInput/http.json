@@ -1,0 +1,1 @@
+{"kind":"http","url":"https://docs.example.com/mcp","headers":{"Authorization":"Bearer ${secrets.DOCS_TOKEN}"}}

@@ -1,0 +1,5 @@
+name: quickstart
+description: The quickstart agent
+harness: claude-code
+config:
+  model: claude-opus-5-5

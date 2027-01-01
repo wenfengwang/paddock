@@ -1,0 +1,1 @@
+{"kind":"item","item":{"id":"msg_01JEXAMPLERSN","threadId":"main","turnId":"trn_01JEXAMPLE","at":{"occurredAt":"2026-12-08T10:00:03.000Z","recordedAt":null},"position":"0000000013","state":"streaming","message":{"id":"msg_01JEXAMPLERSN","kind":"assistant.reason","text":"Look at the cookie flags","replyTo":null,"metadata":{}},"modelMessageId":"m1","blockIndex":0},"cursor":null}

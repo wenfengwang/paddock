@@ -1,0 +1,1 @@
+{"id":"evt_01JEXAMPLECMT","turnId":"trn_01JEXAMPLE","at":{"occurredAt":"2026-12-08T10:00:05.000Z","recordedAt":"2026-12-08T10:00:05.000Z"},"position":"0000000026","type":"agent.commit.accepted","data":{"commit":"63ee660b1f0c4c1e9a5d7f28b3e64a90cd12ef34","message":"Answer in Spanish","author":{"kind":"agent","sessionId":"ses_01JEXAMPLE"},"files":["AGENTS.md"]}}

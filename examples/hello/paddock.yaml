@@ -1,0 +1,6 @@
+name: hello
+description: Writes and runs one small script per request
+harness: claude-code
+instructions: AGENTS.md
+config:
+  model: claude-sonnet-5-5

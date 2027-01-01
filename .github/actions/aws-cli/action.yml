@@ -1,0 +1,19 @@
+name: AWS CLI
+description: Installs the AWS CLI v2 when the runner does not have it.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      run: |
+        set -euo pipefail
+        if command -v aws >/dev/null 2>&1; then
+          aws --version
+          exit 0
+        fi
+        dir="$RUNNER_TEMP/aws-cli"
+        mkdir -p "$dir"
+        curl -fsSLo "$dir/awscliv2.zip" "https://awscli.amazonaws.com/awscli-exe-linux-$(uname -m).zip"
+        unzip -q "$dir/awscliv2.zip" -d "$dir"
+        "$dir/aws/install" --install-dir "$dir/v2" --bin-dir "$dir/bin"
+        echo "$dir/bin" >>"$GITHUB_PATH"
+        "$dir/bin/aws" --version

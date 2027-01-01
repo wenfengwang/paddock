@@ -1,0 +1,136 @@
+---
+title: "Commits"
+description: "Change the files of an agent's directory with a commit, read its history with diffs, undo a change, and read any file of the live version."
+---
+
+An agent is a directory of files under git, and every change to it is a commit. With these calls your code commits files, reads the history, takes a change back, and reads a file. They work while the sandbox sleeps. See [The agent's directory](/guides/agent-directory).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const agent = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
+
+const commit = await agent.commits.create({
+  message: "Label every new issue",
+  files: { "AGENTS.md": "You maintain acme/web. Label every new issue.\n", "skills/triage/notes.md": null },
+});
+console.log(commit.id, commit.files);
+
+for await (const c of agent.commits.list()) {
+  console.log(c.id.slice(0, 7), c.author.kind, c.status, c.message);
+}
+const { diff } = await agent.commits.get(commit.id);
+console.log(diff);
+await agent.commits.revert(commit.id, { message: "Labels are set by hand again" });
+
+const yaml = await agent.definition.read("paddock.yaml");
+console.log(new TextDecoder().decode(yaml));
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	agent := client.Agent("agt_01h455vb4pex5vsknk084sn02q")
+
+	commit, err := agent.Commits.Create(ctx, paddock.CreateCommitRequest{
+		Message: paddock.Ptr("Label every new issue"),
+		Files: map[string]*string{
+			"AGENTS.md":              paddock.Ptr("You maintain acme/web. Label every new issue.\n"),
+			"skills/triage/notes.md": nil,
+		},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(commit.ID, commit.Files)
+
+	for c, err := range agent.Commits.List(ctx, paddock.ListOptions{}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(c.ID[:7], c.Author.Kind, c.Status, c.Message)
+	}
+	detail, err := agent.Commits.Get(ctx, commit.ID)
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(detail.Diff)
+	if _, err := agent.Commits.Revert(ctx, commit.ID); err != nil {
+		log.Fatal(err)
+	}
+
+	yaml, err := agent.Definition.Read(ctx, "paddock.yaml")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(string(yaml))
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Call | Meaning |
+| --- | --- |
+| `commits.create({ message, files, parent })` | Commits files on top of the live version. `message` says what changed and why. `files` holds the new content of each file by its path in the directory, and `null`, `nil` in Go, deletes one; a file you do not name stays. With `parent`, the commit is refused unless that is the live version. The files are text, and the whole request is at most 5 MiB |
+| `commits.revert(commit, { message, parent })` | Takes back what one commit changed, with a commit of its own. Later changes stay. Without a `message` it names the commit it takes back. In Go, `Revert` takes the commit alone; for a message or a parent call `Create` with `Revert` set |
+| `commits.list()` | Every version that was live, newest first |
+| `commits.get(commit)` | One commit with its `diff` from the version before it |
+| `definition.list()` | The path and the size of every file of the live version |
+| `definition.read(path)` | The bytes of a file of the live version, by its path in the directory, such as `paddock.yaml` or `skills/triage/SKILL.md` |
+
+A commit is named by its id or by at least its first 7 characters.
+
+## Result
+
+`create` and `revert` return the `AgentCommit`, which is live. When the files already have that content, there is no new commit, and you get the live one. `list` returns the same type:
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `message` | The commit's git id, and what it says |
+| `createdAt` | When it became the live version |
+| `author` | `{ kind, sessionId }`: `agent` with the session that made it, `developer` for a commit through the API, or `paddock` |
+| `files` | The paths it changed |
+| `status` | `live` for the version that runs, `rolled_back` for one that [did not start](/guides/agent-directory#a-version-that-does-not-start), and `replaced` for any other |
+
+`get` adds `diff`, a unified diff of at most 1 MiB, and `diffTruncated`. When the agent pushed several commits at once, they are one entry of the list, with the id and the message of the last.
+
+A commit goes live whole or changes nothing:
+
+| Error | When |
+| --- | --- |
+| `400 invalid_request` | The commit fails a [check](/guides/agent-directory#what-a-commit-has-to-pass). The message says what is wrong and where, on several lines |
+| `409 conflict`, reason `behind` | `parent` is not the live version any more. Read the file again and repeat |
+| `409 conflict`, reason `revert` | A later commit changed the same place, so this one cannot be taken back alone |
+| `409 conflict`, reason `sandbox_lost` | An inbox function has to be loaded, and the agent's sandbox is lost. [Recreate it](/server-sdk/agents/recreate-sandbox) first |
+| `503 unavailable`, reason `sandbox` | An inbox function has to be loaded, and the sandbox did not come up in time. Try again |
+
+A commit that changes an inbox function or its npm packages wakes the sandbox and returns when they are loaded there. One attempt may therefore take up to 10 minutes, unless you set a shorter timeout.
+
+A client token cannot call any of these. They need your deployment credential with `agents.read` or `agents.write`; see [Projects and the auth plugin](/platform/projects-and-auth-plugin).
+
+## API reference
+
+- [List commits](/api-reference/commits/list-commits)
+- [Commit files or revert a commit](/api-reference/commits/create-commit)
+- [Get a commit](/api-reference/commits/get-commit)
+- [List the files of the live version](/api-reference/commits/list-definition-files)
+- [Read a file of the live version](/api-reference/commits/read-definition-file)

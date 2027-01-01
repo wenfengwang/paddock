@@ -1,0 +1,306 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://api.paddockai.dev/schema/v1/paddock.schema.json",
+  "title": "paddock.yaml",
+  "description": "Everything that is on for an agent, at the root of its directory. Every path is relative to this file and stays inside the directory.",
+  "$ref": "#/$defs/Document",
+  "$defs": {
+    "Document": {
+      "x-is": "a mapping of fields, such as instructions: AGENTS.md",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "description": "A template's name. Required in a template; in an agent's own directory it changes nothing.",
+          "x-is": "a string, such as code-maintainer",
+          "$ref": "#/$defs/Name"
+        },
+        "description": {
+          "description": "What a template is for. In an agent's own directory it changes nothing.",
+          "type": ["string", "null"],
+          "maxLength": 1000
+        },
+        "harness": {
+          "description": "The harness of a session created without one. Required in a template, and when inbox has an entry.",
+          "type": ["string", "null"],
+          "enum": ["claude-code", "codex", "pi", "native", null]
+        },
+        "instructions": {
+          "description": "The Markdown file with the standing instructions, such as AGENTS.md.",
+          "x-is": "the path of a file, such as AGENTS.md",
+          "$ref": "#/$defs/Path"
+        },
+        "environment": {
+          "description": "How a new sandbox is prepared.",
+          "x-is": "a mapping, such as setup: setup.sh",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "setup": {
+              "description": "A script that runs in a new sandbox, such as setup.sh.",
+              "x-is": "the path of a file, such as setup.sh",
+              "$ref": "#/$defs/Path"
+            }
+          }
+        },
+        "config": {
+          "description": "What every session runs with. A session may have settings of its own, which cover these.",
+          "x-is": "a mapping of fields, such as model: claude-opus-5-6",
+          "$ref": "#/$defs/Config"
+        },
+        "secrets": {
+          "description": "The secrets the agent uses. Each is an environment variable, here and in functions. The developer sets the values; they never enter this directory.",
+          "x-is": "name: SOME_NAME",
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/Secret" }
+        },
+        "inbox": {
+          "description": "What wakes the agent: a name for each webhook or schedule, and the file of its function, as in github: inbox/github.ts.",
+          "x-is": "a mapping of names to files, such as github: inbox/github.ts",
+          "type": ["object", "null"],
+          "maxProperties": 100,
+          "propertyNames": { "$ref": "#/$defs/Name" },
+          "additionalProperties": { "$ref": "#/$defs/Function" }
+        }
+      }
+    },
+    "Name": {
+      "type": ["string", "null"],
+      "pattern": "^[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?$",
+      "x-rule": "a name is 1 to 64 of a-z, 0-9 and \"-\", and neither starts nor ends with \"-\""
+    },
+    "Path": {
+      "x-path": "file",
+      "type": ["string", "null"],
+      "minLength": 1,
+      "pattern": "^[^/~\\\\][^\\\\]*$"
+    },
+    "Function": {
+      "description": "The file of the function: a TypeScript or JavaScript module with a default export.",
+      "x-path": "module",
+      "type": "string",
+      "pattern": "^[^/~\\\\][^\\\\]*\\.m?[jt]s$"
+    },
+    "Variable": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,127}$",
+      "x-rule": "the name of an environment variable is up to 128 letters, digits and _, and does not start with a digit"
+    },
+    "Variables": {
+      "x-is": "a mapping of names to strings",
+      "type": ["object", "null"],
+      "propertyNames": { "$ref": "#/$defs/Variable" },
+      "additionalProperties": { "type": "string" }
+    },
+    "Headers": {
+      "x-is": "a mapping of names to strings",
+      "type": ["object", "null"],
+      "propertyNames": {
+        "pattern": "^[A-Za-z0-9!#$%&'*+.^_`|~-]+$",
+        "x-rule": "the name of a header is letters, digits and - or another of !#$%&'*+.^_`|~"
+      },
+      "additionalProperties": { "type": "string" }
+    },
+    "Enabled": {
+      "type": ["boolean", "null"],
+      "default": true
+    },
+    "Config": {
+      "type": ["object", "null"],
+      "default": {},
+      "additionalProperties": false,
+      "properties": {
+        "model": {
+          "description": "The model, by the id its provider gives it, such as claude-opus-5-6.",
+          "x-is": "the id of a model, such as claude-opus-5-6",
+          "type": ["string", "null"],
+          "maxLength": 128,
+          "pattern": "\\S",
+          "x-rule": "a model has an id, such as claude-opus-5-6"
+        },
+        "small_model": {
+          "description": "The model of small tasks in the background. Claude Code only.",
+          "x-is": "the id of a model, such as claude-opus-5-6",
+          "type": ["string", "null"],
+          "maxLength": 128,
+          "pattern": "\\S",
+          "x-rule": "a model has an id, such as claude-opus-5-6"
+        },
+        "effort": {
+          "description": "How much the model thinks.",
+          "type": ["string", "null"],
+          "enum": ["low", "medium", "high", "xhigh", "max", null]
+        },
+        "speed": {
+          "description": "The model's speed, where it has more than one.",
+          "type": ["string", "null"],
+          "enum": ["standard", "fast", null]
+        },
+        "permission_mode": {
+          "description": "bypass: everything runs, and nothing is asked. auto: the harness's own reviewer decides each risky call. workspace: writes stay inside the workspace, and every other permission request is denied. Pi and Native have only bypass.",
+          "type": ["string", "null"],
+          "enum": ["bypass", "auto", "workspace", null]
+        },
+        "rules": {
+          "description": "What runs without asking and what never runs, each rule written as the session's harness writes it. Claude Code: a permission rule such as Bash(git push:*). Codex: a rule such as prefix_rule(pattern=[\"git\", \"push\"], decision=\"forbidden\"). Pi and Native have no rules.",
+          "x-is": "a mapping with allow and deny",
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "properties": {
+            "allow": {
+              "description": "What runs without asking. On Codex, a prefix_rule with decision=\"allow\" or none.",
+              "type": ["array", "null"],
+              "items": { "type": "string", "pattern": "[\\s\\S]", "x-rule": "a rule is not empty. Write one or take the line out" }
+            },
+            "deny": {
+              "description": "What never runs. On Codex, a prefix_rule needs decision=\"forbidden\" here: without a decision it allows.",
+              "type": ["array", "null"],
+              "items": { "type": "string", "pattern": "[\\s\\S]", "x-rule": "a rule is not empty. Write one or take the line out" }
+            }
+          }
+        },
+        "env": {
+          "description": "Environment variables of the agent, in its terminal and in functions. A secret belongs under secrets.",
+          "$ref": "#/$defs/Variables"
+        },
+        "mcp_servers": {
+          "description": "MCP servers.",
+          "x-is": "a server's name and kind",
+          "x-twice": "Give it a name of its own.",
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/MCPServer" }
+        },
+        "plugins": {
+          "description": "Plugins of the harness.",
+          "x-is": "a plugin's name",
+          "x-twice": "A plugin is listed once.",
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/Plugin" }
+        },
+        "marketplaces": {
+          "description": "Where plugins come from.",
+          "x-is": "a marketplace's name and source",
+          "x-twice": "Give it a name of its own.",
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/Marketplace" }
+        },
+        "skills": {
+          "description": "Skills.",
+          "x-is": "a skill's name and path",
+          "x-twice": "Give it a name of its own.",
+          "type": ["array", "null"],
+          "items": { "$ref": "#/$defs/Skill" }
+        },
+        "ask_user_timeout": {
+          "description": "How many seconds a question to a person waits for its answer. Without it, 86400.",
+          "x-is": "seconds",
+          "type": ["integer", "null"],
+          "minimum": 1
+        }
+      }
+    },
+    "MCPServer": {
+      "x-is": "a mapping of a server's fields",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "kind"],
+      "properties": {
+        "name": { "description": "The server's name.", "x-is": "a string, such as github", "$ref": "#/$defs/Name" },
+        "kind": {
+          "description": "stdio starts a program in the sandbox and takes command, args and env. http calls an address and takes url and headers.",
+          "type": "string",
+          "enum": ["stdio", "http"]
+        },
+        "command": { "description": "The program.", "x-is": "a string, such as npx", "type": ["string", "null"] },
+        "args": {
+          "description": "The program's arguments. ${secrets.NAME} is the value of a secret.",
+          "type": ["array", "null"],
+          "items": { "type": "string" }
+        },
+        "env": {
+          "description": "Environment variables of this program alone. ${secrets.NAME} is the value of a secret.",
+          "$ref": "#/$defs/Variables"
+        },
+        "url": { "description": "The address: https, or http on localhost.", "x-is": "a string, such as https://mcp.example.com/mcp", "type": ["string", "null"] },
+        "headers": {
+          "description": "Headers of every request. ${secrets.NAME} is the value of a secret.",
+          "$ref": "#/$defs/Headers"
+        },
+        "enabled": { "description": "false turns it off.", "$ref": "#/$defs/Enabled" }
+      },
+      "oneOf": [
+        {
+          "properties": { "kind": { "const": "stdio" }, "url": { "type": "null" }, "headers": { "type": "null" } },
+          "required": ["command"]
+        },
+        {
+          "properties": { "kind": { "const": "http" }, "command": { "type": "null" }, "args": { "type": "null" }, "env": { "type": "null" } },
+          "required": ["url"]
+        }
+      ]
+    },
+    "Plugin": {
+      "x-is": "a mapping, such as name: code-review",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": {
+          "description": "The plugin's name in its marketplace.",
+          "x-is": "a string, such as code-review",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$",
+          "x-rule": "a plugin's name is 1 to 128 letters, digits, \"_\", \".\" and \"-\", and starts with a letter or digit"
+        },
+        "source": {
+          "description": "The name of the marketplace it comes from. Without it, the harness's own. On Pi, the package's source, such as npm:name.",
+          "x-is": "the name of a marketplace under config.marketplaces",
+          "type": ["string", "null"]
+        },
+        "enabled": { "description": "false turns it off.", "$ref": "#/$defs/Enabled" }
+      }
+    },
+    "Marketplace": {
+      "x-is": "a mapping with name and source",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "source"],
+      "properties": {
+        "name": { "description": "The name plugins refer to it by.", "x-is": "a string, such as acme", "$ref": "#/$defs/Name" },
+        "source": {
+          "description": "A public Git repository: owner/repo on GitHub, or its URL, such as https://github.com/acme/plugins.",
+          "x-is": "a public Git repository: owner/repo on GitHub, or its URL, such as https://github.com/acme/plugins",
+          "type": "string",
+          "maxLength": 512,
+          "pattern": "^([A-Za-z0-9][\\w-]*/[\\w.-]+([#@][!-~]*)?|(https?|ssh)://[!-~]+|[A-Za-z0-9][\\w.-]*@[!-~]+:[!-~]+)$",
+          "x-rule": "a source is a public Git repository: owner/repo on GitHub, or its URL, such as https://github.com/acme/plugins"
+        }
+      }
+    },
+    "Skill": {
+      "x-is": "a mapping, such as {name: release, path: skills/release}",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "path"],
+      "properties": {
+        "name": { "description": "The skill's name, the same as in its SKILL.md.", "x-is": "a string, such as release", "$ref": "#/$defs/Name" },
+        "path": {
+          "description": "The directory that holds its SKILL.md, such as skills/release.",
+          "x-is": "the path of the skill's directory, such as skills/release",
+          "$ref": "#/$defs/Path"
+        },
+        "enabled": { "description": "false turns it off.", "$ref": "#/$defs/Enabled" }
+      }
+    },
+    "Secret": {
+      "x-is": "a mapping, such as name: GITHUB_TOKEN",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name"],
+      "properties": {
+        "name": { "description": "The name of the environment variable.", "x-is": "a string, such as GITHUB_TOKEN", "$ref": "#/$defs/Variable" },
+        "description": { "description": "What it is for, for whoever sets the value.", "type": ["string", "null"] }
+      }
+    }
+  }
+}

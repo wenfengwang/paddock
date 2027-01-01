@@ -1,0 +1,409 @@
+{
+  "agentId": "",
+  "config": {
+    "askUserTimeout": null,
+    "effort": null,
+    "env": {},
+    "marketplaces": [],
+    "mcpServers": [],
+    "model": null,
+    "permissionMode": null,
+    "plugins": [],
+    "rules": null,
+    "skills": [],
+    "smallModel": null,
+    "speed": null
+  },
+  "createdAt": "",
+  "cursor": "",
+  "cwd": null,
+  "deleted": false,
+  "externalId": null,
+  "harness": "",
+  "id": "ses_1",
+  "items": [],
+  "live": null,
+  "markers": [],
+  "metadata": {},
+  "nextCursor": null,
+  "queue": [],
+  "summary": {
+    "background": [],
+    "lastActivityAt": "2026-12-08T10:00:20.000Z",
+    "lastTurn": {
+      "endedAt": {
+        "occurredAt": "2026-12-08T10:00:20.000Z",
+        "recordedAt": "2026-12-08T10:00:20.000Z"
+      },
+      "id": "trn_c2",
+      "reason": null,
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:16.000Z",
+        "recordedAt": "2026-12-08T10:00:16.000Z"
+      },
+      "state": "completed"
+    },
+    "pendingQuestions": [],
+    "queued": 0,
+    "running": false,
+    "turns": 2,
+    "turnsDurationMs": 15000
+  },
+  "tasks": [],
+  "threads": [
+    {
+      "agentType": null,
+      "background": null,
+      "description": null,
+      "endedAt": null,
+      "error": null,
+      "generation": 1,
+      "harnessSessionId": "claude-code-1",
+      "id": "main",
+      "kind": "main",
+      "model": null,
+      "openTurnId": null,
+      "parentThreadId": null,
+      "phase": null,
+      "phases": null,
+      "plan": null,
+      "position": "0000000101",
+      "prompt": null,
+      "reason": null,
+      "result": null,
+      "spawnedBy": null,
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:02.000Z",
+        "recordedAt": "2026-12-08T10:00:02.000Z"
+      },
+      "state": "idle",
+      "totalTokens": null,
+      "usage": null
+    }
+  ],
+  "turns": [
+    {
+      "endedAt": {
+        "occurredAt": "2026-12-08T10:00:15.000Z",
+        "recordedAt": "2026-12-08T10:00:15.000Z"
+      },
+      "error": null,
+      "generation": 1,
+      "harnessTurnId": null,
+      "id": "trn_c1",
+      "index": 1,
+      "items": [
+        {
+          "actor": {
+            "id": null,
+            "kind": "user",
+            "name": null
+          },
+          "at": {
+            "occurredAt": "2026-12-08T10:00:05.000Z",
+            "recordedAt": "2026-12-08T10:00:05.000Z"
+          },
+          "id": "msg_u1",
+          "message": {
+            "id": "msg_u1",
+            "kind": "user.text",
+            "metadata": {},
+            "replyTo": null,
+            "text": "Fix the login bug"
+          },
+          "position": "0000000105",
+          "state": "accepted",
+          "threadId": "main",
+          "turnId": "trn_c1"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:06.000Z",
+            "recordedAt": "2026-12-08T10:00:06.000Z"
+          },
+          "id": "msg_a1",
+          "message": {
+            "id": "msg_a1",
+            "kind": "assistant.text",
+            "metadata": {},
+            "phase": null,
+            "replyTo": null,
+            "text": "I'll look at auth."
+          },
+          "position": "0000000106",
+          "state": "complete",
+          "threadId": "main",
+          "turnId": "trn_c1"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:07.000Z",
+            "recordedAt": "2026-12-08T10:00:07.000Z"
+          },
+          "id": "msg_c1",
+          "message": {
+            "id": "msg_c1",
+            "input": {
+              "command": "go test ./auth/..."
+            },
+            "kind": "assistant.tool_call",
+            "metadata": {},
+            "rawName": "Bash",
+            "replyTo": null,
+            "tool": "bash"
+          },
+          "position": "0000000107",
+          "result": {
+            "at": {
+              "occurredAt": "2026-12-08T10:00:10.000Z",
+              "recordedAt": "2026-12-08T10:00:10.000Z"
+            },
+            "message": {
+              "id": "msg_r1",
+              "isError": false,
+              "kind": "assistant.tool_result",
+              "metadata": {},
+              "output": "ok",
+              "replyTo": {
+                "messageId": "msg_c1",
+                "turnId": "trn_c1"
+              },
+              "tool": "bash"
+            }
+          },
+          "state": "done",
+          "threadId": "main",
+          "turnId": "trn_c1"
+        },
+        {
+          "actor": {
+            "id": null,
+            "kind": "user",
+            "name": null
+          },
+          "at": {
+            "occurredAt": "2026-12-08T10:00:09.000Z",
+            "recordedAt": "2026-12-08T10:00:09.000Z"
+          },
+          "id": "msg_u2",
+          "message": {
+            "id": "msg_u2",
+            "kind": "user.text",
+            "metadata": {},
+            "replyTo": null,
+            "text": "also add a test"
+          },
+          "position": "0000000109",
+          "queuedDuringTurn": "trn_c1",
+          "state": "accepted",
+          "threadId": "main",
+          "turnId": "trn_c1"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:12.000Z",
+            "recordedAt": "2026-12-08T10:00:12.000Z"
+          },
+          "id": "msg_a2",
+          "message": {
+            "id": "msg_a2",
+            "kind": "assistant.text",
+            "metadata": {},
+            "phase": null,
+            "replyTo": null,
+            "text": "Adding the te"
+          },
+          "position": "0000000112",
+          "state": "superseded",
+          "threadId": "main",
+          "turnId": "trn_c1"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:12.000Z",
+            "recordedAt": "2026-12-08T10:00:12.000Z"
+          },
+          "data": {
+            "attempt": 1,
+            "httpStatus": 429,
+            "message": "429 Too Many Requests",
+            "retrying": true,
+            "type": "rate_limited"
+          },
+          "id": "evt_CL0012",
+          "position": "0000000113",
+          "state": "complete",
+          "threadId": "main",
+          "turnId": "trn_c1",
+          "type": "session.error.raised"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:13.000Z",
+            "recordedAt": "2026-12-08T10:00:13.000Z"
+          },
+          "id": "msg_a3",
+          "message": {
+            "id": "msg_a3",
+            "kind": "assistant.text",
+            "metadata": {},
+            "phase": null,
+            "replyTo": null,
+            "text": "Fixed the login bug and added a test."
+          },
+          "position": "0000000114",
+          "state": "complete",
+          "threadId": "main",
+          "turnId": "trn_c1"
+        }
+      ],
+      "modelMessageStops": {},
+      "origin": "user",
+      "position": "0000000104",
+      "reason": null,
+      "results": [
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:14.000Z",
+            "recordedAt": "2026-12-08T10:00:14.000Z"
+          },
+          "data": {
+            "costUsd": 0.0841,
+            "durationMs": 48210,
+            "isError": false,
+            "subtype": "success",
+            "text": "Fixed the login bug and added a test.",
+            "usage": {
+              "cacheReadTokens": 41000,
+              "cacheWriteTokens": 1200,
+              "inputTokens": 5200,
+              "outputTokens": 860
+            }
+          },
+          "id": "evt_CL0014",
+          "position": "0000000115"
+        }
+      ],
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:04.000Z",
+        "recordedAt": "2026-12-08T10:00:04.000Z"
+      },
+      "state": "completed",
+      "stats": {
+        "context": null,
+        "costUsd": null,
+        "durationMs": 1200,
+        "roundTrips": 1,
+        "stopReason": "end_turn",
+        "usage": {
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "inputTokens": 100,
+          "outputTokens": 20
+        }
+      },
+      "stoppedBy": null,
+      "threadId": "main",
+      "triggers": null
+    },
+    {
+      "endedAt": {
+        "occurredAt": "2026-12-08T10:00:20.000Z",
+        "recordedAt": "2026-12-08T10:00:20.000Z"
+      },
+      "error": null,
+      "generation": 1,
+      "harnessTurnId": null,
+      "id": "trn_c2",
+      "index": 2,
+      "items": [
+        {
+          "actor": {
+            "id": null,
+            "kind": "user",
+            "name": null
+          },
+          "at": {
+            "occurredAt": "2026-12-08T10:00:17.000Z",
+            "recordedAt": "2026-12-08T10:00:17.000Z"
+          },
+          "id": "msg_u3",
+          "message": {
+            "id": "msg_u3",
+            "kind": "user.text",
+            "metadata": {},
+            "replyTo": null,
+            "text": "then summarize"
+          },
+          "position": "0000000118",
+          "queuedDuringTurn": "trn_c1",
+          "state": "accepted",
+          "threadId": "main",
+          "turnId": "trn_c2"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:18.000Z",
+            "recordedAt": "2026-12-08T10:00:18.000Z"
+          },
+          "id": "msg_a4",
+          "message": {
+            "id": "msg_a4",
+            "kind": "assistant.text",
+            "metadata": {},
+            "phase": null,
+            "replyTo": null,
+            "text": "Summary: the login bug is fixed."
+          },
+          "position": "0000000119",
+          "state": "complete",
+          "threadId": "main",
+          "turnId": "trn_c2"
+        }
+      ],
+      "modelMessageStops": {},
+      "origin": "user",
+      "position": "0000000117",
+      "reason": null,
+      "results": [
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:19.000Z",
+            "recordedAt": "2026-12-08T10:00:19.000Z"
+          },
+          "data": {
+            "costUsd": 0.01,
+            "durationMs": 3000,
+            "isError": false,
+            "subtype": "success",
+            "text": "Summary: the login bug is fixed.",
+            "usage": null
+          },
+          "id": "evt_CL0019",
+          "position": "0000000120"
+        }
+      ],
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:16.000Z",
+        "recordedAt": "2026-12-08T10:00:16.000Z"
+      },
+      "state": "completed",
+      "stats": {
+        "context": null,
+        "costUsd": null,
+        "durationMs": 1200,
+        "roundTrips": 1,
+        "stopReason": "end_turn",
+        "usage": {
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "inputTokens": 100,
+          "outputTokens": 20
+        }
+      },
+      "stoppedBy": null,
+      "threadId": "main",
+      "triggers": null
+    }
+  ]
+}

@@ -1,0 +1,65 @@
+---
+title: "Answer a question"
+description: "Answer every question of a pending request, or dismiss it with the empty answers."
+---
+
+A question request is pending from when the harness asks it until it is answered or its turn ends, and is listed in the session's `summary.pendingQuestions`. One route answers or dismisses it. See [Questions](/guides/questions).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock, messageIdFrom } from "@paddockai/server";
+
+const paddock = new Paddock();
+const receipt = await paddock.session("ses_01h455vb4pex5vsknk084sn02q").answer("evt_01h455vb4pex5vsknk084sn02q", {
+  messageId: messageIdFrom("answer:evt_01h455vb4pex5vsknk084sn02q"),
+  answers: { framework: { optionIds: ["vitest"] } },
+});
+console.log(receipt.messageId);
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	receipt, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Answer(ctx, "evt_01h455vb4pex5vsknk084sn02q", paddock.AnswerRequest{
+		Answers: &map[string]paddock.QuestionAnswer{"framework": {OptionIDs: []string{"vitest"}}},
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(receipt.MessageID)
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Field | Meaning |
+| --- | --- |
+| `messageId` | `msg_` and a ULID; minted once per call when left out. An answer repeated with the same message id and the same request writes nothing and returns the same receipt; the same id with another request is `409 conflict(message_id_exists)` |
+| `answers` | Question ID to `{ optionIds, text }`. A question left out gets the empty answer |
+| `dismiss` | `true` answers every question with the empty answer and records `by: dismissed`; not with `answers` |
+| `author` | The user your backend acts for |
+
+## Result
+
+A `SendReceipt`, `{ messageId, sessionId }`: Paddock has recorded the answer. The question's item, now `answered` or `dismissed` with its `answer`, `{ answers, actor, at }`, arrives on [`session.watch()`](/frontend-sdk/client/live-state). An invalid answer is `400`; a request no longer pending is `409 conflict(question_not_pending)`, unless the answer repeats the message id that answered it; a message id used for anything else is `409 conflict(message_id_exists)`; a question ID that is not a request of the session is `404`.
+
+## API reference
+
+- [Answer a question](/api-reference/questions/answer-question)

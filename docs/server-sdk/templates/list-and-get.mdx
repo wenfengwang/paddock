@@ -1,0 +1,73 @@
+---
+title: "List and get templates"
+description: "List the project templates at their latest versions and read one."
+---
+
+A template is read at its latest version. To create an agent, name a version as `name@N`, or the template alone, `name`, for the latest one.
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const templates = paddock.project("prj_01h455vb4pex5vsknk084sn02q").templates;
+for await (const t of templates.list()) {
+  console.log(`${t.name}@${t.version}`, t.harness, t.model);
+}
+const latest = await templates.get("code-maintainer");
+console.log(`${latest.name}@${latest.version}`, latest.message);
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for t, err := range client.Project("prj_01h455vb4pex5vsknk084sn02q").Templates.List(ctx, paddock.ListOptions{}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		model := "the harness's default model"
+		if t.Model != nil {
+			model = *t.Model
+		}
+		fmt.Printf("%s@%d %s %s\n", t.Name, t.Version, t.Harness, model)
+	}
+	latest, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").Templates.Get(ctx, "code-maintainer")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("%s@%d %s\n", latest.Name, latest.Version, latest.CreatedAt)
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Call | Meaning |
+| --- | --- |
+| `list` | Every template of the project, each at its latest version |
+| `get(name)` | One template at its latest version |
+
+## Result
+
+A `Template` is `{ name, version, harness, model, description, digest, createdAt, message }`. `message` is what the publisher said changed in this version, or `null`.
+
+## API reference
+
+- [List templates](/api-reference/templates/list-templates)
+- [Get a template](/api-reference/templates/get-template)

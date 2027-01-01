@@ -1,0 +1,32 @@
+Copyright (c) 2026 Wenfeng Wang
+
+Paddock is licensed in two parts.
+
+1. Apache License 2.0
+
+   The following directories are licensed under the Apache License, Version
+   2.0 (SPDX: Apache-2.0); the full text is in LICENSE.Apache-2.0 and in the
+   LICENSE file of each directory:
+
+   - sdk/         the server and client SDKs (Go, JavaScript), and the
+                  primitives SDK once it is added there
+   - agentsdk/    the Go module go.paddockai.dev/agentsdk
+   - harness/     Paddock Harness (go.paddockai.dev/harness)
+   - examples/    the examples and template examples
+
+   So are the files that agentsdk/proto/ is generated from:
+   api/proto/paddock/core/ and api/proto/paddock/options.proto.
+
+2. GNU Affero General Public License, version 3
+
+   Everything else in this repository, including the Paddock server (cmd/,
+   internal/, the rest of api/, deploy/, e2e/), the daemon paddockd, and the paddock CLI,
+   is licensed under the GNU Affero General Public License, version 3 (SPDX:
+   AGPL-3.0-only); the full text is in LICENSE.AGPL-3.0.
+
+Each source file states its license in an SPDX-License-Identifier header. If a
+file's header and this file disagree, the header governs that file.
+
+Contributions are accepted under the Paddock Contributor License Agreement in
+CLA.md. The Paddock name and logo are not licensed under any of the above; see
+TRADEMARK.md.

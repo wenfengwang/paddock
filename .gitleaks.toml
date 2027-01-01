@@ -1,0 +1,29 @@
+title = "paddock"
+
+[extend]
+useDefault = true
+
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Message IDs in recorded harness traffic"
+regexTarget = "match"
+regexes = ['''api_message_id":"msg_[A-Za-z0-9]+"''']
+
+[[rules.allowlists]]
+description = "Fixture values in tests"
+paths = ['''_test\.go$''', '''\.test\.ts$''']
+
+[[rules.allowlists]]
+description = "Made-up credentials in the contract's fixtures and the integration tests"
+regexTarget = "match"
+regexes = ['''pdk_at_eyJhbGciOiJFZERTQSJ9\.e30\.c2ln''', '''sk-integration-0123456789''']
+
+[[rules]]
+id = "curl-auth-header"
+
+[[rules.allowlists]]
+description = "The word placeholder as a credential"
+regexTarget = "match"
+regexes = ['''Bearer placeholder''']

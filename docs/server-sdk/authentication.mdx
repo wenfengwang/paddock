@@ -1,0 +1,127 @@
+---
+title: "Authentication"
+description: "Give a server SDK its credential and base URL, name the project of each call, point it at a local server, and give a browser client tokens."
+---
+
+A server SDK authenticates with a deployment credential, which stays on your backend. When you pass none, it reads `PADDOCK_CREDENTIAL` and `PADDOCK_BASE_URL` from the environment; it never reads the CLI's credentials files.
+
+A deployment credential carries no project. Each request names its project, and the deployment's auth plugin decides which projects and actions the credential's identity may use: on your own deployment the default plugin lets the deployment secret use every project, and on the hosted service a credential reaches either its whole organization or one project. Templates, models, model providers, sandbox providers, and creating and listing agents act in a project: in TypeScript, the one of `paddock.project(id)`; in Go, the one of `client.Project(id)`. Calls on an agent or a session take no project: the agent's is known.
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+declare function currentCredential(): Promise<string>;
+
+const hosted = new Paddock({ credential: currentCredential });
+const local = new Paddock({ credential: process.env.PADDOCK_CREDENTIAL, baseUrl: "http://127.0.0.1:8080" });
+const first = await hosted.project("prj_01h455vb4pex5vsknk084sn02q").agents.list();
+const other = await hosted.project("prj_01h455vb4pex5vsknk084sn03r").agents.list();
+const mine = await local.project(process.env.PADDOCK_PROJECT ?? "").agents.list();
+console.log(first.data.length, other.data.length, mine.data.length);
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{
+		Credential: os.Getenv("PADDOCK_CREDENTIAL"),
+		BaseURL:    os.Getenv("PADDOCK_BASE_URL"),
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	page, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").Agents.ListPage(ctx, paddock.AgentListOptions{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	other, err := client.Project("prj_01h455vb4pex5vsknk084sn03r").Agents.ListPage(ctx, paddock.AgentListOptions{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(page.Data), len(other.Data))
+}
+```
+</CodeGroup>
+
+The local client takes the [local server](/platform/cli#local-server)'s deployment secret and project, which `paddock server start` saves: `export PADDOCK_CREDENTIAL=$(jq -r .credential ~/.config/paddock/server/credentials)` and `export PADDOCK_PROJECT=$(jq -r .project ~/.config/paddock/server/credentials)`.
+
+## Parameters
+
+| TypeScript | Go | Meaning |
+| --- | --- | --- |
+| `credential` | `Credential` | The deployment credential. Default `PADDOCK_CREDENTIAL`. In TypeScript it may be a function that returns the current one, read on every attempt and every stream connection, so a replaced credential applies at once |
+| | `CredentialFunc` | A function that returns the credential for each request and each stream connection, in place of `Credential` |
+| `renew` | | TypeScript only. Called with the refused credential when a request or a stream connection that sent one gets `401`, once per request and per connection. When it settles, the credential function is read again and the call is retried once; a second `401` is thrown. Requests running at the same time may each call it with the same stale credential: compare `stale` with your current credential and refresh only when they match, one refresh at a time, and throw when the person can no longer be authorized. A request throws the error `renew` throws; a stream reconnects after a backoff, and its next `401` ends it. Use it to refresh a rotating credential, such as an OAuth access token refused before its known expiry |
+| `baseUrl` | `BaseURL` | The deployment's API origin, such as `https://paddock.example.com`, without `/v1`; the SDK adds `/v1`, and a base URL that is not an absolute `http` or `https` URL, or that ends in `/v1`, is an error. Default `PADDOCK_BASE_URL`; with neither, constructing the client fails |
+| `maxRetries` | `MaxRetries` | Retries of a retryable error, a network error, or a timed-out attempt; default 2 |
+| `timeoutMs` | `Timeout` | Per attempt; default 60 seconds. Streams have none |
+| `fetch` | `HTTPClient` | The HTTP client to use |
+| | `Client` | The `Paddock-Client` header of every request, `NAME/VERSION`, which the server logs; default `go/` and the SDK's `Version` |
+
+A program that runs after `paddock auth login` passes the credential and the project itself, such as `PADDOCK_CREDENTIAL=$(jq -r .credential ~/.config/paddock/client/credentials)` and `PADDOCK_PROJECT=$(jq -r .project ~/.config/paddock/client/credentials)`. A local `paddock server` needs its deployment secret and project too, from `~/.config/paddock/server/credentials`. See [Credentials](/platform/cli#credentials).
+
+## Projects
+
+A credential may reach more than one project. `projects.list` lists the projects the plugin lets its identity reach, newest first, for an application that lets a person choose one:
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+for await (const p of paddock.projects.list()) {
+  console.log(p.id, p.name);
+}
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for p, err := range client.Projects.List(ctx, paddock.ListOptions{}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(p.ID, p.Name)
+	}
+}
+```
+</CodeGroup>
+
+The clients also get, create, rename and delete projects; see [Projects](/server-sdk/projects). Credentials are not managed through the SDKs: the deployment issues and revokes them; see [Projects and the auth plugin](/platform/projects-and-auth-plugin).
+
+## Client tokens for the browser
+
+Never send a deployment credential to a browser. Mint a [client token](/platform/authentication#client-tokens) for one agent, or one session of it, with the grants the person should have, from the route the browser's `token(scope)` callback calls. See [Create a client token](/server-sdk/tokens/create) and [Connect with client tokens](/frontend-sdk/client/connect).
+
+## API reference
+
+- [Create a client token](/api-reference/tokens/create-token)
+- [List projects](/api-reference/projects/list-projects)

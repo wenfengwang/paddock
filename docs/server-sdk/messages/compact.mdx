@@ -1,0 +1,60 @@
+---
+title: "Compact the context"
+description: "Summarize a session's earlier conversation to free its context window."
+---
+
+A compact is a `user.compact` message, sent to one session. Once the main thread is idle, it runs as its own turn in which the harness summarizes the earlier conversation, as it does by itself when the context fills up. See [Compact the context](/guides/agents-and-sessions#compact-the-context).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const receipt = await paddock.session("ses_01h455vb4pex5vsknk084sn02q").compact({}, {
+  author: { id: "u_7", name: "Ada" },
+});
+console.log(receipt.messageId, receipt.sessionId);
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	receipt, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Compact(ctx, paddock.ControlRequest{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(receipt.MessageID, receipt.SessionID)
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Field | Meaning |
+| --- | --- |
+| `messageId` | Optional: the compact's message ID; minted when unset |
+| `author` | The user your backend acts for |
+
+## Result
+
+A `SendReceipt`. The session's watch then shows the compact's own turn: the compact request is its first item, a `session.context.compacted` item with trigger `manual` follows, and the turn ends with `state` `completed`, or `failed` when the harness could not compact, for example because there was nothing to compact yet.
+
+## API reference
+
+- [Compact the context](/api-reference/messages/compact)

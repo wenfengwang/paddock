@@ -1,0 +1,1 @@
+{"id":"sbp_01JEXAMPLE0000000000000001","name":"team-instabox","kind":"instabox","scope":"project","default":false,"config":{"endpoint":"https://api.instabox.sh","image":"snap_paddock_base","idleSleepSeconds":900},"createdAt":"2026-12-03T10:00:00.120Z","orphans":[]}

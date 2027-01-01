@@ -1,0 +1,1 @@
+{"id":"evt_01JEXAMPLETSK","threadId":"main","turnId":"trn_01JEXAMPLE","at":{"occurredAt":"2026-12-08T10:00:02.000Z","recordedAt":"2026-12-08T10:00:02.000Z"},"position":"0000000020","state":"complete","type":"session.task.started","data":{"taskId":"bash_7","kind":"shell","command":"npm run dev","description":"Dev server"}}

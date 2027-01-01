@@ -1,0 +1,73 @@
+---
+title: "Create a template version"
+description: "Upload a template as its next version, say what changed, and know when nothing did."
+---
+
+A template version is a bundle: a gzip tar with `paddock.yaml`, the files it names, what its functions import, and `package.json` with its lock file. `paddock templates create` builds and uploads one from a directory, and that is what most projects use. A program that ships templates itself uploads the bundle with the SDK. See [Templates](/guides/templates#publish-a-version).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+import { readFile } from "node:fs/promises";
+
+const paddock = new Paddock();
+const res = await paddock.project("prj_01h455vb4pex5vsknk084sn02q").templates.createVersion("code-maintainer", {
+  bundle: new Uint8Array(await readFile("code-maintainer.tar.gz")),
+  message: "Ignore issues opened by bots",
+});
+console.log(`${res.version.name}@${res.version.version}`, res.created ? "created" : "unchanged");
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"os"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	bundle, err := os.ReadFile("code-maintainer.tar.gz")
+	if err != nil {
+		log.Fatal(err)
+	}
+	res, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").Templates.CreateVersion(ctx, "code-maintainer", paddock.CreateVersionRequest{
+		Bundle:  bundle,
+		Message: "Ignore issues opened by bots",
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Printf("%s@%d created=%t\n", res.Version.Name, res.Version.Version, res.Created)
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Parameter | Meaning |
+| --- | --- |
+| `name` | The template's name; the bundle's `paddock.yaml` must name the same |
+| `bundle` | The gzip tar, at most 25 MiB. A file that is none of the above is an error |
+| `message` | Optional: what changed, in at most 16 KiB. The agents made from an earlier version [read it](/guides/templates#when-you-publish-a-newer-version) |
+
+## Result
+
+`{ version, created }`: the `TemplateVersion`, with its `message` and the names and descriptions of its `secrets`. Its files are [read on their own](/server-sdk/templates/versions). When the files are those of the latest version, nothing is created: you get that version as it is, with its own message, and `created: false`.
+
+A bundle that fails a check is `400 invalid_request`, and the message lists every problem. The checks are those of [a commit](/guides/agent-directory#what-a-commit-has-to-pass), and a template needs a `name` and a `harness`.
+
+## API reference
+
+- [Create a template version](/api-reference/templates/create-template-version)

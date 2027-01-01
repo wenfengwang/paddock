@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// The results of the adapter's queries. Times are RFC 3339 UTC with
+// milliseconds.
+syntax = "proto3";
+
+package paddock.core.v1;
+
+import "paddock/core/v1/list.proto";
+import "paddock/options.proto";
+
+// WorkflowPhase is one phase of a workflow.
+message WorkflowPhase {
+  int64 index = 1;
+  string title = 2;
+}
+
+message WorkflowPhaseList {
+  repeated WorkflowPhase values = 1;
+}
+
+// TaskOutput is the end of what a task wrote.
+message TaskOutput {
+  string text = 1;
+  int64 total_bytes = 2;
+  bool truncated = 3;
+}
+
+// Usage counts tokens.
+message Usage {
+  int64 input_tokens = 1;
+  int64 output_tokens = 2;
+  int64 cache_read_tokens = 3;
+  int64 cache_write_tokens = 4;
+}
+
+// ContextUsage is how full the context window is at one moment.
+message ContextUsage {
+  optional int64 used_tokens = 1;
+  int64 window_tokens = 2;
+}
+
+// LiveContext is the main thread's context usage now. Its first two fields are
+// ContextUsage's, which the core model embeds.
+message LiveContext {
+  optional int64 used_tokens = 1;
+  int64 window_tokens = 2;
+  AutoCompact auto_compact = 3;
+  optional ContextCategoryList breakdown = 4;
+  optional MemoryFileList memory_files = 5;
+}
+
+message AutoCompact {
+  optional int64 threshold_tokens = 1;
+  optional bool enabled = 2;
+  optional bool running = 3;
+}
+
+message ContextCategory {
+  string name = 1;
+  int64 tokens = 2;
+}
+
+message ContextCategoryList {
+  repeated ContextCategory values = 1;
+}
+
+message MemoryFile {
+  string path = 1;
+  optional int64 tokens = 2;
+}
+
+message MemoryFileList {
+  repeated MemoryFile values = 1;
+}
+
+// Command is one slash command the harness offers now.
+message Command {
+  string name = 1; // without the slash
+  optional string description = 2;
+  optional string argument_hint = 3;
+  optional string scope = 4 [(paddock.values) = "home|project|plugin|builtin"];
+}
+
+message CommandList {
+  repeated Command values = 1;
+}
+
+message Subagent {
+  string name = 1;
+  optional string description = 2;
+}
+
+message SubagentList {
+  repeated Subagent values = 1;
+}
+
+message LiveMCPServer {
+  string name = 1;
+  string state = 2 [(paddock.values) = "loaded|failed|disabled"];
+  optional string scope = 3 [(paddock.values) = "home|project|plugin|builtin"];
+  optional string error = 4;
+  optional StringList tools = 5;
+  optional string kind = 6 [(paddock.values) = "stdio|http"];
+  optional string command = 7;
+  optional StringList args = 8;
+  optional StringMap env = 9;
+  optional string url = 10;
+  optional StringMap headers = 11;
+}
+
+message LiveMCPServerList {
+  repeated LiveMCPServer values = 1;
+}
+
+message LiveMarketplace {
+  string name = 1;
+  optional string source = 2;
+}
+
+message LiveMarketplaceList {
+  repeated LiveMarketplace values = 1;
+}
+
+message LivePlugin {
+  string name = 1;
+  optional string version = 2;
+  bool enabled = 3;
+  optional string source = 4;
+}
+
+message LivePluginList {
+  repeated LivePlugin values = 1;
+}
+
+message LiveSkill {
+  string name = 1;
+  optional string description = 2;
+  optional string scope = 3 [(paddock.values) = "home|project|plugin|builtin"];
+  bool enabled = 4;
+}
+
+message LiveSkillList {
+  repeated LiveSkill values = 1;
+}

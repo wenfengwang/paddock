@@ -1,0 +1,80 @@
+name: release-npm
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    working-directory: sdk/js
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    environment: npm
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: tag
+        uses: ./.github/actions/release-tag
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          package_json_file: sdk/js/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          cache: pnpm
+          cache-dependency-path: sdk/js/pnpm-lock.yaml
+      - run: npm install -g npm@latest
+      - run: pnpm install --frozen-lockfile
+      - name: The published packages
+        run: |
+          set -euo pipefail
+          packages="$(node scripts/published-packages.mjs)"
+          echo "PACKAGES=$packages" >>"$GITHUB_ENV"
+      - name: Set the version from the tag
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          for p in $PACKAGES; do
+            (cd "packages/$p" && npm pkg set version="$VERSION")
+          done
+      - run: pnpm --filter "./packages/*" build
+      - name: Check the packed tarballs
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/npm-pack"
+          mkdir -p "$out"
+          for p in $PACKAGES; do
+            (cd "packages/$p" && pnpm pack --pack-destination "$out" >/dev/null)
+          done
+          node scripts/check-packed.mjs "$VERSION" "$out"/*.tgz
+      - name: Publish
+        env:
+          VERSION: ${{ steps.tag.outputs.version }}
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          set -euo pipefail
+          flags=(--access public --no-git-checks)
+          if [[ "$PRIVATE" != true ]]; then
+            flags+=(--provenance)
+          fi
+          for p in $PACKAGES; do
+            name="$(node -p "require('./packages/$p/package.json').name")"
+            if [[ -n "$(npm view "$name@$VERSION" version 2>/dev/null || true)" ]]; then
+              echo "$name@$VERSION is already published"
+              continue
+            fi
+            (cd "packages/$p" && pnpm publish "${flags[@]}")
+          done

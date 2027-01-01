@@ -1,0 +1,24 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2022", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "skipLibCheck": true,
+    "noEmit": true,
+    "typeRoots": ["../../sdk/js/node_modules/@types"],
+    "types": ["node"],
+    "paths": {
+      "@paddockai/server": ["../../sdk/js/packages/server/dist/index.d.ts"],
+      "@paddockai/client": ["../../sdk/js/packages/client/dist/index.d.ts"],
+      "@paddockai/react": ["../../sdk/js/packages/react/dist/index.d.ts"],
+      "react": ["../../sdk/js/packages/react/node_modules/@types/react/index.d.ts"],
+      "react/jsx-runtime": ["../../sdk/js/packages/react/node_modules/@types/react/jsx-runtime.d.ts"],
+      "@paddockai/primitives/sources": ["../../sdk/js/packages/primitives/dist/sources.d.ts"]
+    }
+  }
+}

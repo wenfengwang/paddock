@@ -1,0 +1,69 @@
+---
+title: "SSH machines"
+description: "Run an agent's sandbox on a machine of your own: set it up with setup-machine.sh, add an ssh sandbox provider with its host key, and know what Paddock does on it."
+---
+
+An `ssh` [sandbox provider](/guides/sandbox-providers) runs an agent's sandbox on a machine you provide and keep on: a VM or a server of your own, reached over SSH, often with a disk far larger than a hosted sandbox has. One provider is one machine and holds one sandbox, so only one agent names it at a time. The machine may run other things: Paddock touches only its own processes and the agent's.
+
+## Set the machine up
+
+The machine runs Debian 12 or Ubuntu 22.04, or newer, because Paddock needs git 2.34 or later on it. Run `deploy/ssh/setup-machine.sh` from the Paddock repository on it once, as root, and again to upgrade. Where git is older, the script says so and changes nothing.
+
+```bash
+sudo ./setup-machine.sh harness-versions.json paddockd paddock "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample paddock"
+```
+
+Its arguments are the repository's `harness-versions.json`, the `paddockd` binary of the release your server serves, built for the machine's architecture, the name of the login account Paddock uses, and the public key of the private key you give the provider, in `authorized_keys` form. The script gives the machine what Paddock's base image gives a hosted sandbox:
+
+- the packages, Node.js and the pinned harnesses;
+- the account `user`, with its home `/home/user` and passwordless `sudo`, which runs the sandbox service, the harnesses and every command they run;
+- Paddock's directories, and `paddockd` installed as `/opt/paddock/bin/<version>/paddockd` with `/opt/paddock/bin/current` linking to it;
+- the login account, with the public key in its `authorized_keys` and passwordless `sudo`. Name a new account: `root` and `user` are refused.
+
+A run again keeps the agent's home. At the end the script prints the machine's host key as `hostKey: <type> <key>`.
+
+The daemon on the machine reaches your server's gateway, runtime and model endpoint directly, so the machine needs a route to them; nothing between the machine and the internet is Paddock's. The sandbox service listens on `127.0.0.1` only, and Paddock reaches it over SSH, so nothing else on the network reaches it.
+
+## Add the provider
+
+```bash
+curl $PADDOCK_BASE_URL/v1/projects/$PADDOCK_PROJECT/sandbox-providers \
+  -H "Authorization: Bearer $PADDOCK_CREDENTIAL" \
+  -H "Content-Type: application/json" \
+  -d '{"name": "build-box", "kind": "ssh", "config": {"host": "203.0.113.7", "user": "paddock", "privateKey": "-----BEGIN OPENSSH PRIVATE KEY-----\n...\n-----END OPENSSH PRIVATE KEY-----\n", "hostKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleExampleExampleExampleExampleExample"}}'
+```
+
+| Field | Meaning |
+| --- | --- |
+| `host` | The host name or address Paddock dials |
+| `port` | The SSH port, default `22` |
+| `user` | The login account `setup-machine.sh` set up; `user` itself is refused |
+| `privateKey` | The private key Paddock logs in with, in OpenSSH format and without a passphrase. Stored encrypted and never returned |
+| `hostKey` | The machine's host key, as `setup-machine.sh` printed it. Paddock refuses a machine that shows another |
+
+<Note>
+The server dials `host` from its own network, and refuses some addresses whatever name they are reached by. Link-local and cloud metadata addresses are always refused. A deployment may refuse more: Paddock's hosted service also refuses loopback and private addresses, `127.0.0.0/8`, `::1`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` and `fc00::/7`, so its machines need a public address. A self-hosted server reaches private addresses unless its operator lists them in `runtime.provider_blocked_cidrs` in `paddock-server.yaml`. A refused address fails every operation with the same error whether anything listens there or not.
+</Note>
+
+`idleSleepSeconds` is as on every kind, but an SSH provider that sets none never sleeps: a sleep on SSH stops every process of the sandbox, every session's harness included, and saves nothing, since the machine stays on. Set one only to have the agent's processes stopped once it is quiet; see [Idle sleep](/guides/sandbox-providers#idle-sleep). Then name the provider on one agent with `sandboxProvider`.
+
+## What Paddock does on the machine
+
+The sandbox is the machine's disk and Paddock's processes on it, under an id Paddock records in `/etc/paddock/sandbox.json`.
+
+- **Create** clears Paddock's own state, `/var/lib/paddock` and the files Paddock writes into `/etc/paddock`, and records the new sandbox. It fails while the machine records another sandbox.
+- **Sleep** stops every process started from `/opt/paddock/bin` and every process of `user`. Nothing else is stopped: not `sshd`, not the login account's sessions, not the machine's other processes. The machine is never rebooted. Every terminal and running command ends, and a turn waiting on a question is interrupted; each wake is a cold boot.
+- **Wake** checks `paddockd` against the installed version's release and reinstalls the same version if needed before starting Paddock's processes. If the release server returns `404`, the wake fails without switching versions. Restore the [missing release](/platform/server-configuration#paddock-runtime) and request a new wake after the backoff. A machine you rebooted while the agent was awake is woken again.
+- **Delete** stops the same processes and removes `/etc/paddock/sandbox.json`. The machine and its disk stay, `/home/user` included.
+
+Paddock opens an SSH connection for each of these operations and closes it when the operation ends. Files, commands and terminals go over another one, which opens at the first use and closes once it has carried nothing for 15 minutes. The agent's turns use neither, so a broken connection does not stop a running turn.
+
+## When the machine is gone
+
+A machine that does not answer, refuses the connection or times out is never taken as lost, however long that lasts: a machine down for maintenance comes back with its sandbox. A host key other than `hostKey`, or a refused login, fails every operation until the configuration is fixed. The agent's sandbox is lost only when the machine answers and records no sandbox of that id: it was set up again from scratch, its record was removed, or the provider now reaches another machine.
+
+A [recreate](/server-sdk/agents/recreate-sandbox) on the same provider creates a new sandbox on the same machine: Paddock's state starts anew and every session opens a new conversation, while the files in `/home/user` stay as they are.
+
+## Secrets
+
+Paddock writes every credential and secret into the machine, since nothing between the machine and the internet is Paddock's to inject them. `user` has passwordless `sudo`, so the agent can read them, as on InstaBox; on E2B the values never enter the sandbox.

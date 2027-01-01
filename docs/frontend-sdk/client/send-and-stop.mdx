@@ -1,0 +1,125 @@
+---
+title: "Send, stop, and answer"
+description: "Create a session with its first message, send with a messageId you generate, show the message at once and let watch confirm it, stop a turn, a child thread or a task, compact, and answer questions."
+---
+
+Every message goes into an existing session through `session.send`. A new session and its first message come together from `agent.sessions.create`. Both take a message id the client makes, so a repeated call never makes a second message.
+
+## Start a session
+
+`client.agent(id).sessions.create` creates a session and, with `message`, queues its first message in the same step: either both happen or neither does. It needs a token of the whole agent with `sessions:manage`.
+
+Give it an `externalId`, your own id of the conversation, such as a chat channel's id. An external id another live session of the agent already has returns that session with `created: false`, and the message goes to it under the rules of `send`; the request's other fields are ignored. With an external id and a message id, the call can be repeated any number of times, across processes and restarts, and its result is always one session and one message.
+
+```ts start.ts
+import { PaddockClient, messageIdFrom } from "@paddockai/client";
+
+declare const client: PaddockClient;
+declare const channelId: string;
+declare const firstPostId: string;
+
+const { session, created, messageId } = await client.agent("agt_01h455vb4pex5vsknk084sn02q").sessions.create({
+  externalId: `channel:${channelId}`,
+  metadata: { title: "Release checklist" },
+  message: { messageId: messageIdFrom(firstPostId), text: "Draft the release checklist." },
+});
+console.log(session.id, created, messageId);
+```
+
+A session's harness is fixed when it is created: `harness`, or without it the one in the agent's `paddock.yaml`. `systemPrompt` is set only at creation. `config` is the session's own [config](/guides/configuration#the-config-of-one-session).
+
+## Send
+
+```ts send.ts
+import { PaddockClient, newMessageId } from "@paddockai/client";
+
+declare const client: PaddockClient;
+declare function showPending(id: string, text: string): void;
+
+const session = client.session("ses_01h455vb4pex5vsknk084sn02q");
+const messageId = newMessageId();
+showPending(messageId, "Also update the changelog.");
+const receipt = await session.send({ text: "Also update the changelog.", messageId, metadata: { postId: "p_19" } });
+console.log(receipt.messageId, receipt.sessionId);
+```
+
+The receipt only confirms that Paddock has the message. Where it goes is decided by Paddock, not by the caller: into the main thread's running turn, which is a steer, or into the queue for the next turn. `watch` reports where it went.
+
+In [Native](/harnesses/native#steering-and-shell-tasks), if the main thread is waiting on foreground Bash, `session.send` moves the running command to a background task and gives the new input to the model immediately. Use the task ID from `watch` to stop that command separately.
+
+### The send and watch convention
+
+1. Open `session.watch()`, then call `session.send({ text: text, messageId })` with an id the front end makes, from `newMessageId()`, or `messageIdFrom(seed)` for an id that follows from your own record, such as your post's id.
+2. Show the message at once, keyed by its `messageId`.
+3. `watch` pushes the same message as an item with the same id, and again at each change of its `state`: `queued`; `accepted`, with the `turnId` that took it, equal to its `queuedDuringTurn` when it went into a running turn; `cancelled` by a stop; or `refused`, when it will reach no turn. Replace the optimistic copy with that item.
+4. Show what `watch` says. When a send fails or its result is unknown, send again with the same `messageId`: a repeat with the same content returns the first receipt and makes no second message; the same id with other content is `409 conflict(message_id_exists)`. With `{ retryForMs: 30_000 }` as its last argument, `send` does this itself, for 30 seconds.
+
+A send needs the `sessions:send` grant, or `sessions:manage`.
+
+In React, `useComposer().send({ metadata })` of `@paddockai/react` sends the composer's text and attachments with that `metadata`, also as the first message of a new conversation's create, and its pending send keeps `metadata` until the watch's input item, which carries it in `message.metadata`, replaces it.
+
+For both a new conversation and an existing session, `useComposer` allows 30 seconds for a receipt or watch confirmation, including reading and writing attachments, getting a token and all retries. A refusal such as `503 unavailable(wake_failed)` stops the send immediately. If the time runs out, the composer stops the request and starts no more attempts. In either case the pending send becomes `failed`.
+
+`retry(messageId)` starts a fresh 30 seconds with the same message ID and, for a new conversation, the same `externalId`. `discard(messageId)` removes a failed send locally. Neither timing out nor discarding recalls a request that already reached Paddock. A later watch update can still show the message, even if a subsequent attempt failed.
+
+### Attachments
+
+`send` takes `attachments`, and so does the first message of `sessions.create`: up to 10 files; by default each up to 20 MiB and 32 MiB together. Give a `File`, such as one from a file input, or `{ name, data, mediaType }` with the bytes. The SDK writes each file with a request of its own, then sends the message. With attachments, `text` may be empty. Paddock writes the files to `/home/user/workspace/.paddock/attachments/<messageId>/` before it queues the message, and the agent's text ends with an `Attachment: <path>` line per file. A send with attachments needs only `sessions:send`, and a create only `sessions:manage`: no `files:write`, because Paddock writes the files only into the message's own directory.
+
+```ts attach.ts
+import { PaddockClient, newMessageId } from "@paddockai/client";
+
+declare const client: PaddockClient;
+declare const picked: File;
+declare function showThumbnail(bytes: Uint8Array): void;
+
+const session = client.session("ses_01h455vb4pex5vsknk084sn02q");
+const messageId = newMessageId();
+await session.send({ text: "What is wrong in this screenshot?", messageId, attachments: [picked] });
+const content = await session.readAttachment(messageId, picked.name);
+showThumbnail(content.data);
+```
+
+The message in the view lists its `attachments` with name, path, media type and size, and its item's `deliveries` say how each reached the harness. `session.readAttachment(messageId, name)` reads one back and needs no grant: any token that reads the session may, so a client with only `sessions:send` can show thumbnails of what it sent. It wakes a sleeping sandbox; a file changed since the send is `409 conflict` with reason `attachment_changed`. See [Send a message](/server-sdk/messages/send#attachments).
+
+## Stop
+
+`session.stop()` with no target ends the main thread's running turn and cancels every message queued in the session at that moment. With a target it stops one child thread or one task and nothing else: the main turn goes on and no queued message is cancelled. A target that is not running is accepted and changes nothing; `main` is not a target. `cancelQueued` chooses explicitly: `session.stop({ cancelQueued: false })` ends the running turn and leaves the queued messages for the next turn, and a stop with a target and `cancelQueued: true` also cancels them.
+
+```ts stop.ts
+import { PaddockClient } from "@paddockai/client";
+
+declare const client: PaddockClient;
+
+const session = client.session("ses_01h455vb4pex5vsknk084sn02q");
+await session.stop();
+await session.stop({ cancelQueued: false });
+await session.stop({ target: { threadId: "agent_4f1c" } });
+await session.stop({ target: { taskId: "bash_2" } });
+await session.compact();
+```
+
+`session.compact()` compacts the context in a turn of its own once the main thread is idle, ahead of the user messages queued after it. A stop and a compact are messages too, and take a `messageId` of their own.
+
+## Answer a question
+
+A question waits in the view as a `session.question.asked` item with `state: "pending"`, and in the session's `summary.pendingQuestions`. Answer every question of it by id, or dismiss it. The call returns a receipt, `{ messageId, sessionId }`; the question's new state arrives on `watch` as the updated item. An answer repeated with the same `messageId` writes nothing and returns the same receipt.
+
+```ts answer.ts
+import { PaddockClient } from "@paddockai/client";
+
+declare const client: PaddockClient;
+
+const session = client.session("ses_01h455vb4pex5vsknk084sn02q");
+const receipt = await session.answer("evt_01h455vb4pex5vsknk084sn02q", {
+  answers: { q1: { optionIds: ["staging"] }, q2: { optionIds: [], text: "Only the web app." } },
+});
+console.log(receipt.messageId);
+await session.answer("evt_01h455vb4pex5vsknk084sn03r", { dismiss: true });
+```
+
+An option must belong to its question, only a `multiSelect` question takes several, and only a `freeText` one takes text; a question left out gets the empty answer. A question already answered, dismissed, timed out, or whose turn ended is `409 conflict(question_not_pending)`. See [Questions](/guides/questions).
+
+## Session metadata and config
+
+With `sessions:manage`, `session.update({ metadata })` merges into the session's metadata, `session.config` writes the session's own config, and `session.delete()` deletes the session; `session.config.get()` needs no grant. See [Configuration](/guides/configuration).

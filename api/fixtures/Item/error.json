@@ -1,0 +1,1 @@
+{"id":"evt_01JEXAMPLEERR","threadId":"main","turnId":"trn_01JEXAMPLE","at":{"occurredAt":"2026-12-08T10:00:02.000Z","recordedAt":"2026-12-08T10:00:02.000Z"},"position":"0000000018","state":"complete","type":"session.error.raised","data":{"type":"rate_limited","message":"429 Too Many Requests","retrying":true,"attempt":2,"httpStatus":429}}

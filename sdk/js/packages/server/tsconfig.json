@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "paths": {
+      "@paddockai/wire": ["../wire/src/index.ts"],
+      "@paddockai/wire/public": ["../wire/src/public.ts"],
+      "@paddockai/wire/server": ["../wire/src/gen/server.ts"],
+      "@paddockai/wire/testing": ["../wire/testing/index.ts"]
+    }
+  },
+  "include": ["src", "test"]
+}

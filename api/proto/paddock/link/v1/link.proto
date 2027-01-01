@@ -1,0 +1,669 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The daemon-gateway protocol, version 3: one gRPC stream of frames between
+// paddockd and the gateway.
+// Times that reach the log are RFC 3339 UTC with milliseconds.
+syntax = "proto3";
+
+package paddock.link.v1;
+
+import "google/protobuf/timestamp.proto";
+import "paddock/core/v1/config.proto";
+import "paddock/core/v1/event.proto";
+import "paddock/core/v1/facts.proto";
+import "paddock/core/v1/list.proto";
+import "paddock/core/v1/message.proto";
+import "paddock/core/v1/query.proto";
+import "paddock/core/v1/question.proto";
+import "paddock/options.proto";
+
+service DaemonGateway {
+  rpc Connect(stream DaemonFrame) returns (stream GatewayFrame);
+
+  // The sandbox credential of each call below names the agent. The daemon
+  // repeats a call until it is answered; a repeat changes nothing twice.
+
+  // PushCommit offers the latest commit of the agent's working copy as its
+  // live version. The first part describes it, the others carry its pack.
+  rpc PushCommit(stream PushCommitRequest) returns (PushCommitResponse);
+  // GetPacks streams the packs of the agent's repository after a number, in
+  // order.
+  rpc GetPacks(GetPacksRequest) returns (stream PackPart);
+  // ReportVersion says that the model gave a word on the live version, or that
+  // it gave none and then gave one on the last good version.
+  rpc ReportVersion(ReportVersionRequest) returns (ReportVersionResponse);
+  // ReportInboxEntries says what the daemon found when it loaded the live
+  // version's functions, and how a source's open or close went.
+  rpc ReportInboxEntries(ReportInboxEntriesRequest) returns (ReportInboxEntriesResponse);
+  // FinishInboxRun hands in the result of one run of an inbox event.
+  rpc FinishInboxRun(FinishInboxRunRequest) returns (FinishInboxRunResponse);
+  // SendToSession is the tool session_send.
+  rpc SendToSession(SendToSessionRequest) returns (SendToSessionResponse);
+  // RerunInbox is the tool inbox_rerun.
+  rpc RerunInbox(RerunInboxRequest) returns (RerunInboxResponse);
+}
+
+message DaemonFrame {
+  reserved 3, 4;
+
+  oneof frame {
+    Hello hello = 1; // first frame on every connection
+    Append append = 2; // stored: session.* and message.* events, session.question.asked included, and those of the agent the daemon writes: agent.sandbox.rebooted, agent.commit.start_failed, agent.setup.*
+    Partial partial = 5; // live: message.partial
+    Progress progress = 6; // live: message.progress
+    Reply reply = 7; // answer to a Request
+    Heartbeat heartbeat = 8; // liveness
+    LiveReport live_report = 9; // live: a session's live facts, and what its harness says of its work
+    HarnessReport harness_report = 10; // live: what a new session of one harness would offer
+  }
+}
+
+message GatewayFrame {
+  reserved 4, 5, 7, 8, 9, 11, 12, 14;
+
+  oneof frame {
+    Welcome welcome = 1; // answer to Hello: ends the recovery state
+    Refused refused = 2; // Hello refused; the stream then closes
+    Ack ack = 3; // stored frames appended
+    SessionDeleted session_deleted = 6; // session.lifecycle.deleted
+    Request request = 10; // a query
+    ModelEndpoints model_endpoints = 13; // the api's model endpoints changed
+    AgentLive agent_live = 15; // the live version, the switch or the template changed
+    InboxEvent inbox_event = 16; // an inbox event to run
+    InboxState inbox_state = 17; // what the entries' files in status/ show
+    AgentUsage agent_usage = 18; // what the agent has spent
+    SessionChanged session_changed = 19; // before Welcome an active session; then session.lifecycle.created, message.queued, session.question.answered, session.config.updated
+    Update update = 20; // move to the release that the daemon's Heartbeat named
+  }
+}
+
+// Event is one stored event as the daemon writes it: the event envelope without
+// the fields the gateway fills when it appends (seq, agentId and recordedAt).
+message Event {
+  string id = 1; // evt_ + ULID, minted by the daemon; the idempotency key
+  string type = 2; // domain.object.verb; must match the case of data
+  optional string session_id = 3; // unset on an event of the agent
+  optional string thread_id = 4; // "main" or the harness's id
+  optional string turn_id = 5; // paddock's turn id, minted by the daemon
+  paddock.core.v1.Actor actor = 6;
+  optional string cause = 7; // id of the causing event
+  string occurred_at = 8; // the daemon's clock; RFC 3339 UTC with milliseconds
+  paddock.core.v1.EventData data = 9; // the type's data
+}
+
+// Queued is one queued incoming message, as the log holds it.
+message Queued {
+  string event_id = 1; // the message.queued event: cause of its accepted or cancelled
+  paddock.core.v1.Actor actor = 2; // that event's actor, copied onto what it causes
+  paddock.core.v1.Message message = 3; // user.text, user.stop, user.compact or system
+  optional int64 inbox_event = 4; // the number of the inbox event whose function sent it
+}
+
+// SessionState is one session as the daemon needs it: its settings and its
+// recovery state. Every field comes from the projection, except
+// system_prompt, which is a session setting fixed at creation.
+message SessionState {
+  reserved 3, 12;
+  string session_id = 1;
+  optional string cwd = 2;
+  paddock.core.v1.LayerConfig config = 14; // the session's own
+  optional string system_prompt = 4; // handed to the harness at start; never in an event
+  optional string harness_session_id = 5; // unset: the next turn opens a new conversation
+  MainTurn main_turn = 6; // the latest main-thread turn; unset when there has been none
+  paddock.core.v1.Config last_applied = 7; // what the harness took of the configs in the session.config.applied events; unset before the first
+  repeated Queued queued = 8; // queued messages in log order
+  SandboxChange sandbox_change = 9; // unset when there is none
+  string harness = 10; // claude-code | codex | pi | native; fixed for the session's life
+  repeated Answer answers = 11; // answered questions whose turn is still open
+  optional string name = 13; // the session's external id
+}
+
+// MainTurn is the session's latest main-thread turn: the facts the daemon
+// needs to recover it and to judge its continuation.
+message MainTurn {
+  string turn_id = 1;
+  string origin = 2; // user | harness | system
+  string started_at = 3;
+  optional string continues = 4; // the turn this one continues
+  optional string continues_reason = 5; // that turn's interrupt reason: the cause "at most once per cause" compares
+  TurnEnd end = 6; // unset while the turn is open
+  bool continued = 7; // a system message (reason interrupted) caused by its end is in the log
+  Opener opener = 8; // unset when the harness started the turn itself
+  TurnStop stop = 9; // the first stop that names no target accepted since the turn began; set only while the turn is open, or interrupted and not continued
+  bool acted = 10; // the agent has said or done something in it
+  repeated Queued taken = 11; // what it took since the agent last did, in log order; set only as stop is
+}
+
+// TurnStop is an accepted stop: the cause and the actor of the end that it asks for.
+message TurnStop {
+  string event_id = 1; // its message.accepted
+  paddock.core.v1.Actor actor = 2;
+}
+
+// Opener is the message a turn started with, without its content.
+message Opener {
+  paddock.core.v1.Actor actor = 1; // the message's
+  optional string notice = 2; // a system message's reason
+  optional int64 inbox_event = 3; // the number of the inbox event whose function sent it
+}
+
+message TurnEnd {
+  string event_id = 1; // its session.turn.ended
+  string outcome = 2; // completed | stopped | failed | interrupted
+  optional string reason = 3; // the error type or interrupt cause
+}
+
+// SandboxChange is the latest agent.sandbox.recreated or
+// agent.sandbox.rolled_back appended after the session was created. A
+// recreate that is not noticed yet stays when a rollback follows it.
+message SandboxChange {
+  string event_id = 1;
+  string reason = 2; // recreated | rolled_back: the reason of the notice it calls for
+  bool noticed = 3; // a system message caused by it is queued on this session in the log
+}
+
+// ---- Daemon to gateway ----
+
+message Hello {
+  string agent_id = 1;
+  string daemon_version = 2;
+  uint32 protocol_version = 3; // 3
+  string instance_id = 4; // random, minted when this daemon process starts; the same on every reconnect
+  Start start = 5; // how this process started; read only for a new instance_id
+  string previous_version = 6; // the version before a self-update; set only with START_UPDATE
+  repeated InboxRunRef inbox_runs = 7; // the runs this process still works on, or whose result was not answered
+}
+
+enum Start {
+  START_UNSPECIFIED = 0;
+  START_FIRST_BOOT = 1; // first daemon on a fresh disk: a new or recreated sandbox
+  START_REBOOT = 2; // the sandbox's processes restarted and its disk was kept
+  START_CRASH = 3; // the supervisor restarted the daemon after an unplanned exit
+  START_RESTART = 4; // the supervisor restarted it after a planned restart whose ends were acked
+  START_UPDATE = 5; // the supervisor restarted it into a new version after a self-update
+}
+
+message Append {
+  uint64 frame = 1; // the stored-frame number on this connection
+  repeated Event events = 2; // appended in this order, in one transaction
+}
+
+message Partial {
+  string session_id = 1;
+  string thread_id = 2;
+  string turn_id = 3;
+  paddock.core.v1.MessagePartialData data = 4; // messageId (assigned at the stream's first fragment), kind, the whole text so far
+  string occurred_at = 5; // RFC 3339 UTC with milliseconds
+}
+
+message Progress {
+  string session_id = 1;
+  string thread_id = 2;
+  string turn_id = 3;
+  paddock.core.v1.MessageProgressData data = 4; // callId, a snapshot of the call's most recent output
+  string occurred_at = 5; // RFC 3339 UTC with milliseconds
+}
+
+// LiveReport is a session's live facts, sent when they change: at harness
+// start, after a config apply and at a turn's end, and again after every
+// Welcome. What the harness says of its threads and tasks comes with each,
+// and on its own when it has changed, at the latest after 10 seconds.
+message LiveReport {
+  string session_id = 1;
+  paddock.core.v1.LiveFacts facts = 2; // unset: as in the last report
+  string checked_at = 3; // RFC 3339 UTC with milliseconds; empty without facts
+  optional paddock.core.v1.LiveWork work = 4; // unset: as in the last report
+  optional string as_of = 5; // with work: the id of the session's last event that the daemon had stored when it asked; unset when it had none, then work says nothing
+}
+
+// HarnessReport is what a new session of one harness would offer on the
+// agent, read by the daemon's harness probe outside any session: when a
+// version goes into use, after its setup script and when the daemon goes idle
+// after its last turn. A failed probe sends nothing.
+message HarnessReport {
+  string harness = 1;
+  paddock.core.v1.CommandList commands = 2;
+  optional paddock.core.v1.SubagentList subagents = 3; // unset: the harness has no subagents
+  string checked_at = 4; // RFC 3339 UTC with milliseconds
+}
+
+message Reply {
+  string request_id = 1;
+  oneof outcome {
+    QueryResult result = 2;
+    CallError error = 3;
+  }
+}
+
+message QueryResult {
+  oneof result {
+    Work work = 13;
+    LoadedEntries loaded_entries = 19;
+  }
+}
+
+message Work {
+  bool hold = 2; // a file operation, a running exec, a live PTY, a commit on its way, a version on trial or the running setup script holds the sandbox
+  paddock.core.v1.StringList holds = 3; // the holds by name: exec, pty, activity, commit, setup; empty when none; null in the agent's sandbox.holds while the daemon is not connected
+}
+
+message CallError {
+  string code = 1; // failed
+  string message = 2;
+}
+
+message Heartbeat {
+  string release = 1; // the release of Welcome.daemon_release, once the daemon has fetched it; empty while there is none to move to
+}
+
+// ---- Gateway to daemon ----
+
+// Welcome ends the recovery state. The active sessions come before it, in
+// SessionChanged frames.
+message Welcome {
+  reserved 5, 6, 7;
+
+  uint32 protocol_version = 1; // the version this connection speaks
+  uint64 epoch = 2;
+  DaemonRelease daemon_release = 3; // the current daemon release
+  Reboot reboot = 4; // the agent.sandbox.rebooted recorded for this boot; unset when none is
+  // Raised before the runtime resumes an existing sandbox. On an increase
+  // the daemon retires its model connection pool before dispatching work.
+  uint64 sandbox_resumes = 8;
+  AgentLive agent_live = 9;
+  map<string, ModelEndpoint> model_endpoints = 10; // by harness name: where each harness reaches the model; operational, not config
+  RunLimits run_limits = 11;
+}
+
+// RunLimits bounds one run of an inbox function. A run past any of them has
+// failed; of its output only the last output_bytes are kept.
+message RunLimits {
+  int64 duration_ms = 1;
+  int64 response_bytes = 2;
+  int64 messages = 3;
+  int64 message_bytes = 4;
+  int64 output_bytes = 5;
+}
+
+message Reboot {
+  string event_id = 1; // the agent.sandbox.rebooted event
+  string reason = 2; // daemon_hung | cold_boot
+}
+
+message DaemonRelease {
+  string version = 1;
+  string url = 2;
+}
+
+// Refused answers a Hello of another protocol version. It keeps its fields in
+// every version, and Hello its protocol_version.
+message Refused {
+  uint32 protocol_version = 1; // the version the gateway speaks
+  DaemonRelease daemon_release = 2; // the release the daemon moves to; empty when the deployment names none
+}
+
+// Update is sent when the agent is quiet. The daemon ends and starts again on
+// the release that it has fetched. If there is work after all it stays, and
+// gets another Update later.
+message Update {}
+
+message Ack {
+  uint64 up_to_frame = 1; // every stored frame up to this number on this connection is applied
+  repeated Rejected rejected = 2; // frames among them that were refused, not appended
+}
+
+message Rejected {
+  uint64 frame = 1;
+  string reason = 2;
+}
+
+// SessionChanged is a session with what one event of the log changed in it.
+// Before Welcome it is an active session with its recovery state, or one more
+// of its queued messages.
+message SessionChanged {
+  // Of the queued messages and the answers only the one that the event brings;
+  // all of them for a new session.
+  SessionState session = 1;
+  optional string config_cause = 2; // the session.config.updated event; unset when the event is another
+}
+
+message SessionDeleted {
+  string session_id = 1;
+  string event_id = 2; // the session.lifecycle.deleted event
+}
+
+message ModelEndpoints {
+  map<string, ModelEndpoint> endpoints = 1; // as Welcome.model_endpoints
+}
+
+// ModelEndpoint is where one harness reaches paddock's model endpoint. It
+// carries no credential: the harness authenticates with the sandbox
+// credential.
+message ModelEndpoint {
+  reserved 5;
+  string base_url = 1; // the model endpoint of the host set the sandbox woke with
+  map<string, string> provider_protocols = 2; // Pi only: the protocol Pi calls each of the project's model providers with, by name, "anthropic" | "openai"
+  map<string, ModelInfo> models = 3; // what each model of the catalog offers, by the id the harness names it; protocol always set, the rest empty for a model paddock has no metadata for
+  repeated string provider_models = 4; // the whole model catalog, the same for every harness: a deployment provider's model by its bare id, a project provider's as provider/model
+}
+
+message ModelInfo {
+  repeated string efforts = 1; // "low" | "medium" | "high" | "xhigh" | "max"
+  bool fast = 2;               // the model offers the fast speed to this harness
+  int64 context_window = 3;    // the model's context window in tokens
+  int64 max_output_tokens = 4; // the most tokens the model outputs in one response
+  string protocol = 5;         // the protocol Pi calls the model with, "anthropic" | "openai"
+  int64 max_input_tokens = 6;  // independent input limit, zero if unknown
+}
+
+message Request {
+  string request_id = 1;
+  Query query = 3;
+  google.protobuf.Timestamp deadline = 4; // the daemon drops the request after it
+  CheckCommit check_commit = 5; // set with QUERY_CHECK_COMMIT
+}
+
+enum Query {
+  QUERY_UNSPECIFIED = 0;
+  QUERY_WORK = 13;
+  QUERY_CHECK_COMMIT = 19;
+}
+
+// Answer carries the answers of a session.question.answered to the daemon.
+message Answer {
+  string session_id = 1;
+  string question_id = 2; // the session.question.asked event
+  map<string, paddock.core.v1.QuestionAnswer> answers = 3; // keyed by question id
+  string event_id = 4; // the session.question.answered event
+}
+
+// ---- The agent directory ----
+
+// AgentLive is the agent as its repository and its settings have it now.
+message AgentLive {
+  Version live = 1;
+  Version last_good = 2; // the latest version that was proven; unset when none was
+  bool self_edit = 3; // false: the gateway refuses the agent's commits
+  AgentTemplate template = 4; // unset for a bare agent
+  int64 packs = 5; // the number of the latest pack; every commit and tag named here is in the packs up to it, and no version after live is
+  optional string cause = 6; // the event of the change; unset in Welcome and for a change no event records
+}
+
+// Version is one accepted commit and what the gateway read from its
+// paddock.yaml.
+message Version {
+  string commit = 1;
+  string message = 2;
+  Definition definition = 3;
+  repeated VersionEntry inbox = 4; // empty in last_good
+}
+
+// Definition is what the paddock.yaml of a version says. A path is one in the
+// repository, without a leading ./; an empty one names nothing.
+message Definition {
+  reserved 10, 11;
+  string name = 1; // a template's
+  string description = 2; // a template's
+  string harness = 3; // of a session created without one; empty when there is none
+  string instructions = 4; // the instructions file's path
+  string setup = 5; // the setup script's path
+  paddock.core.v1.Config config = 6; // each skill without its files, and a placeholder for each secret of an MCP server
+  map<string, string> skill_paths = 7; // by skill name, its directory
+  repeated Secret secrets = 8;
+  map<string, string> inbox = 9; // by entry name, its function's file
+}
+
+// Secret is one that the agent uses. No definition has its value.
+message Secret {
+  string name = 1;
+  string description = 2;
+}
+
+// VersionEntry is what the gateway knows of one inbox entry of a version.
+message VersionEntry {
+  string name = 1;
+  string url = 2; // empty for a schedule
+  bool closed = 3; // a one-time schedule that has run
+  string digest = 4; // of the code last reported for the entry; empty: the daemon loads it and reports
+  bool connected = 5; // open succeeded on that code, or the source has none
+}
+
+message AgentTemplate {
+  string name = 1;
+  int64 version = 2; // the highest template-N in the live version's history
+  int64 latest = 3; // the highest template-N in the repository
+  map<int64, string> commits = 4; // the commit of every template-N in the repository
+}
+
+message PushCommitRequest {
+  oneof part {
+    PushCommit commit = 1; // the first part
+    bytes pack = 2; // the pack in order, at most 1 MiB each: every object the live version's history lacks
+  }
+}
+
+message PushCommit {
+  string commit = 1; // the full id
+  string session_id = 2; // the session whose terminal made it; empty when unknown
+  LoadedEntries loaded = 3;
+  string rewound = 4; // the live version that the working copy's branch held, and its history no longer does; empty when there is none
+}
+
+// LoadedEntries is what loading a commit's functions found: every entry its
+// paddock.yaml lists, or why none could be loaded.
+message LoadedEntries {
+  repeated LoadedEntry entries = 1;
+  string error = 2; // for all of them: the commit's files cannot be read
+}
+
+message LoadedEntry {
+  string name = 1;
+  string file = 2;
+  string digest = 3; // of the bundle and all that npm installs its packages from; empty when it does not bundle
+  repeated string inputs = 4; // the paths of the repository that the digest depends on; a directory stands for all files in it
+  EntrySchedule schedule = 5; // unset for a webhook
+  bool connects = 6; // the source has open
+  string error = 7; // why it does not load, its position first: "inbox/github.ts:3:32 Expected …"
+}
+
+message EntrySchedule {
+  string cron = 1; // empty with at
+  string timezone = 2;
+  string at = 3; // as the module gives it
+}
+
+message PushCommitResponse {
+  bool live = 1;
+  repeated string lines = 2; // live: what changed and from when, one line each; refused: the reasons
+  repeated InboxRunRef reruns = 3; // failed events that run again now, in order
+}
+
+message GetPacksRequest {
+  int64 after = 1; // the number of the latest pack the daemon has; 0 for none
+}
+
+message PackPart {
+  int64 number = 1;
+  bytes data = 2; // at most 1 MiB
+  bool last = 3; // the pack's last part
+}
+
+message ReportVersionRequest {
+  string commit = 1;
+  string session_id = 2; // the session whose settings the harness had
+  paddock.core.v1.HarnessError error = 3; // unset: the model replied on commit. Set: it did not, and then replied on the last good version
+}
+
+message ReportVersionResponse {}
+
+message ReportInboxEntriesRequest {
+  string commit = 1; // the live version they were loaded from
+  LoadedEntries loaded = 2;
+  repeated EntryConnection connections = 3;
+}
+
+// EntryConnection is how a source's open, or its close, went.
+message EntryConnection {
+  string name = 1;
+  bool close = 2;
+  string error = 3; // empty when it succeeded
+}
+
+message ReportInboxEntriesResponse {}
+
+message CheckCommit {
+  string commit = 1;
+  bytes pack = 2; // the objects the live version's history lacks
+}
+
+message InboxRunRef {
+  string name = 1;
+  int64 number = 2;
+  int64 run = 3;
+}
+
+// InboxEvent is one run of an event. The runs of an entry come one at a
+// time, except a question's, which comes at once. Its input is unset when an
+// event that is done runs again: the gateway no longer has the request, and
+// the daemon takes it from the event's record.
+message InboxEvent {
+  InboxRunRef ref = 1;
+  string commit = 2; // the version to run it on
+  string received_at = 3;
+  oneof input {
+    InboxRequest request = 4;
+    InboxTick tick = 5;
+  }
+  bool question = 6; // a GET or OPTIONS
+}
+
+message InboxRequest {
+  string method = 1;
+  string url = 2;
+  repeated HttpHeader headers = 3; // by name, in lower case; the values of one name in the order they came
+  bytes body = 4;
+}
+
+message HttpHeader {
+  string name = 1;
+  string value = 2; // each byte of the header as the character of that number, as fetch's Headers has it
+}
+
+message InboxTick {
+  string scheduled_at = 1;
+}
+
+message FinishInboxRunRequest {
+  InboxRunRef ref = 1;
+  string commit = 2;
+  string started_at = 3;
+  int64 duration_ms = 4;
+  InboxResponse response = 5; // unset when it returned none
+  repeated InboxMessage messages = 6; // in the order they were sent; empty with error
+  InboxError error = 7; // unset when it returned
+}
+
+message InboxResponse {
+  int32 status = 1;
+  repeated HttpHeader headers = 2;
+  bytes body = 3;
+}
+
+message InboxMessage {
+  string session = 1; // a name, or a ses_ id
+  string text = 2; // with the line that says where it came from
+  string id = 3; // empty when the function gave none
+}
+
+message InboxError {
+  string message = 1;
+  string file = 2; // the source position; empty when unknown
+  int64 line = 3;
+  int64 column = 4;
+}
+
+message FinishInboxRunResponse {
+  bool stale = 1; // a later run took the event over; nothing was applied
+  repeated InboxDelivery deliveries = 2; // one per message
+  string error = 3; // why the gateway counts the run as failed, such as a message to a session that does not exist
+}
+
+message InboxDelivery {
+  string session_id = 1;
+  bool duplicate = 2; // the id was delivered to the session before
+}
+
+// InboxState holds what the gateway knows for status/inbox: every entry
+// when one of them changed, and the events whose status changed without a run.
+message InboxState {
+  repeated InboxEntryState entries = 1;
+  repeated InboxEventState events = 2;
+}
+
+message InboxEntryState {
+  string name = 1;
+  string file = 2;
+  string status = 3 [(paddock.values) = "open|closed"];
+  optional string url = 4;
+  optional string next_run_at = 5;
+  string commit = 6; // the last commit that changed it
+  int64 queued_events = 7;
+  int64 failed_events = 8;
+  optional string error = 9;
+}
+
+message InboxEventState {
+  string name = 1;
+  int64 number = 2;
+  string status = 3 [(paddock.values) = "queued|dropped"];
+  string received_at = 4;
+  string reason = 5; // of a dropped event
+  InboxRequest request = 6; // of an event that never ran, without its body
+}
+
+message AgentUsage {
+  paddock.core.v1.Usage today = 1; // since midnight UTC
+  paddock.core.v1.Usage month = 2; // since the first of the month UTC
+}
+
+message SendToSessionRequest {
+  string event_id = 1; // evt_ and a ULID the daemon mints: the idempotency key
+  string session_id = 2; // the sender
+  optional string turn_id = 3; // the sender's open turn
+  string target = 4; // a name, or a ses_ id
+  string text = 5;
+}
+
+message SendToSessionResponse {
+  string session_id = 1;
+  string error = 2; // why nothing was sent
+}
+
+message RerunInboxRequest {
+  string request_id = 1; // the idempotency key
+  string session_id = 2; // the session that asks
+  string name = 3;
+  int64 number = 4; // 0: every failed event
+}
+
+message RerunInboxResponse {
+  repeated InboxRunRef reruns = 1; // in order
+  string error = 2; // why nothing runs
+}
+
+// ---- Gateway to gateway ----
+
+// Link is served by every gateway instance to the others: it routes a request
+// to the instance holding an agent's link.
+service Link {
+  rpc Request(LinkRequest) returns (LinkReply);
+}
+
+message LinkRequest {
+  string agent_id = 1;
+  Request request = 2; // request_id is minted by the holder; deadline is the requester's
+}
+
+message LinkReply {
+  Reply reply = 1; // unset: null, meaning unknown (no link, or no reply by the deadline)
+}

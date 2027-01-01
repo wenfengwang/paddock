@@ -1,0 +1,186 @@
+---
+title: "Configuration"
+description: "Set what a session's harness runs with: model, effort, permissions, rules, environment, MCP servers, plugins and skills, for every session of an agent or for one session alone, and see when each change reaches the harness."
+---
+
+A session's harness runs with a model, an effort and a speed, a permission mode, tool rules, environment variables, MCP servers, plugins and skills. Paddock calls that set the **config**. You set it once for the agent, and every session has it. One session can differ from its agent.
+
+| | Where it is | Who changes it |
+| --- | --- | --- |
+| **The agent's config** | `config` in [`paddock.yaml`](/guides/agent-directory#paddock-yaml), in the agent's directory | You, with a commit or with `agent.config`. The agent, with a commit |
+| **A session's own config** | With the session, outside the directory | You, with `config` when you create the session, and later with `session.config`. A user of your app, with a client token that has `sessions:manage` |
+
+What a session sets covers what its agent sets:
+
+- **Single values and `rules`** are the session's when it has one, and the agent's otherwise.
+- **`env`** merges by variable. A session clears one of the agent's by setting it to the empty string.
+- **MCP servers, plugins, skills and marketplaces** merge by name. A session adds entries, replaces one of the agent's, or turns one off for itself.
+
+`session.config` in the session resource is the result: what its harness should run. It leaves the `files` of each skill empty, and the [config calls](/server-sdk/sessions/metadata) return them. A session's harness and its system prompt are fixed when you create it, so they are not config.
+
+## The fields
+
+| Field | Meaning |
+| --- | --- |
+| `model` | The main thread's model; see [Models](/guides/models) |
+| `smallModel` | The model of small background tasks. Claude Code only |
+| `effort` | How much the model thinks: `low`, `medium`, `high`, `xhigh` or `max`. Each model offers some or all of them |
+| `speed` | `standard`, or `fast`: a faster, more expensive run of the same model, on models that offer it. Not on Pi or Native |
+| `permissionMode` | `bypass`, `auto` or `workspace`; see [Permission modes](/guides/permission-modes) |
+| `rules` | `{ allow, deny }`: what runs without asking and what never runs, in the [rules of the harness](/guides/permission-modes#rules). Not on Pi or Native |
+| `env` | Environment variables. Others, such as `PATH` and `HOME`, are left alone. A name is up to 128 letters, digits and `_`, does not start with a digit and is none of [Paddock's own](/guides/agent-directory#paddock-yaml), such as `HOME`, and a value is plain text of at most 16 KiB without `${secrets.NAME}`, because every [secret](/guides/secrets) is an environment variable of its own name already |
+| `mcpServers` | MCP servers: `{ name, kind, command, args, env, url, headers, enabled }`, with `kind` `stdio` or `http` |
+| `marketplaces` | Plugin marketplaces: `{ name, source }`. Not on Pi or Native |
+| `plugins` | Plugins: `{ name, source, enabled }`, where `source` is the marketplace, or on Pi the package's source, such as `npm:name`. Not on Native |
+| `skills` | Skills: `{ name, files, enabled }`, where `files` maps each path to its content |
+| `askUserTimeout` | How many seconds a [question](/guides/questions) waits for its answer; 24 hours when it is not set. Paddock reads it, and the harness never sees it |
+
+The API and the SDKs write the names as above. `paddock.yaml` writes the same fields in snake case, such as `permission_mode`, and gives a skill as a `path`.
+
+## Change the config of an agent
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const agent = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
+
+await agent.config.update({ model: "claude-opus-5-5", permissionMode: "workspace" });
+await agent.config.mcpServers.set("docs", { kind: "http", url: "https://mcp.example.com/docs" });
+const config = await agent.config.mcpServers.setEnabled("docs", false);
+console.log(config.agent.model, config.agent.mcpServers);
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	config, err := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Config.Update(ctx, paddock.ConfigPatch{
+		Model:          paddock.Set("claude-opus-5-5"),
+		PermissionMode: paddock.Set(paddock.ConfigPatchPermissionModeWorkspace),
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(*config.Agent.Model)
+}
+```
+</CodeGroup>
+
+Each of these calls is a [commit](/guides/agent-directory) of yours. It changes `paddock.yaml`, and for a skill the files under `skills/<name>/`, and leaves your comments alone. It passes the same checks as every commit, shows in the history, and can be reverted. A call that changes nothing makes no commit.
+
+- **`update(patch)`** takes the fields to change. A field you leave out stays as it is, and `null` removes it, so that the harness's default applies. `rules` and `env` are replaced as a whole: to add one variable, give all of them.
+- **MCP servers, plugins, skills and marketplaces are changed by name**, as many as you like in one `update`, which is one commit: `{ mcpServers: { docs: { enabled: false }, old: null } }` turns one server off, removes another, and leaves the rest. An entry given whole is added, or replaces the one of that name.
+- **`set(name, entry)`**, **`remove(name)`** and **`setEnabled(name, enabled)`** of each list do the same for one entry. A marketplace cannot be turned off.
+
+**Sessions keep their own values.** When a person picked a model for one session, a change of the agent's model does not replace it there. To bring every session back in line, pass `{ resetSessions: true }` as the second argument in TypeScript, or call `Config.ResetSessions().Update(…)` in Go: the write then also clears each session's own value of the same field or entry.
+
+## The config of one session
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const session = paddock.session("ses_01h455vb4pex5vsknk084sn02q");
+
+await session.config.update({ model: "claude-sonnet-5-5" });
+const config = await session.config.mcpServers.setEnabled("docs", false);
+console.log(config.session?.model, config.merged.model);
+await session.config.update({ model: null });
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	session := client.Session("ses_01h455vb4pex5vsknk084sn02q")
+	config, err := session.Config.Update(ctx, paddock.ConfigPatch{Model: paddock.Set("claude-sonnet-5-5")})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(*config.Session.Model, *config.Merged.Model)
+	if _, err := session.Config.MCPServers.SetEnabled(ctx, "docs", false); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+</CodeGroup>
+
+The calls are the same as on the agent, without `resetSessions`. They change this session only, make no commit, and are recorded as `session.config.updated`. `sessions.create` takes the same values as `config`.
+
+- **`null` gives the agent's value back.** So does `remove` for an entry the session replaced.
+- **Turning one of the agent's entries off** stores only the switch. The definition stays the agent's: when the agent's config gets a new URL for the server, the session has it too, still turned off. A name that neither has is `404 not_found`.
+- **A session cannot remove an entry of its agent**, only turn it off.
+- **`config.get()`** returns `agent`, `session` and `merged`, so you can show whose each value is. When the agent no longer has an entry that a session turned off, the switch stays in `session` and does nothing; `remove` clears it.
+
+The CLI does the same: `paddock config set model=claude-opus-5-5 --agent AGENT`, or `--session SESSION` for one session.
+
+## When a change takes effect
+
+When a session starts, when its harness starts again after a restart, and when its config changes, Paddock asks the harness what it runs now and applies each difference. It then records `session.config.applied`: `commit`, the version of the agent that the session runs from then on; `config`, the whole config it should run; `had`, what the harness had where that was different; and `refused`, why the harness did not take a value. The keys of `had` and `refused` are paths in the config, such as `model` or `mcpServers.github`, and what the harness had is `null` where it had nothing. A refused change does not stop the others, and the harness normally keeps its previous value. [Native](/harnesses/native) does not keep permission to run when the merged mode is no longer `bypass`.
+
+| Change | Claude Code | Codex | Pi | Native |
+| --- | --- | --- | --- | --- |
+| Model | Mid-turn, from the next step | Next turn | Restarts the session's harness | Next main-thread turn |
+| Small model | Mid-turn | Not supported | Not supported | Not supported |
+| Effort | Mid-turn | Next turn; taking it out restarts the session's harness | Mid-turn | Next main-thread turn |
+| Speed | Mid-turn; `fast` only on models with fast mode | Next turn; `fast` only on `openai` models with fast mode | Only `standard` | Only `standard` |
+| Permission mode | Mid-turn | Next turn | Only `bypass` | Explicit `bypass` only |
+| Rules | Mid-turn | Restarts the session's harness | Not supported | Not supported |
+| Env | Mid-turn | Restarts the session's harness | Restarts the session's harness | Restarts when idle |
+| MCP servers, plugins, skills | Mid-turn | Next turn | Restarts the session's harness | MCP servers and skills restart when idle; no plugins |
+| Marketplaces | Mid-turn | Next turn | Not supported | Not supported |
+
+A change that restarts the harness waits until the session runs no turn, child thread or task. On [Native](/harnesses/native#context-and-recovery), changing the model or effort needs no restart, and does not change a running turn or an existing child thread. A field a session's harness does not have, such as a small model on Codex, fails in that session's `session.config.applied` only. The agent's other sessions are not affected.
+
+**Before a new turn, Paddock checks the model, the effort, the permission mode and the rules** on the harness that will take the input, also for a manual compaction. Changing only the model keeps the effort that the session or its agent set. A failed `speed` change does not hold a turn up. When the model is not available, the turn fails with `model_unavailable`. When Paddock cannot confirm the effort, or the harness [refuses the permission mode or a rule](/guides/permission-modes#when-the-harness-refuses-a-mode-or-a-rule), it fails with `harness_failed`. The failed turn takes the queued messages, but none of them reaches the harness. Correct the config, or try again with a new message. A message that is delivered into a running turn starts no other turn.
+
+An agent's new version can also turn out not to start at all. Then the agent is put back on the last one that worked: see [A version that does not start](/guides/agent-directory#a-version-that-does-not-start).
+
+## What the harness really runs
+
+The `live` facts of `session.view()` and of the watch are what the harness last reported: its model, effort, speed, permission mode, rules, MCP servers with their status, marketplaces, plugins, skills, environment, context usage, commands and subagents, with `checkedAt`, the time of the last read. Paddock keeps them, so they answer while the sandbox sleeps, and a session watch pushes each change. A query that failed leaves its previous answer in place, so the last report does not promise anything about the next turn.
+
+**The environment.** A harness and the [setup script](/guides/agent-directory#the-setup-script) start with a fixed set of the sandbox's variables: `HOME`, `USER`, `LOGNAME`, `PATH`, `SHELL`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, and the CA bundle variables the provider sets (`SSL_CERT_FILE`, `NODE_EXTRA_CA_CERTS`, `REQUESTS_CA_BUNDLE`). To these come `env` of the config, the variables of the agent's [secrets](/guides/secrets) with the `GIT_CONFIG_*` variables for their git hosts, and the variables the harness itself needs. No other variable of the sandbox reaches them. A variable that an image sets for itself, such as `JAVA_HOME` or a tool manager's path, does not either: set it in `env`.
+
+**`live.facts.env`** is the harness's whole environment, with these exceptions:
+
+- The variable of every secret, plain or bound to hosts, is listed with the value `null` on every provider. The same holds for the earlier value of a variable in `had` of `session.config.applied`, when the config sets a variable with a secret's name.
+- The variables with the harness's model token, `ANTHROPIC_AUTH_TOKEN` for Claude Code and `PADDOCK_MODEL_TOKEN` for Codex, Pi and Native, are left out, and so is `PADDOCK_TOOL_TOKEN`, with which Codex and Native reach Paddock's tool server. The model token is good only for the daemon's own forwarder inside the sandbox, not for the model endpoint. The harness gets it through its process environment, not in a file or on its command line. For [Paddock Harness](/harnesses/native) (`native`), both variables stay out of the environment of Bash commands and stdio MCP servers.
+- On Claude Code, a variable that only a settings file of Claude Code's sets, such as `.claude/settings.json` in the workspace, is left out. What such a file in the workspace says of a variable, the small model, a skill or a plugin goes before the config, and Paddock does not count it as a difference.
+
+**MCP servers** are listed with their headers and env variables by name, each value `[redacted]`, and their URL with the userinfo and each query value `[redacted]`. Their `args` and `command` are shown as the harness reports them, with a secret's placeholder in place of its value. The error of an MCP server that failed hides the same values. The config itself is returned as you wrote it, so put a key into an MCP server only as `${secrets.NAME}`; an agent's config returns that as `paddock-placeholder-NAME`.
+
+## SDK pages
+
+- [Agent config](/server-sdk/agents/config)
+- [Session metadata and config](/server-sdk/sessions/metadata)
+- [Commits](/server-sdk/agents/commits)

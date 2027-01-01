@@ -1,0 +1,123 @@
+---
+title: "Inbox entries and events"
+description: "List an agent's webhooks and schedules with their addresses and next runs, look at the events each received, and run events again."
+---
+
+An inbox entry is a webhook or a schedule of an agent: a name in its `paddock.yaml` and a function in its directory. These calls list the entries, show what each one received, and run events again. An entry is added, changed or closed with a [commit](/server-sdk/agents/commits). See [Inbox](/guides/inbox).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const inbox = paddock.agent("agt_01h455vb4pex5vsknk084sn02q").inbox;
+
+for await (const entry of inbox.list()) {
+  console.log(entry.name, entry.status, entry.url ?? entry.nextRunAt, entry.failedEvents, entry.error);
+}
+for await (const event of inbox.events("github", { status: "failed" })) {
+  console.log(event.number, event.receivedAt, event.error);
+}
+const queued = await inbox.rerun("github");
+console.log(queued.map((event) => event.number));
+await inbox.rerun("github", { event: 3 });
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	inbox := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Inbox
+
+	for entry, err := range inbox.List(ctx, paddock.ListOptions{}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		switch {
+		case entry.URL != nil:
+			fmt.Println(entry.Name, entry.Status, *entry.URL)
+		case entry.NextRunAt != nil:
+			fmt.Println(entry.Name, entry.Status, *entry.NextRunAt)
+		}
+	}
+	failed := paddock.InboxEventListOptions{Status: paddock.InboxEventStatusFailed}
+	for event, err := range inbox.Events(ctx, "github", failed) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(event.Number, event.ReceivedAt, *event.Error)
+	}
+	queued, err := inbox.Rerun(ctx, "github", paddock.RerunInboxRequest{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(len(queued))
+	if _, err := inbox.Rerun(ctx, "github", paddock.RerunInboxRequest{Event: paddock.Ptr(int64(3))}); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Call | Meaning |
+| --- | --- |
+| `inbox.list()` | The entries of the live version, and a one-time schedule that has run |
+| `inbox.events(name, { status })` | One entry's events, newest first. `status` keeps only the events of that status |
+| `inbox.rerun(name)` | Runs the entry's failed events again, in order |
+| `inbox.rerun(name, { event })` | Runs the event of that number again, also when it is done. A dropped event and a `GET` or `OPTIONS` request cannot run again and are `400 invalid_request` |
+
+## Result
+
+An `InboxEntry`:
+
+| Field | Meaning |
+| --- | --- |
+| `name`, `file` | Its name in `paddock.yaml`, and the file of its function |
+| `status` | `open`, or `closed` for a one-time schedule that has run |
+| `url` | The [address](/api-reference/inbox-addresses) a sender posts to; `null` for a schedule. In the first seconds of a new agent a schedule has one too, until its sandbox has loaded the function |
+| `nextRunAt` | When a schedule runs next; `null` for a webhook |
+| `commit` | The last commit that changed the entry |
+| `queuedEvents`, `failedEvents` | How many events wait to run, and how many failed and wait for a fix |
+| `error` | Why the function does not load, or why the entry is not connected to its platform; `null` when nothing is wrong |
+
+An `InboxEvent`:
+
+| Field | Meaning |
+| --- | --- |
+| `number` | Its number in the entry, from 1 |
+| `status` | `queued`, `running`, `done`, `failed`, or `dropped` for one that Paddock let go without a successful run, such as a failed event after 30 days or a request that was too large |
+| `receivedAt` | When it arrived; for a schedule, when its time had come |
+| `runs` | How often the function ran for it |
+| `commit`, `durationMs`, `httpStatus`, `error` | The latest run: the version it ran on, how long it took, the status of its response, and the first line of its error. `null` before the first run, and where there is none |
+| `sessionIds` | The sessions that the messages of the latest run went to |
+
+A `GET` or `OPTIONS` request, with which some platforms verify an address, has a number and is in the list like an event. A failed one is not counted in `failedEvents` and does not run again.
+
+The request with its headers and body is only in the sandbox, in `/home/user/.paddock/status/inbox/<entry>/<number>.json` with a number of six digits, such as `000003.json`. Read it with the [files API](/server-sdk/sandbox/files).
+
+`rerun` returns the events it queued, in the order they run. Read `inbox.events` to see how they ended, or follow `agent.inbox.handled` and `agent.inbox.failed` in the [log](/server-sdk/messages/stream). When an event that is done runs again, its messages are sent again, except those with an `id` that the agent already has.
+
+A client token cannot call any of these. They need your deployment credential with `agents.read` or `agents.write`; see [Projects and the auth plugin](/platform/projects-and-auth-plugin).
+
+## API reference
+
+- [List inbox entries](/api-reference/inbox/list-inbox-entries)
+- [List an entry's events](/api-reference/inbox/list-inbox-events)
+- [Run events again](/api-reference/inbox/rerun-inbox)

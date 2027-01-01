@@ -1,0 +1,364 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_call:
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOCKER_BUILD_RECORD_UPLOAD: false
+
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      license: ${{ steps.select.outputs.license }}
+      go: ${{ steps.select.outputs.go }}
+      gen: ${{ steps.select.outputs.gen }}
+      images: ${{ steps.select.outputs.images }}
+      sdk-js: ${{ steps.select.outputs.sdk-js }}
+      race: ${{ steps.select.outputs.race }}
+      scripts: ${{ steps.select.outputs.scripts }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" \
+              --jq '.[] | .filename, (.previous_filename // empty)' >"$RUNNER_TEMP/changed"
+            scripts/ci-changes.sh <"$RUNNER_TEMP/changed" | tee -a "$GITHUB_OUTPUT"
+          else
+            scripts/ci-changes.sh --all | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  license:
+    needs: changes
+    if: needs.changes.outputs.license == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: SPDX headers
+        run: go run ./scripts/spdx -check
+
+  go:
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - id: go
+        uses: ./.github/actions/go
+        with:
+          cache: build
+      - name: gofmt
+        run: |
+          unformatted="$(git ls-files -z '*.go' | xargs -0 gofmt -l)"
+          if [[ -n "$unformatted" ]]; then
+            echo "::error::not gofmt-formatted:"
+            echo "$unformatted"
+            exit 1
+          fi
+      - run: go build ./...
+      - run: go vet ./...
+      - name: Vet the tests behind build tags
+        run: for tag in integration e2e e2b fakeharness; do go vet -tags "$tag" ./...; done
+      - name: Vet the code and its tests for macOS
+        run: GOOS=darwin GOARCH=arm64 go vet ./...
+      - name: No unused code
+        run: |
+          go run honnef.co/go/tools/cmd/staticcheck@2026.2.2 -checks U1000 -tags integration,e2e,e2b,fakeharness ./...
+          go -C agentsdk run honnef.co/go/tools/cmd/staticcheck@2026.2.2 -checks U1000 ./...
+          go -C harness run honnef.co/go/tools/cmd/staticcheck@2026.2.2 -checks U1000 ./...
+      - name: The import boundaries (scripts/boundary_test.go and scripts/agentsdkimports_test.go)
+        run: go test -count=1 -run '^(TestServiceBoundaries|TestAgentsdkImportBoundary)$' ./scripts/
+      - name: Paddock Harness, the Go SDK and the release tools
+        run: |
+          set -euo pipefail
+          go -C harness build ./...
+          go -C harness vet ./...
+          go -C harness test -count=1 ./...
+          (cd sdk/go/paddock && go build ./... && go vet ./... && go vet -tags integration ./... && go test -count=1 ./...)
+          (cd tools && go vet ./modproxy/ ./protoc-gen-paddock/ && go test -count=1 ./modproxy/ ./protoc-gen-paddock/)
+      - name: Node, for the inbox functions the server runs
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: The Go SDK and the CLI against the stack (internal/apitest/sdkserver)
+        run: scripts/sdk-integration.sh go cli
+      - name: The local paddock server smoke on the real binaries
+        run: scripts/server-smoke.sh
+      - name: Cross-compile paddock and paddockd
+        run: |
+          for target in darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
+            CGO_ENABLED=0 GOOS="${target%/*}" GOARCH="${target#*/}" go build -o /dev/null ./cmd/paddock ./cmd/paddockd
+          done
+      - name: Save the Go caches
+        if: github.ref == 'refs/heads/main' && steps.go.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.go.outputs.cache-path }}
+          key: ${{ steps.go.outputs.cache-key }}
+
+  gen:
+    needs: changes
+    if: needs.changes.outputs.gen == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          package_json_file: sdk/js/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: sdk/js/pnpm-lock.yaml
+      - name: Every generated output matches api/
+        run: scripts/gen.sh --check
+
+  go-test:
+    name: go-test (${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.go == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - scripts
+          - services
+          - gateway
+          - daemon
+          - localserver
+          - agentsdk
+          - race
+        exclude:
+          - shard: ${{ needs.changes.outputs.scripts == 'true' && 'none' || 'scripts' }}
+          - shard: ${{ needs.changes.outputs.race == 'true' && 'none' || 'race' }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: go
+        uses: ./.github/actions/go
+        with:
+          cache: test-${{ matrix.shard }}
+      - if: contains(fromJSON('["services", "gateway", "daemon", "localserver"]'), matrix.shard)
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - if: matrix.shard == 'race'
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: go test
+        env:
+          PADDOCK_REQUIRE_NODE: "1"
+          SHARD: ${{ matrix.shard }}
+        run: |
+          set -euo pipefail
+          module="$(go list -m)"
+          if [[ "$SHARD" == scripts ]]; then
+            go test -count=1 -timeout 30m ./scripts/...
+          elif [[ "$SHARD" == race ]]; then
+            export CGO_ENABLED=1
+            packages="$(scripts/ci-changes.sh --race-packages)"
+            root=() sdk=()
+            for p in $packages; do
+              case "$p" in
+                agentsdk/*) sdk+=("./${p#agentsdk/}/...") ;;
+                harness) go -C "$p" test -race -count=1 ./... ;;
+                *) root+=("./$p/...") ;;
+              esac
+            done
+            go test -race -count=1 -timeout 20m "${root[@]}"
+            go -C agentsdk test -race -count=1 "${sdk[@]}"
+          elif [[ "$SHARD" == agentsdk ]]; then
+            cd agentsdk
+            go vet ./...
+            go test -count=1 ./...
+          else
+            daemon="^$module/internal/daemon(/|\$)"
+            gateway="^$module/internal/gatewaysvc/"
+            localserver="^$module/internal/localserver\$"
+            case "$SHARD" in
+              services) packages="$(go list ./... | grep -Ev "^$module/scripts(/|\$)|$daemon|$gateway|$localserver")" ;;
+              *) packages="$(go list ./... | grep -E "${!SHARD}")" ;;
+            esac
+            xargs go test -count=1 -p 4 -timeout 20m <<<"$packages"
+          fi
+      - name: Save the Go caches
+        if: github.ref == 'refs/heads/main' && steps.go.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ steps.go.outputs.cache-path }}
+          key: ${{ steps.go.outputs.cache-key }}
+
+  images:
+    needs: changes
+    if: needs.changes.outputs.images == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: paddock
+            context: .
+            dockerfile: deploy/paddock/Dockerfile
+          - image: paddock-server
+            context: .
+            dockerfile: deploy/Dockerfile
+    steps:
+      - uses: actions/checkout@v5
+      - if: github.event_name != 'pull_request'
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3.7.0
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
+      - name: Build for linux/amd64, and outside a pull request for linux/arm64 too
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: ${{ matrix.context }}
+          file: ${{ matrix.dockerfile }}
+          platforms: ${{ github.event_name == 'pull_request' && 'linux/amd64' || 'linux/amd64,linux/arm64' }}
+          push: false
+          cache-from: type=gha,scope=ci-${{ matrix.image }}
+          cache-to: ${{ github.ref == 'refs/heads/main' && format('type=gha,scope=ci-{0},ignore-error=true', matrix.image) || '' }}
+      - name: Load the linux/amd64 image
+        if: matrix.image == 'paddock'
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          load: true
+          tags: paddockai/paddock:ci
+          cache-from: type=gha,scope=ci-${{ matrix.image }}
+      - name: It ships no harness
+        if: matrix.image == 'paddock'
+        run: |
+          set -euo pipefail
+          found="$(docker run --rm --user 0 --entrypoint find paddockai/paddock:ci / -xdev \( -path '*/@anthropic-ai/*' -o -path '*/@openai/codex*' -o -path '*/pi-coding-agent*' -o -name claude \))"
+          test -z "$found" || { echo "::error::the image ships a harness:"; echo "$found"; exit 1; }
+      - name: Run it and call the API with the home's key
+        if: matrix.image == 'paddock'
+        run: |
+          set -euo pipefail
+          docker run -d --name paddock -p 127.0.0.1:8080:8080 -v paddock-ci:/var/lib/paddock paddockai/paddock:ci
+          for _ in $(seq 1 150); do
+            curl -fsS http://127.0.0.1:8080/healthz && break
+            sleep 2
+          done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/v1/projects)" = 401
+          key="$(docker exec paddock sed -n 's/.*deployment_secret: "\([^"]*\)".*/\1/p' /var/lib/paddock/paddock-server.yaml)"
+          project="$(curl -fsS -H "Authorization: Bearer $key" http://127.0.0.1:8080/v1/projects | jq -er '.data[0].id')"
+          templates="$(curl -fsS -H "Authorization: Bearer $key" "http://127.0.0.1:8080/v1/projects/$project/templates")"
+          grep -q "\"data\"" <<<"$templates"
+          status="$(docker exec paddock paddock server status --home /var/lib/paddock)"
+          for cli in claude codex pi; do
+            grep -q "Harness     $cli " <<<"$status"
+          done
+          docker exec paddock sh -c 'set -e; id -un; node --version; npm --version; npx --version'
+          docker stop -t 30 paddock
+      - name: Start it again on the volume without a network, with the harnesses that it kept
+        if: matrix.image == 'paddock'
+        run: |
+          set -euo pipefail
+          docker rm paddock
+          docker run -d --name paddock --network none -v paddock-ci:/var/lib/paddock paddockai/paddock:ci
+          for _ in $(seq 1 60); do
+            docker exec paddock curl -fsS http://127.0.0.1:8080/healthz && break
+            sleep 2
+          done
+          docker exec paddock curl -fsS http://127.0.0.1:8080/healthz
+          status="$(docker exec paddock paddock server status --home /var/lib/paddock)"
+          for cli in claude codex pi; do
+            grep -q "Harness     $cli " <<<"$status"
+          done
+          docker stop -t 30 paddock
+      - name: Server logs
+        if: failure() && matrix.image == 'paddock'
+        run: docker logs paddock || true
+
+  sdk-js:
+    needs: changes
+    if: needs.changes.outputs.sdk-js == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: sdk/js
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0
+        with:
+          package_json_file: sdk/js/package.json
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: sdk/js/pnpm-lock.yaml
+      - uses: ./.github/actions/go
+        with:
+          cache: build
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm -r build
+      - run: pnpm -r test
+      - run: pnpm -r lint
+      - run: pnpm format:check
+      - name: The SDKs, the client and @paddockai/react on Hermes against paddock server (sdk/js/integration)
+        run: pnpm --filter @paddockai/integration test:server
+      - name: The browser hooks of @paddockai/react-dom in Chromium and WebKit
+        run: |
+          pnpm --filter @paddockai/react-dom exec playwright install --with-deps chromium webkit
+          pnpm --filter @paddockai/react-dom test:browser
+      - name: The registry's starter in a fresh Next.js app against paddock server (sdk/js/registry)
+        run: pnpm --filter @paddockai/registry test:e2e
+      - name: Check the packed tarballs
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/npm-pack"
+          mkdir -p "$out"
+          version="$(node -p "require('./packages/client/package.json').version")"
+          for p in $(node scripts/published-packages.mjs); do
+            (cd "packages/$p" && pnpm pack --pack-destination "$out" >/dev/null)
+          done
+          node scripts/check-packed.mjs "$version" "$out"/*.tgz
+
+  ci-ok:
+    name: ci ok
+    if: always()
+    needs: [changes, license, go, gen, go-test, images, sdk-js]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Every selected job passed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          echo "$RESULTS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          echo "$RESULTS" | jq -e 'all(.[]; .result == "success" or .result == "skipped")' >/dev/null

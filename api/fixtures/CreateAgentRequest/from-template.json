@@ -1,0 +1,1 @@
+{"id":null,"template":"support@3","metadata":{"customer":"acme"},"config":null,"secrets":{"GITHUB_TOKEN":{"value":"ghp_example","hosts":[{"host":"api.github.com"},{"host":"github.com","auth":"basic","username":"x-access-token"}]},"NPM_TOKEN":{"value":"npm_example"}},"sandboxProvider":"sbp_01JEXAMPLE","idleSleepSeconds":0,"selfEdit":false}

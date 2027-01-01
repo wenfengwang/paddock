@@ -1,0 +1,74 @@
+---
+title: "List models"
+description: "List the models your project can use, the deployment's providers' models and your own providers' models."
+---
+
+The catalog has the models of the deployment's model providers, from its configuration file, and your providers' models; every harness runs every one of them. The model a running harness has is in its session's `live` facts. The project's catalog, `GET /projects/{projectId}/models`, takes only a deployment credential, with `providers.read`; a client token is `403` there. An agent's catalog is the same list: `GET /agents/{agentId}/models`, read with `paddock.agent(id).models()` or, in Go, `client.Agent(id).Models`, with `agents.read` on the agent or any client token that reaches the agent (`client.agent(id).models()`), so a browser's model picker needs no backend route. See [Models](/guides/models).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+for await (const m of paddock.project("prj_01h455vb4pex5vsknk084sn02q").models.list()) {
+  console.log(m.name, m.provider, m.scope, m.efforts, m.speeds);
+}
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for m, err := range client.Project("prj_01h455vb4pex5vsknk084sn02q").Models.List(ctx, paddock.ListOptions{}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(m.Name, m.Provider, m.Scope, m.Efforts, m.Speeds)
+	}
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Parameter | Meaning |
+| --- | --- |
+| `limit`, `cursor` | A page of the catalog |
+
+## Result
+
+Each `Model` has a `name`, a `provider` (the provider's name) and a `scope` (`deployment` or `project`). Deployment models come first, under their bare ids. Project models use `provider/id`. Both lists report the same vendor facts for the same original model id.
+
+| TypeScript | Go | Meaning |
+| --- | --- | --- |
+| `contextWindow` | `ContextWindow` | Total context window in tokens |
+| `maxInputTokens` | `MaxInputTokens` | Independently documented input limit, not the window minus the output limit |
+| `maxOutputTokens` | `MaxOutputTokens` | Maximum output of a single response without continuation. A non-streaming request can have a lower limit: Gemini Carbon allows 65,536 streamed tokens but 32,768 over non-streaming REST. |
+| `efforts` | `Efforts` | Fixed reasoning levels, lowest first |
+| `defaultEffort` | `DefaultEffort` | Vendor API default, not a setting Paddock applies |
+| `speeds` | `Speeds` | Generation speed modes: `standard` and any documented `fast` or `ultrafast` modes |
+
+`contextWindow` is the vendor's total capacity, not a running session's `windowTokens`. The harness may report a smaller window. For example, `gpt-6.3-astra` has a total window of 1,050,000 tokens, an input limit of 922,000 and an output limit of 128,000. Use the session's reported window for live context usage.
+
+Speed modes are independent of service tiers for scheduling or capacity. [Gemini Priority](https://aistudio.google.com/docs/priority-inference) prioritizes requests over other traffic, and [Claude Priority](https://platform.claude.com/docs/en/api/service-tiers) reserves capacity. Neither is a fast mode. [OpenAI Fast](https://developers.openai.com/api/docs/guides/fast-mode) explicitly treats `priority` as another spelling of `fast`, so the list includes it once as `fast`.
+
+An unknown fact is `null` (`nil` in Go). An empty array (a non-nil empty slice) means the model is known to offer no choices. These are not [config](/guides/configuration) options or a check of your account. For example, the catalog can list `minimal` or `none` as efforts and `ultrafast` as a speed even though config cannot set them. Translated requests run at standard speed.
+
+## API reference
+
+- [List models](/api-reference/templates/list-models)

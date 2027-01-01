@@ -1,0 +1,96 @@
+---
+title: "Create an agent"
+description: "Create an agent from a template or bare, with secrets, config, metadata and an id of your own."
+---
+
+An agent made from a [template](/guides/templates) begins with a copy of the template's files. A bare one begins with an empty `AGENTS.md`, and your code or the agent fills its [directory](/guides/agent-directory) later. You may supply its ID. A create retried with the same `Idempotency-Key` returns the agent; any other create with an ID already used, by a live or a deleted agent, is `409 conflict(agent_id_exists)`. See [Agents and sessions](/guides/agents-and-sessions#create-an-agent).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock, newAgentId } from "@paddockai/server";
+
+const paddock = new Paddock();
+const agent = await paddock.project("prj_01h455vb4pex5vsknk084sn02q").agents.create({
+  id: newAgentId(),
+  template: "code-maintainer",
+  metadata: { workspace: "ws_42" },
+  config: { model: "claude-opus-5-5" },
+  secrets: {
+    GITHUB_TOKEN: { value: "github_pat_example", hosts: [{ host: "api.github.com" }] },
+    SENTRY_DSN: { value: "https://key@o1.ingest.sentry.io/1" },
+  },
+  idleSleepSeconds: 900,
+});
+console.log(agent.id, agent.template, agent.commit, agent.sandbox.state);
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	agent, err := client.Project("prj_01h455vb4pex5vsknk084sn02q").Agents.Create(ctx, paddock.CreateAgentRequest{
+		ID:       paddock.Ptr(paddock.NewAgentID()),
+		Template: paddock.Ptr("code-maintainer"),
+		Metadata: map[string]any{"workspace": "ws_42"},
+		Config:   &paddock.LayerConfigInput{Model: paddock.Ptr("claude-opus-5-5")},
+		Secrets: map[string]paddock.AgentSecretInput{
+			"GITHUB_TOKEN": {Value: "github_pat_example", Hosts: &[]paddock.SecretHost{{Host: "api.github.com"}}},
+			"SENTRY_DSN":   {Value: "https://key@o1.ingest.sentry.io/1"},
+		},
+		IdleSleepSeconds: paddock.Ptr(int64(900)),
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(agent.ID, agent.Commit, agent.Sandbox.State)
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Field | Meaning |
+| --- | --- |
+| `id` | Optional: `agt_` and a ULID. An ID already used, by a live or a deleted agent, is `409 conflict` |
+| `template` | Optional: `name@N`, or `name` for the latest version, which the server resolves once and keeps for retries of the same request. Without it the agent is bare, and each session names its harness |
+| `metadata` | Your own JSON object |
+| `config` | What this agent's [config](/guides/configuration) has different from its template's. It becomes the second commit of the directory. `env` and `rules` replace the template's as a whole. An MCP server, a plugin or a skill of the template can be turned off with `{ enabled: false }` under its name |
+| `secrets` | The agent's [secrets](/guides/secrets) by name, each `{ value, hosts? }`. Every name the template lists needs one, or the create is `400 invalid_request` with `details.missing`. You may give others too |
+| `selfEdit` | Optional, default `true`: whether the agent may change its own directory. See [Turn self-changes off](/guides/agent-directory#turn-self-changes-off) |
+| `idleSleepSeconds` | Optional: the agent's own idle sleep, 300 to 86400 seconds or `0` for never, over its sandbox provider's |
+| `sandboxProvider` | Optional: a [sandbox provider](/guides/sandbox-providers) of the project, by its id, or of the deployment, by its name; the deployment's default provider when left out. An SSH provider that another agent uses is `409` `sandbox_provider_in_use` |
+| `author` | The user your backend acts for |
+
+## Result
+
+The `Agent`:
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `projectId`, `createdAt` | The agent, its project, and when it was created |
+| `commit` | The live version of its directory: the id of the commit that runs |
+| `selfEdit` | Whether the agent may change its own directory |
+| `template` | `{ name, version, latest }`, or `null` for a bare agent. `version` is the one its files come from, and `latest` the newest there is |
+| `metadata`, `sandboxProvider`, `idleSleepSeconds` | As you set them |
+| `sandbox` | Its sandbox now, read-only: see [The sandbox](/guides/sandbox#the-agent-sandbox) |
+
+An agent whose `paddock.yaml` lists [inbox](/guides/inbox) entries gets its sandbox at once, and the entries open when their functions have loaded there. Any other agent gets it with the first work. The log begins with `agent.lifecycle.created`.
+
+## API reference
+
+- [Create an agent](/api-reference/agents/create-agent)

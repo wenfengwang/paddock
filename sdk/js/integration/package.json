@@ -1,0 +1,31 @@
+{
+  "name": "@paddockai/integration",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "The JavaScript SDKs and the React bindings against a real `paddock server` with the fake harness, built from this repository by the test setup.",
+  "type": "module",
+  "scripts": {
+    "test:server": "vitest run",
+    "test:device": "vitest run --config vitest.device.config.ts",
+    "lint": "eslint . && tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@babel/core": "7.28.5",
+    "@babel/runtime": "7.28.4",
+    "@paddockai/client": "workspace:*",
+    "@paddockai/react": "workspace:*",
+    "@paddockai/server": "workspace:*",
+    "@paddockai/wire": "workspace:*",
+    "@react-native/babel-preset": "0.82.1",
+    "@types/babel__core": "7.20.5",
+    "@types/react": "19.3.3",
+    "@types/react-test-renderer": "19.3.1",
+    "esbuild": "0.28.2",
+    "expo": "58.1.2",
+    "hermes-compiler": "260318099.0.5",
+    "react": "19.3.1",
+    "react-native": "0.88.1",
+    "react-test-renderer": "19.3.1"
+  }
+}

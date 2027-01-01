@@ -1,0 +1,290 @@
+{
+  "agentId": "",
+  "config": {
+    "askUserTimeout": null,
+    "effort": null,
+    "env": {},
+    "marketplaces": [],
+    "mcpServers": [],
+    "model": null,
+    "permissionMode": null,
+    "plugins": [],
+    "rules": null,
+    "skills": [],
+    "smallModel": null,
+    "speed": null
+  },
+  "createdAt": "",
+  "cursor": "",
+  "cwd": null,
+  "deleted": false,
+  "externalId": null,
+  "harness": "",
+  "id": "ses_1",
+  "items": [],
+  "live": null,
+  "markers": [],
+  "metadata": {},
+  "nextCursor": null,
+  "queue": [],
+  "summary": {
+    "background": [],
+    "lastActivityAt": "2026-12-08T10:10:17.000Z",
+    "lastTurn": {
+      "endedAt": {
+        "occurredAt": "2026-12-08T10:00:17.000Z",
+        "recordedAt": "2026-12-08T10:10:17.000Z"
+      },
+      "id": "trn_x2",
+      "reason": null,
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:14.000Z",
+        "recordedAt": "2026-12-08T10:10:14.000Z"
+      },
+      "state": "completed"
+    },
+    "pendingQuestions": [],
+    "queued": 0,
+    "running": false,
+    "turns": 2,
+    "turnsDurationMs": 9000
+  },
+  "tasks": [],
+  "threads": [
+    {
+      "agentType": null,
+      "background": null,
+      "description": null,
+      "endedAt": null,
+      "error": null,
+      "generation": 1,
+      "harnessSessionId": "codex-1",
+      "id": "main",
+      "kind": "main",
+      "model": null,
+      "openTurnId": null,
+      "parentThreadId": null,
+      "phase": null,
+      "phases": null,
+      "plan": null,
+      "position": "0000000101",
+      "prompt": null,
+      "reason": null,
+      "result": null,
+      "spawnedBy": null,
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:02.000Z",
+        "recordedAt": "2026-12-08T10:00:02.000Z"
+      },
+      "state": "idle",
+      "totalTokens": null,
+      "usage": null
+    }
+  ],
+  "turns": [
+    {
+      "endedAt": {
+        "occurredAt": "2026-12-08T10:00:10.000Z",
+        "recordedAt": "2026-12-08T10:00:10.000Z"
+      },
+      "error": null,
+      "generation": 1,
+      "harnessTurnId": "codex-turn-1",
+      "id": "trn_x1",
+      "index": 1,
+      "items": [
+        {
+          "actor": {
+            "id": null,
+            "kind": "user",
+            "name": null
+          },
+          "at": {
+            "occurredAt": "2026-12-08T10:00:05.000Z",
+            "recordedAt": "2026-12-08T10:00:05.000Z"
+          },
+          "id": "msg_u1",
+          "message": {
+            "id": "msg_u1",
+            "kind": "user.text",
+            "metadata": {},
+            "replyTo": null,
+            "text": "Refactor the parser"
+          },
+          "position": "0000000105",
+          "state": "accepted",
+          "threadId": "main",
+          "turnId": "trn_x1"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:06.000Z",
+            "recordedAt": "2026-12-08T10:00:06.000Z"
+          },
+          "id": "msg_r1",
+          "message": {
+            "id": "msg_r1",
+            "kind": "assistant.reason",
+            "metadata": {},
+            "replyTo": null,
+            "text": "Thinking about the parser."
+          },
+          "position": "0000000106",
+          "state": "complete",
+          "threadId": "main",
+          "turnId": "trn_x1"
+        },
+        {
+          "actor": {
+            "id": null,
+            "kind": "user",
+            "name": null
+          },
+          "at": {
+            "occurredAt": "2026-12-08T10:00:08.000Z",
+            "recordedAt": "2026-12-08T10:00:08.000Z"
+          },
+          "id": "msg_u2",
+          "message": {
+            "id": "msg_u2",
+            "kind": "user.text",
+            "metadata": {},
+            "replyTo": null,
+            "text": "keep the API stable"
+          },
+          "position": "0000000108",
+          "queuedDuringTurn": "trn_x1",
+          "state": "accepted",
+          "threadId": "main",
+          "turnId": "trn_x1"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:09.000Z",
+            "recordedAt": "2026-12-08T10:00:09.000Z"
+          },
+          "id": "msg_a1",
+          "message": {
+            "id": "msg_a1",
+            "kind": "assistant.text",
+            "metadata": {},
+            "phase": "final_answer",
+            "replyTo": null,
+            "text": "Refactored; the API is unchanged."
+          },
+          "position": "0000000109",
+          "state": "complete",
+          "threadId": "main",
+          "turnId": "trn_x1"
+        }
+      ],
+      "modelMessageStops": {},
+      "origin": "user",
+      "position": "0000000104",
+      "reason": null,
+      "results": [],
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:04.000Z",
+        "recordedAt": "2026-12-08T10:00:04.000Z"
+      },
+      "state": "completed",
+      "stats": {
+        "context": null,
+        "costUsd": null,
+        "durationMs": 1200,
+        "roundTrips": 1,
+        "stopReason": "end_turn",
+        "usage": {
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "inputTokens": 100,
+          "outputTokens": 20
+        }
+      },
+      "stoppedBy": null,
+      "threadId": "main",
+      "triggers": null
+    },
+    {
+      "endedAt": {
+        "occurredAt": "2026-12-08T10:00:17.000Z",
+        "recordedAt": "2026-12-08T10:10:17.000Z"
+      },
+      "error": null,
+      "generation": 1,
+      "harnessTurnId": "codex-turn-2",
+      "id": "trn_x2",
+      "index": 2,
+      "items": [
+        {
+          "actor": {
+            "id": null,
+            "kind": "user",
+            "name": null
+          },
+          "at": {
+            "occurredAt": "2026-12-08T10:00:15.000Z",
+            "recordedAt": "2026-12-08T10:10:15.000Z"
+          },
+          "id": "msg_u3",
+          "message": {
+            "id": "msg_u3",
+            "kind": "user.text",
+            "metadata": {},
+            "replyTo": null,
+            "text": "now run the tests"
+          },
+          "position": "0000000115",
+          "state": "accepted",
+          "threadId": "main",
+          "turnId": "trn_x2"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:16.000Z",
+            "recordedAt": "2026-12-08T10:10:16.000Z"
+          },
+          "id": "msg_a2",
+          "message": {
+            "id": "msg_a2",
+            "kind": "assistant.text",
+            "metadata": {},
+            "phase": "final_answer",
+            "replyTo": null,
+            "text": "All tests pass."
+          },
+          "position": "0000000116",
+          "state": "complete",
+          "threadId": "main",
+          "turnId": "trn_x2"
+        }
+      ],
+      "modelMessageStops": {},
+      "origin": "user",
+      "position": "0000000114",
+      "reason": null,
+      "results": [],
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:14.000Z",
+        "recordedAt": "2026-12-08T10:10:14.000Z"
+      },
+      "state": "completed",
+      "stats": {
+        "context": null,
+        "costUsd": null,
+        "durationMs": 1200,
+        "roundTrips": 1,
+        "stopReason": "end_turn",
+        "usage": {
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "inputTokens": 100,
+          "outputTokens": 20
+        }
+      },
+      "stoppedBy": null,
+      "threadId": "main",
+      "triggers": null
+    }
+  ]
+}

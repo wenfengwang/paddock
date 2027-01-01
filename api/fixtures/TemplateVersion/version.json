@@ -1,0 +1,1 @@
+{"name":"support","version":3,"harness":"claude-code","model":"claude-sonnet-5","description":"Answers support tickets","digest":"sha256:9f2c","createdAt":"2026-12-03T10:00:00.120Z","message":"Ignore issues opened by bots","secrets":[{"name":"ZENDESK_TOKEN","description":"The Zendesk API token"},{"name":"SLACK_WEBHOOK","description":null}]}

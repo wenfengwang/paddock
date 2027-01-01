@@ -1,0 +1,586 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The session view and the agent watch: the objects paddock folds a session's
+// events into, and the frames of the two watches. Their JSON is the log codec's
+// JSON.
+syntax = "proto3";
+
+package paddock.public.v1;
+
+import "google/protobuf/struct.proto";
+import "paddock/core/v1/config.proto";
+import "paddock/core/v1/event.proto";
+import "paddock/core/v1/message.proto";
+import "paddock/core/v1/query.proto";
+import "paddock/core/v1/question.proto";
+import "paddock/options.proto";
+import "paddock/public/v1/resources.proto";
+
+// ---- Opaque strings ----
+
+// Position is where a thread, a turn, an item, a task, a marker or an input
+// sits in its session's order. It is opaque but comparable: within one
+// session, ordering positions as strings, byte by byte, gives the order to
+// show them in. Never compare positions of different sessions, and never
+// parse or build one.
+message Position {
+  option (paddock.scalar) = true;
+  string value = 1;
+}
+
+// KilledReason is the reason of a killed turn, thread or task: how paddock
+// knows that it no longer runs although no end event came.
+message KilledReason {
+  option (paddock.scalar) = true;
+  string value = 1 [(paddock.values) = "daemon_restart|daemon_crash|daemon_update|daemon_hung|cold_boot|sandbox_lost|rolled_back|recreated|session_deleted|stopped|superseded|not_running"];
+}
+
+// UnknownReason is the reason of an unknown turn, thread or task: why
+// paddock cannot tell now whether it still runs. daemon_unreachable, the
+// sandbox is awake but the daemon does not answer; sandbox_asleep, the
+// sandbox sleeps and cannot be asked.
+message UnknownReason {
+  option (paddock.scalar) = true;
+  string value = 1 [(paddock.values) = "daemon_unreachable|sandbox_asleep"];
+}
+
+// ErrorType is the type of an error, and the reason of a failed turn: one
+// shared set across harnesses.
+message ErrorType {
+  option (paddock.scalar) = true;
+  string value = 1 [(paddock.values) = "model_unavailable|rate_limited|auth_failed|context_too_long|harness_failed"];
+}
+
+// InterruptedReason is the reason of an interrupted turn: how the system
+// cut it off.
+message InterruptedReason {
+  option (paddock.scalar) = true;
+  string value = 1 [(paddock.values) = "daemon_restart|daemon_crash|daemon_update|daemon_hung|cold_boot|sandbox_lost"];
+}
+
+// ---- Reads ----
+
+// SessionSnapshot is the session resource with one consistent snapshot of
+// its view: GET /sessions/{sessionId}/view, and the snapshot of a watch.
+message SessionSnapshot {
+  // Id is ses_ and a ULID.
+  string id = 1;
+  string agent_id = 2;
+  // ExternalId is the app's own id of the session, unique among the agent's
+  // live sessions. Null when none.
+  optional string external_id = 3;
+  // Harness is fixed for the session's life, such as claude-code.
+  string harness = 4;
+  // Cwd is the session's working directory. Null when none was given.
+  optional string cwd = 5;
+  google.protobuf.Struct metadata = 6;
+  // Config is the session's desired config: the agent's with the session's
+  // own on top. Each skill's files are left out; ConfigLayers has them.
+  paddock.core.v1.Config config = 7;
+  string created_at = 8;
+  // Deleted is true once session.lifecycle.deleted is in the log.
+  bool deleted = 9;
+  SessionSummary summary = 10;
+  // Threads are the threads without turns: the main thread first, then, in
+  // the order they started, the child threads of this page and every child
+  // thread that is running or unknown.
+  repeated Thread threads = 11;
+  // Turns are the main thread's latest turns, oldest first, each whole.
+  repeated Turn turns = 12;
+  // NextCursor reads the main thread's earlier turns with history. Null
+  // when there are none.
+  optional Cursor next_cursor = 13;
+  // Tasks are the tasks of this page and every task that is running or
+  // unknown, in the order they started.
+  repeated Task tasks = 14;
+  // Queue is the inputs queued and not yet taken, in the order queued.
+  repeated Item queue = 15;
+  // Items are the main thread's items in no turn on this page, by
+  // position.
+  repeated Item items = 18;
+  // Markers are the markers of this page.
+  repeated Marker markers = 16;
+  // Cursor is the place this snapshot is of.
+  Cursor cursor = 17;
+  // Live is the session's last reported live facts. Null when it has never
+  // reported.
+  optional SessionLive live = 19;
+}
+
+// TurnPage is one page of a thread's turns, oldest first, each whole, with
+// the thread's items in no turn, and on the main thread the markers, the
+// child threads and the tasks of the page.
+message TurnPage {
+  repeated Turn turns = 1;
+  // Items are the thread's items in no turn on this page, by position.
+  repeated Item items = 4;
+  repeated Marker markers = 2;
+  // Threads are the child threads that started on this page, in the order
+  // they started, without turns. Empty on a child thread's page.
+  repeated Thread threads = 5;
+  // Tasks are the tasks that started on this page, in the order they
+  // started. Empty on a child thread's page.
+  repeated Task tasks = 6;
+  // NextCursor reads the page before this one. Null when there is none.
+  optional Cursor next_cursor = 3;
+}
+
+// ThreadPage is a page of a session's child threads, newest first, without
+// turns.
+message ThreadPage {
+  repeated Thread data = 1;
+  // NextCursor is the cursor of the next page. Null on the last page.
+  optional Cursor next_cursor = 2;
+}
+
+// TaskPage is a page of a session's tasks, newest first.
+message TaskPage {
+  repeated Task data = 1;
+  // NextCursor is the cursor of the next page. Null on the last page.
+  optional Cursor next_cursor = 2;
+}
+
+// ---- Threads, turns and tasks ----
+
+// Thread is one line of execution of a session: the main thread, or a
+// child thread the main thread spawned.
+message Thread {
+  // Id is "main", or the harness's thread id.
+  string id = 1;
+  // Generation counts from 1, one more each time the harness reuses an
+  // ended thread's id.
+  int64 generation = 2;
+  string kind = 3 [(paddock.values) = "main|subagent|workflow|workflow_agent"];
+  optional string parent_thread_id = 4;
+  // SpawnedBy is the tool call that spawned it. Null when none did.
+  optional paddock.core.v1.MessageRef spawned_by = 5;
+  optional string agent_type = 6;
+  optional string description = 7;
+  optional string prompt = 8;
+  optional bool background = 9;
+  optional string harness_session_id = 10;
+  string state = 11 [(paddock.values) = "running|idle|completed|failed|stopped|killed|unknown"];
+  // Reason is why the thread is killed or unknown; null in the other
+  // states.
+  optional string reason = 12 [(paddock.by_state) = "killed=KilledReason;unknown=UnknownReason"];
+  optional Stamp started_at = 16;
+  optional Stamp ended_at = 17;
+  optional string open_turn_id = 18;
+  optional string model = 20;
+  optional paddock.core.v1.Usage usage = 21;
+  optional int64 total_tokens = 22;
+  optional paddock.core.v1.WorkflowPhaseList phases = 23;
+  optional int64 phase = 24;
+  optional string result = 25;
+  optional string error = 26;
+  // Plan is the thread's latest plan.
+  optional paddock.core.v1.PlanItemList plan = 27;
+  Position position = 28;
+}
+
+// Turn is one run of a thread, with its items.
+message Turn {
+  string id = 1;
+  string thread_id = 2;
+  int64 generation = 3;
+  // Index is its number in its thread, from 1, across generations.
+  int64 index = 4;
+  // Origin is null for a child thread's turn.
+  optional string origin = 5 [(paddock.values) = "user|harness|system"];
+  optional TriggerList triggers = 6;
+  optional string harness_turn_id = 9;
+  string state = 10 [(paddock.values) = "running|completed|stopped|failed|interrupted|killed|unknown"];
+  // Reason is the error type of a failed turn, the cause of an interrupted
+  // one, or why it is killed or unknown; null in the other states.
+  optional string reason = 12 [(paddock.by_state) = "failed=ErrorType;interrupted=InterruptedReason;killed=KilledReason;unknown=UnknownReason"];
+  // Error is the error the turn ended on.
+  optional paddock.core.v1.HarnessError error = 16;
+  optional paddock.core.v1.TurnStats stats = 17;
+  // Results are Claude Code's result lines, in order; empty for the other
+  // harnesses.
+  repeated RunResult results = 18;
+  optional paddock.core.v1.Actor stopped_by = 19;
+  Stamp started_at = 20;
+  optional Stamp ended_at = 21;
+  // Position is where the turn started.
+  Position position = 22;
+  // ModelMessageStops maps model message ids in this turn to the stop
+  // reasons the harness reported. A missing key means the reason is unknown.
+  map<string, string> model_message_stops = 24;
+  // Items are the turn's items, by position.
+  repeated Item items = 23;
+}
+
+// TurnHead is a turn without its items, as the turn frame of a watch
+// carries it.
+message TurnHead {
+  string id = 1;
+  string thread_id = 2;
+  int64 generation = 3;
+  // Index is its number in its thread, from 1, across generations.
+  int64 index = 4;
+  // Origin is null for a child thread's turn.
+  optional string origin = 5 [(paddock.values) = "user|harness|system"];
+  optional TriggerList triggers = 6;
+  optional string harness_turn_id = 9;
+  string state = 10 [(paddock.values) = "running|completed|stopped|failed|interrupted|killed|unknown"];
+  // Reason is the error type of a failed turn, the cause of an interrupted
+  // one, or why it is killed or unknown; null in the other states.
+  optional string reason = 12 [(paddock.by_state) = "failed=ErrorType;interrupted=InterruptedReason;killed=KilledReason;unknown=UnknownReason"];
+  // Error is the error the turn ended on.
+  optional paddock.core.v1.HarnessError error = 16;
+  optional paddock.core.v1.TurnStats stats = 17;
+  // Results are Claude Code's result lines, in order; empty for the other
+  // harnesses.
+  repeated RunResult results = 18;
+  optional paddock.core.v1.Actor stopped_by = 19;
+  Stamp started_at = 20;
+  optional Stamp ended_at = 21;
+  // Position is where the turn started.
+  Position position = 22;
+  // ModelMessageStops maps model message ids in this turn to the stop
+  // reasons the harness reported. A missing key means the reason is unknown.
+  map<string, string> model_message_stops = 24;
+}
+
+message TriggerList {
+  repeated paddock.core.v1.Trigger values = 1;
+}
+
+// RunResult is a Claude Code result line: the end record of one CLI run,
+// not a message.
+message RunResult {
+  // Id is its event's evt_ id.
+  string id = 1;
+  Stamp at = 2;
+  Position position = 3;
+  // Data is the session.run.ended as the log has it.
+  paddock.core.v1.SessionRunEndedData data = 4;
+}
+
+// Task is work that belongs to no turn and runs in the background, such as
+// Claude Code's background Bash.
+message Task {
+  string id = 1;
+  string thread_id = 2;
+  // StartedBy is the turn the harness says started it. Null when it says
+  // none.
+  optional TaskStartedBy started_by = 3;
+  string kind = 4 [(paddock.values) = "shell|monitor|other"];
+  optional string command = 5;
+  optional string description = 6;
+  string state = 7 [(paddock.values) = "running|completed|failed|stopped|killed|unknown"];
+  // Reason is why the task is killed or unknown; null in the other states.
+  optional string reason = 8 [(paddock.by_state) = "killed=KilledReason;unknown=UnknownReason"];
+  optional int64 exit_code = 12;
+  // Output is the end of what the task wrote.
+  optional paddock.core.v1.TaskOutput output = 13;
+  Stamp started_at = 14;
+  optional Stamp ended_at = 15;
+  Position position = 16;
+}
+
+// TaskStartedBy is the turn that started a task.
+message TaskStartedBy {
+  string turn_id = 1;
+}
+
+// ---- Items and markers ----
+
+// Item is one entry of the conversation: a message, or something else that
+// happened in its course. It holds message, or type and data, each as the log
+// has it, and beside it where it stands and what came of it later.
+message Item {
+  // Id is its message's id, or its event's evt_ id.
+  string id = 1;
+  string thread_id = 2;
+  // TurnId is null for an item in no turn: an input queued, cancelled,
+  // refused or taken outside a turn, and an event that happened outside one.
+  optional string turn_id = 3;
+  Stamp at = 4;
+  Position position = 5;
+  // State is queued, accepted, cancelled or refused for an input; streaming,
+  // complete, superseded or unfinished for a text and a reasoning; running,
+  // done, error or unfinished for a tool call; pending, answered, dismissed,
+  // timed_out or closed for a question. Complete for every other item.
+  string state = 6 [(paddock.values) = "queued|accepted|cancelled|refused|streaming|complete|superseded|unfinished|running|done|error|pending|answered|dismissed|timed_out|closed"];
+
+  // Message is an input as sent, or what the harness wrote: a text, a
+  // reasoning, a tool call or a plan. One that is streaming has its text so
+  // far. A tool's result is in result.
+  optional paddock.core.v1.Message message = 7 [(paddock.omit_unset) = true];
+  // Type is the event's type. A session.thread.started is an item only when
+  // no tool call spawned the thread.
+  optional string type = 8 [
+    (paddock.values) = "session.thread.started|session.task.started|session.context.compacted|session.error.raised|session.harness.emitted|session.question.asked",
+    (paddock.omit_unset) = true
+  ];
+  optional paddock.core.v1.EventData data = 9 [(paddock.omit_unset) = true];
+
+  // Actor is who sent the input.
+  optional paddock.core.v1.Actor actor = 10 [(paddock.omit_unset) = true];
+  // QueuedDuringTurn is the main thread's turn running when the input was
+  // queued. The input was steered into that turn when turnId names the same
+  // turn.
+  optional string queued_during_turn = 11 [(paddock.omit_unset) = true];
+  // Deliveries are how the input's attachments reached the harness, in the
+  // attachments' order. Left out until a turn takes the input.
+  repeated string deliveries = 12 [(paddock.values) = "native|path|unavailable", (paddock.omit_unset) = true];
+  // Result is the tool call's result.
+  optional ItemResult result = 13 [(paddock.omit_unset) = true];
+  // Progress is the latest live output of a tool call that runs, at most
+  // 32 KiB by default.
+  optional string progress = 14 [(paddock.omit_unset) = true];
+  // SpawnedThreadId is the child thread that the tool call spawned, or that
+  // the session.thread.started is of.
+  optional string spawned_thread_id = 15 [(paddock.omit_unset) = true];
+  // ContinuedThreadId is the child thread that the tool call gave another
+  // turn.
+  optional string continued_thread_id = 16 [(paddock.omit_unset) = true];
+  // Answer is the question's answer.
+  optional ItemAnswer answer = 17 [(paddock.omit_unset) = true];
+  // ModelMessageId identifies one model message within this turn, if known.
+  optional string model_message_id = 18 [(paddock.omit_unset) = true];
+  // BlockIndex is the zero-based source block index, if known. It may skip values.
+  optional int64 block_index = 19 [(paddock.omit_unset) = true];
+}
+
+// ItemResult is the result of a tool call.
+message ItemResult {
+  // Message is the assistant.tool_result as the log has it.
+  paddock.core.v1.Message message = 1 [(paddock.kinds) = "assistant.tool_result"];
+  Stamp at = 2;
+  // ModelMessageId and BlockIndex describe the result's own model block,
+  // if known. A result never inherits them from its call.
+  optional string model_message_id = 3 [(paddock.omit_unset) = true];
+  optional int64 block_index = 4 [(paddock.omit_unset) = true];
+}
+
+// ItemAnswer is the answer to a question.
+message ItemAnswer {
+  // Answers are keyed by question id. A dismissal and a timeout give every
+  // question the empty answer.
+  map<string, paddock.core.v1.QuestionAnswer> answers = 1;
+  // Actor is who answered or dismissed it; system for a timeout.
+  paddock.core.v1.Actor actor = 2;
+  Stamp at = 3;
+}
+
+// Marker is something that happened to the agent or the session beside the
+// conversation, as the log has it: to its sandbox, its daemon, its version,
+// its config, its harness or its metadata. It has a place in the conversation
+// but is no item. agent.sandbox.slept and agent.sandbox.woke are only on the
+// agent watch.
+message Marker {
+  // Id is its event's evt_ id.
+  string id = 1;
+  // TurnId is the main thread's turn running when it happened; null on the
+  // agent watch.
+  optional string turn_id = 2;
+  Stamp at = 3;
+  // Position is null only on the agent watch.
+  optional Position position = 4;
+  string type = 5 [(paddock.values) = "agent.sandbox.slept|agent.sandbox.woke|agent.sandbox.lost|agent.sandbox.recreated|agent.sandbox.failed|agent.sandbox.rolled_back|agent.sandbox.rebooted|agent.daemon.upgraded|agent.commit.accepted|agent.commit.rolled_back|agent.metadata.updated|session.config.updated|session.config.applied|session.harness.changed|session.metadata.updated"];
+  paddock.core.v1.EventData data = 6;
+}
+
+// ---- The session watch ----
+
+// SessionWatchFrame is one frame of a session watch; its kind is the SSE event
+// name.
+message SessionWatchFrame {
+  option (paddock.union_tag) = "kind";
+  oneof update {
+    SessionWatchFrameSnapshot snapshot = 1;
+    SessionWatchFrameThread thread = 2;
+    SessionWatchFrameTurn turn = 3;
+    SessionWatchFrameItem item = 4;
+    SessionWatchFrameDelta delta = 5;
+    SessionWatchFrameTask task = 7;
+    SessionWatchFrameMarker marker = 9;
+    SessionWatchFrameSynced synced = 11;
+    SessionWatchFrameEnd end = 12;
+    SessionWatchFrameSession session = 13;
+    SessionWatchFrameLive live = 14;
+  }
+}
+
+// SessionWatchFrameSnapshot is the session's view now; a client replaces all it
+// holds of the session with it.
+message SessionWatchFrameSnapshot {
+  string kind = 1 [(paddock.values) = "snapshot"];
+  SessionSnapshot session = 2;
+  Cursor cursor = 3;
+}
+
+message SessionWatchFrameThread {
+  string kind = 1 [(paddock.values) = "thread"];
+  Thread thread = 2;
+  // Cursor is null for a frame of live facts only.
+  optional Cursor cursor = 3;
+}
+
+message SessionWatchFrameTurn {
+  string kind = 1 [(paddock.values) = "turn"];
+  TurnHead turn = 2;
+  optional Cursor cursor = 3;
+}
+
+message SessionWatchFrameItem {
+  string kind = 1 [(paddock.values) = "item"];
+  Item item = 2;
+  // Cursor is null for a streaming item.
+  optional Cursor cursor = 3;
+}
+
+// SessionWatchFrameDelta appends to the text of a streaming text or reasoning
+// item. It applies once, in the order it arrives.
+message SessionWatchFrameDelta {
+  string kind = 1 [(paddock.values) = "delta"];
+  string turn_id = 2;
+  string item_id = 3;
+  string append = 4;
+  // Cursor is always null.
+  optional Cursor cursor = 5;
+}
+
+message SessionWatchFrameTask {
+  string kind = 1 [(paddock.values) = "task"];
+  Task task = 2;
+  optional Cursor cursor = 3;
+}
+
+message SessionWatchFrameMarker {
+  string kind = 1 [(paddock.values) = "marker"];
+  Marker marker = 2;
+  Cursor cursor = 3;
+}
+
+// SessionWatchFrameSession is the session's whole current resource, its
+// summary included, pushed when its metadata, its config or its summary
+// changes.
+message SessionWatchFrameSession {
+  string kind = 1 [(paddock.values) = "session"];
+  Session session = 2;
+  // Cursor is null when only live facts changed.
+  optional Cursor cursor = 3;
+}
+
+// SessionWatchFrameLive is the session's live facts, pushed when they
+// change.
+message SessionWatchFrameLive {
+  string kind = 1 [(paddock.values) = "live"];
+  SessionLive live = 2;
+  // Cursor is always null.
+  optional Cursor cursor = 3;
+}
+
+// SessionWatchFrameSynced says the watch has caught up; what follows is live.
+message SessionWatchFrameSynced {
+  string kind = 1 [(paddock.values) = "synced"];
+  Cursor cursor = 2;
+}
+
+// SessionWatchFrameEnd ends the watch: the session or its agent was deleted, or
+// the client token expired.
+message SessionWatchFrameEnd {
+  string kind = 1 [(paddock.values) = "end"];
+  string reason = 2 [(paddock.values) = "deleted|token_expired"];
+}
+
+// ---- The agent watch ----
+
+// AgentWatchFrame is one frame of an agent watch; its kind is the SSE event
+// name.
+message AgentWatchFrame {
+  option (paddock.union_tag) = "kind";
+  oneof update {
+    AgentWatchFrameSnapshot snapshot = 1;
+    AgentWatchFrameAgent agent = 2;
+    AgentWatchFrameMarker marker = 3;
+    AgentWatchFrameSynced synced = 5;
+    AgentWatchFrameEnd end = 6;
+  }
+}
+
+// AgentWatchFrameSnapshot is the agent alone, with no sessions.
+message AgentWatchFrameSnapshot {
+  string kind = 1 [(paddock.values) = "snapshot"];
+  Agent agent = 2;
+  Cursor cursor = 3;
+}
+
+// AgentWatchFrameAgent is the whole agent after it changed.
+message AgentWatchFrameAgent {
+  string kind = 1 [(paddock.values) = "agent"];
+  Agent agent = 2;
+  Cursor cursor = 3;
+}
+
+// AgentWatchFrameMarker is an agent-level marker, with turnId and position
+// null.
+message AgentWatchFrameMarker {
+  string kind = 1 [(paddock.values) = "marker"];
+  Marker marker = 2;
+  Cursor cursor = 3;
+}
+
+// AgentWatchFrameSynced says the watch has caught up; what follows is live.
+message AgentWatchFrameSynced {
+  string kind = 1 [(paddock.values) = "synced"];
+  Cursor cursor = 2;
+}
+
+// AgentWatchFrameEnd ends the watch: the agent was deleted, or the client
+// token expired.
+message AgentWatchFrameEnd {
+  string kind = 1 [(paddock.values) = "end"];
+  string reason = 2 [(paddock.values) = "deleted|token_expired"];
+}
+
+// ---- The watch of an agent's sessions ----
+
+// SessionsWatchFrame is one frame of the watch of an agent's sessions; its
+// kind is the SSE event name.
+message SessionsWatchFrame {
+  option (paddock.union_tag) = "kind";
+  oneof update {
+    SessionsWatchFrameSession session = 1;
+    SessionsWatchFrameSessionDeleted session_deleted = 2;
+    SessionsWatchFrameSynced synced = 3;
+    SessionsWatchFrameEnd end = 4;
+  }
+}
+
+// SessionsWatchFrameSession is a session that the watch begins with, or one
+// created or changed, whole.
+message SessionsWatchFrameSession {
+  string kind = 1 [(paddock.values) = "session"];
+  Session session = 2;
+  Cursor cursor = 3;
+}
+
+// SessionsWatchFrameSessionDeleted is a session deleted, by itself or with
+// its agent.
+message SessionsWatchFrameSessionDeleted {
+  string kind = 1 [(paddock.values) = "sessionDeleted"];
+  string session_id = 2;
+  string agent_id = 3;
+  Cursor cursor = 4;
+}
+
+// SessionsWatchFrameSynced says the watch has caught up; what follows is
+// live.
+message SessionsWatchFrameSynced {
+  string kind = 1 [(paddock.values) = "synced"];
+  Cursor cursor = 2;
+  // HasMore says whether the agent has older sessions than those the watch
+  // began with. Left out by a watch that continues after a cursor.
+  optional bool has_more = 3 [(paddock.omit_unset) = true];
+}
+
+// SessionsWatchFrameEnd ends the watch: the client token expired.
+message SessionsWatchFrameEnd {
+  string kind = 1 [(paddock.values) = "end"];
+  string reason = 2 [(paddock.values) = "token_expired|deleted"];
+}

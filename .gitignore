@@ -1,0 +1,41 @@
+# Local harness, sandbox-provider, and storage credentials. Never commit.
+.harness-local
+/config/
+.env
+.env.*
+
+# Build output.
+/bin/
+
+# Go test binaries and coverage profiles.
+*.test
+*.out
+
+# Pinned harness CLIs installed by scripts/install-harnesses.sh.
+.tools
+
+# Editors and macOS.
+.idea/
+.vscode/
+.DS_Store
+
+# Pinned JavaScript tools for api/.
+/api/node_modules/
+
+# The JavaScript SDK workspace.
+/sdk/js/node_modules/
+/sdk/js/packages/*/node_modules/
+/sdk/js/integration/node_modules/
+/sdk/js/packages/*/dist/
+/sdk/js/registry/node_modules/
+/sdk/js/registry/dist/
+
+# Local Claude Code settings.
+/.claude/
+
+# Binaries built at the repository root with go build.
+/paddock-api
+/paddock-gateway
+/paddock-runtime
+/paddockd
+__pycache__/

@@ -1,0 +1,57 @@
+---
+title: "Fork an agent"
+description: "Make a new agent from an existing one, with its directory, sessions, history and files, to carry on elsewhere."
+---
+
+A fork makes a new agent in the same project from an existing one, for example to move it from a hosted sandbox to an SSH machine of your own. The new agent gets the agent's [directory](/guides/agent-directory) with its whole history, its secrets, its metadata and every session with its log. Its first sandbox gets the whole of `/home/user`: the workspace, `memory/` and each session's harness conversation. Each of its sessions carries on the same conversation. Nothing outside `/home/user` is copied; the setup script runs again on the new sandbox.
+
+**Its inbox is off.** Two agents would otherwise handle the same events. So the new agent's first commit takes the entries out of `inbox` in `paddock.yaml`. The files of the functions are there: list one again, and it opens with an address of its own. The records of past events in `status/` stay with the source.
+
+The call returns as soon as the new agent is claimed; the agent you fork is then stopped: every process ends, no memory is kept, and an open turn is continued once when it next runs, as after a reboot. The new agent starts quiet: a turn open at the fork is ended `stopped` there, and a queued message is cancelled there; both stay with the source.
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const copy = await paddock.agent("agt_01h455vb4pex5vsknk084sn02q").fork({ sandboxProvider: "sbp_01h455vb4pex5vsknk084sn02r" });
+console.log(copy.id, copy.sandbox.state);
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	provider := "sbp_01h455vb4pex5vsknk084sn02r"
+	copy, err := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Fork(ctx, paddock.ForkRequest{SandboxProvider: &provider})
+	if err != nil {
+		log.Fatal(err)
+	}
+	log.Println(copy.ID, copy.Sandbox.State)
+}
+```
+</CodeGroup>
+
+Leave out `sandboxProvider` to use the source's own instance. An SSH instance holds one agent, so a fork of an agent on SSH names another instance.
+
+## Result
+
+The call returns the new agent with the source's metadata, no sessions yet, and its sandbox `sleeping`. For the first moments, while its history is copied, a write to it, such as a message or a new session, gets `503 unavailable(forking)`: retry it. Reads and the watch work throughout. Once the history is in, the sessions appear, and a message you send waits and is delivered once the files are in. Watch the agent: its sandbox becomes `awake`, with `agent.sandbox.woke` of trigger `fork`, once the files are in, or `lost`, with the reason in `agent.sandbox.lost`, if the fork failed or was interrupted. A source whose sandbox is lost is `409 conflict(sandbox_lost)`; a source another operation holds, such as another fork, is `503 unavailable(busy)`.
+
+## API reference
+
+- [Fork an agent](/api-reference/agents/fork-agent)

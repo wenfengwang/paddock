@@ -1,0 +1,1 @@
+{"name":"build-1","kind":"ssh","config":{"host":"build-1.example.com","user":"paddock","hostKey":"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample","privateKey":"-----BEGIN OPENSSH PRIVATE KEY-----\nexample\n-----END OPENSSH PRIVATE KEY-----\n","port":2222,"idleSleepSeconds":null}}

@@ -1,0 +1,66 @@
+---
+title: "File watch"
+description: "Stream the changes to the files under a path of an agent's sandbox, with a resync after every gap."
+---
+
+A file watch streams the changes under a path, the workspace by default. Its first frame, and the first after any gap, is a resync: read again what you show. It neither wakes the sandbox nor keeps it awake. See [File watch](/guides/sandbox#file-watch).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const watch = paddock.agent("agt_01h455vb4pex5vsknk084sn02q").files.watch({ path: "app" });
+for await (const event of watch) {
+  if (event.kind === "change" && event.change === "deleted") {
+    console.log("gone:", event.path);
+    watch.close();
+  }
+}
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for ev, err := range client.Agent("agt_01h455vb4pex5vsknk084sn02q").Files.Watch(ctx, "app") {
+		if err != nil {
+			log.Fatal(err)
+		}
+		if ev.Change != nil && ev.Change.Change == "deleted" {
+			fmt.Println("gone:", ev.Change.Path)
+			break
+		}
+	}
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Parameter | Meaning |
+| --- | --- |
+| `path` | Relative to the workspace or absolute; default the workspace |
+
+## Result
+
+Events: `resync`, and `change` with `{ path, change, to }`, `change` `created`, `modified`, `deleted`, or `moved`; both paths are absolute. Changes are coalesced per path over 100 ms. The SDKs reconnect a dropped watch, starting again with a resync.
+
+## API reference
+
+- [Watch files](/api-reference/sandbox/watch-files)

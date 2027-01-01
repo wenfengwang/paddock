@@ -1,0 +1,98 @@
+---
+title: "Send a message"
+description: "Send a message into an existing session, with a client message ID that makes the send safe to retry; Paddock decides whether it steers the running turn or waits in the queue."
+---
+
+A user message is sent to a session with `POST /sessions/{sessionId}/messages`. To create a session and queue its first message in one request, create the session with a `message`. The answer is a receipt: the message is queued, and the session's watch pushes its input item under the same ID as its state changes, `queued`, then `accepted` with the turn that took it. See [Send messages](/guides/agents-and-sessions#send-messages).
+
+## Example
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock, messageIdFrom } from "@paddockai/server";
+
+const paddock = new Paddock();
+const receipt = await paddock.session("ses_01h455vb4pex5vsknk084sn02q").send(
+  { text: "Please also update the changelog.", messageId: messageIdFrom("post_8812"), metadata: { channel: "web" } },
+  { author: { id: "u_7", name: "Ada" } },
+);
+console.log(receipt.messageId, receipt.sessionId);
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	receipt, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Send(ctx,
+		paddock.SessionMessage{MessageID: paddock.Ptr(paddock.NewMessageID()), Text: "Please also update the changelog."},
+		paddock.WithAuthor(paddock.Author{ID: "u_7", Name: paddock.Ptr("Ada")}))
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(receipt.MessageID, receipt.SessionID)
+}
+```
+</CodeGroup>
+
+## Parameters
+
+| Field | Meaning |
+| --- | --- |
+| `text` | The text |
+| `messageId` | Optional: `msg_` and a ULID. The SDKs mint one when you give none. `messageIdFrom(seed)` derives one from your own record's id, so a send repeated after a restart finds the same message |
+| `metadata` | Your own JSON object, kept on the input |
+| `attachments` | Optional: up to 10 files, written to the message's own directory before it is queued |
+
+The message is a `SessionMessage`, the same shape the first message of `agent.sessions.create` takes. The second argument holds only the call's options: `signal`, `timeoutMs`, `retryForMs` and `author`, the user your backend acts for (not allowed with a client token). A send takes no idempotency key: repeating it with the same `messageId`, from any process, writes nothing and returns the same receipt.
+
+A send only goes to a session that exists; it never creates one. A new session and its first message come from [`agent.sessions.create`](/server-sdk/sessions/create-and-list). Where the message goes is Paddock's decision: into the main thread's running turn, which is a steer, or into the queue for the next turn when no turn runs, a compaction runs, or the harness refuses the steer.
+
+In [Native](/harnesses/native#steering-and-shell-tasks), the same send moves a foreground Bash command the main thread is waiting on to the background. The model takes the new input without waiting for the command. Other tools and streaming model requests finish their step first.
+
+## Result
+
+`{ messageId, sessionId }`: Paddock has the message. A send repeated with the same id and content returns the same receipt and queues nothing; the same id with other content is `409 conflict(message_id_exists)`. What happens to the message next, `queued`, `accepted` by a turn (steered into the running turn when its `turnId` equals its `queuedDuringTurn`), `cancelled` by a stop, or `refused`, is the `state` of its item in the [session view](/frontend-sdk/client/live-state), pushed by `watch`.
+
+## Attachments
+
+A send, and the first message of a session's create, may carry up to 10 files; by default each up to 20 MiB and 32 MiB together. The SDK writes each file in a request of its own and then sends the message, which names them.
+
+```ts TypeScript
+import { readFile } from "node:fs/promises";
+import { Paddock, newMessageId } from "@paddockai/server";
+
+const paddock = new Paddock();
+const ses = paddock.session("ses_01h455vb4pex5vsknk084sn02q");
+const messageId = newMessageId();
+await ses.send({
+  text: "What is wrong in this screenshot?",
+  messageId,
+  attachments: [{ name: "screen.png", data: await readFile("screen.png"), mediaType: "image/png" }],
+});
+const thumb = await ses.readAttachment(messageId, "screen.png");
+console.log(thumb.size);
+```
+
+- The files are written to `/home/user/workspace/.paddock/attachments/<messageId>/` before the message is queued, waking a sleeping sandbox. The receipt means they are there. Paddock never deletes them.
+- Claude Code takes images and PDFs natively, Codex, Pi and Native take images; any other file reaches the agent by its path. The agent's text always ends with an `Attachment: <path>` line per file.
+- The input in the session's view lists its `attachments` with name, path, media type, size and SHA-256, and its item's `deliveries` (`native`, `path` or `unavailable`, left out until a turn takes it) say how each reached the harness.
+- A retry with the same message ID and the same files writes nothing; different files are `409 conflict(message_id_exists)`. A lost sandbox is `409 conflict(sandbox_lost)`, a full workspace `507 insufficient_storage`.
+- `readAttachment` works with any credential that reads the session, including a client token with only the `sessions:send` grant. A file changed since the send is `409 conflict` with reason `attachment_changed`.
+- See [Attachments](/guides/attachments) for the Go SDK and the CLI.
+
+## API reference
+
+- [Send a message](/api-reference/messages/send)

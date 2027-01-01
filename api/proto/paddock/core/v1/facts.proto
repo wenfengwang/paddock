@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// The live facts of a session.
+syntax = "proto3";
+
+package paddock.core.v1;
+
+import "paddock/core/v1/config.proto";
+import "paddock/core/v1/list.proto";
+import "paddock/core/v1/query.proto";
+import "paddock/options.proto";
+
+// LiveFacts are the session harness's answers to the adapter's queries, which
+// the daemon reports when they can change. A failing query keeps its field's
+// last answer from the running harness; a field is unset (null) until its
+// query first answers. The session's threads and tasks are in its view, not
+// here.
+message LiveFacts {
+  optional string model = 1;
+  optional string small_model = 2; // unset also when the harness has none
+  optional string effort = 3 [(paddock.values) = "low|medium|high|xhigh|max"]; // unset also when the model gets no effort
+  optional string speed = 4 [(paddock.values) = "standard|fast"];
+  optional string permission_mode = 5 [(paddock.values) = "bypass|auto|workspace"]; // unset also when the harness runs none of the three
+  optional Rules rules = 6;
+  optional LiveMCPServerList mcp_servers = 7;
+  optional LiveMarketplaceList marketplaces = 8;
+  optional LivePluginList plugins = 9;
+  optional LiveSkillList skills = 10;
+  optional NullableStringMap env = 11; // credential variables are left out; every secret's value is null
+  optional LiveContext context = 12;
+  optional CommandList commands = 13;
+  optional SubagentList subagents = 14;
+}
+
+// LiveWork is what a session's harness says of its threads and tasks when it
+// is asked, and what no event has.
+message LiveWork {
+  repeated LiveThread threads = 1; // the main thread, and the child threads that the harness has or had
+  repeated LiveTask tasks = 2; // those that run
+}
+
+message LiveThread {
+  string id = 1;
+  bool running = 2;
+  optional string model = 3;
+  optional Usage usage = 4;
+  optional int64 total_tokens = 5;
+  optional WorkflowPhaseList phases = 6;
+  optional int64 phase = 7;
+  optional string result = 8;
+  optional string error = 9;
+}
+
+message LiveTask {
+  string id = 1;
+  optional TaskOutput output = 2;
+}

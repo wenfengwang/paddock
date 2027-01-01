@@ -1,0 +1,23 @@
+{
+  "name": "@paddockai/registry",
+  "version": "0.0.0",
+  "license": "Apache-2.0",
+  "private": true,
+  "description": "The shadcn registry of the paddock conversation components and its starter, built to dist/r; its end-to-end test installs the starter into a fresh Next.js app against a real `paddock server` with the fake harness.",
+  "type": "module",
+  "scripts": {
+    "build": "shadcn build registry.json -o dist/r",
+    "test": "vitest run --dir test",
+    "test:e2e": "playwright test",
+    "lint": "eslint --max-warnings 0 e2e test playwright.config.ts src && tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@paddockai/client": "workspace:*",
+    "@paddockai/react": "workspace:*",
+    "@paddockai/server": "workspace:*",
+    "@playwright/test": "1.65.2",
+    "@types/node": "^22.0.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "shadcn": "4.24.1"
+  }
+}

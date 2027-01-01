@@ -1,0 +1,525 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// The runtime's internal API, called by the gateway and the api.
+syntax = "proto3";
+
+package paddock.svc.v1;
+
+import "google/protobuf/timestamp.proto";
+import "paddock/svc/v1/gateway.proto";
+
+// Runtime is the runtime's internal API.
+service Runtime {
+  // GetSandboxStates reads the real-time sandbox state of agents for the agent
+  // resource's sandbox fact.
+  rpc GetSandboxStates(GetSandboxStatesRequest) returns (GetSandboxStatesResponse);
+  // ListAwakeSandboxes lists every agent whose sandbox the runtime holds
+  // awake and running, so its daemon must be connected, with when the
+  // runtime last started or resumed the sandbox's processes. Hang detection
+  // runs over it.
+  rpc ListAwakeSandboxes(ListAwakeSandboxesRequest) returns (ListAwakeSandboxesResponse);
+  // Wake requests a wake for a queued message or a question's answer, without
+  // waiting for it. On a pausing record the wake starts after the pause. On an
+  // awake record a new request retries a blocked resume after any backoff;
+  // otherwise it does nothing, as on a waking or rebooting record. A lost
+  // sandbox fails it with FAILED_PRECONDITION.
+  rpc Wake(WakeRequest) returns (WakeResponse);
+  // Sleep moves an awake record to pausing and starts the pause the gateway's
+  // quiet decision asked for. A record that is not awake fails it with
+  // FAILED_PRECONDITION.
+  rpc Sleep(SleepRequest) returns (SleepResponse);
+  // Reboot restarts a hung daemon's sandbox with its disk kept. It returns once
+  // the reboot is started; a rebooting record does nothing, and a record that
+  // is not awake fails it with FAILED_PRECONDITION. Once the sandbox had the
+  // reboot limit of daemon_hung reboots within the last hour, it stops the
+  // sandbox instead: it pauses it, holds the record and appends
+  // agent.sandbox.failed (daemon_hung).
+  rpc Reboot(RebootRequest) returns (RebootResponse);
+  // ProbeSandbox runs an awake agent's keepalive at once, which resumes a
+  // sandbox the provider paused. The gateway calls it when the daemon of an
+  // agent it has a message or an answer for does not answer. A record that is
+  // not awake, or that another operation holds, is left as it is.
+  rpc ProbeSandbox(ProbeSandboxRequest) returns (ProbeSandboxResponse);
+  // RecreateSandbox replaces a lost sandbox with a new one. It is refused with
+  // FAILED_PRECONDITION unless the loss is proven.
+  rpc RecreateSandbox(RecreateSandboxRequest) returns (RecreateSandboxResponse);
+  // ForkAgent claims a fork: it takes the source's lease under a new
+  // operation, writes the new agent's record and has the gateway hold both
+  // agents. It returns then; the operation stops the source, has the
+  // gateway copy the log, and starts the new agent's first sandbox with a
+  // copy of the source's /home/user. A call with the record's claim token
+  // again returns at once and starts nothing.
+  rpc ForkAgent(ForkAgentRequest) returns (ForkAgentResponse);
+  // DeleteSandbox hands a deleted agent's sandbox to the runtime, which
+  // takes the record's lease from any operation in progress and returns.
+  // In the background it waits until that operation has stopped, has the
+  // gateway purge the agent's log, deletes every sandbox of the agent and
+  // then its record, retrying with backoff while the provider fails. A
+  // repeat returns at once.
+  rpc DeleteSandbox(DeleteSandboxRequest) returns (DeleteSandboxResponse);
+  // GetReservedHosts names the hosts of paddock's own credentials, to which
+  // no secret may be bound.
+  rpc GetReservedHosts(GetReservedHostsRequest) returns (GetReservedHostsResponse);
+  // SetSandboxSecrets says that the agent's secrets have changed. The api calls
+  // it once the change is committed. The runtime reads them with
+  // GetSandboxSecrets and delivers them as the whole set (395 §5): at once
+  // when the sandbox is awake, at its next wake when it sleeps.
+  rpc SetSandboxSecrets(SetSandboxSecretsRequest) returns (SetSandboxSecretsResponse);
+  // GetSandboxWelcome is what the gateway puts into Welcome from the agent's
+  // sandbox record: where the agent's harnesses reach the model, and how many
+  // times its sandboxes were resumed. UNAVAILABLE while the sandbox may have
+  // the files of the run before, with which no daemon may begin.
+  rpc GetSandboxWelcome(GetSandboxWelcomeRequest) returns (GetSandboxWelcomeResponse);
+  // GetProviderSandboxes names the records that name sandbox provider
+  // instances: every record whose sandbox is on one, lost ones included,
+  // every record whose sandbox is being created there, and the sandboxes of
+  // deleted agents the runtime still deletes there. The api asks with the
+  // instance's row locked when it checks that the instance is unused.
+  rpc GetProviderSandboxes(GetProviderSandboxesRequest) returns (GetProviderSandboxesResponse);
+  // SandboxProviderChanged says that an instance's configuration changes, or
+  // that the instance is deleted. The api calls it inside the transaction
+  // that changes or deletes it. The runtime tries the deletes of deleted
+  // agents' sandboxes on the instance again at once; once the instance is gone
+  // they are dropped. It keeps no provider: each step opens the instance as
+  // GetSandboxProvider gives it, which answers once that transaction has ended.
+  rpc SandboxProviderChanged(SandboxProviderChangedRequest) returns (SandboxProviderChangedResponse);
+  // CheckSandboxProvider checks that a project instance of a remote kind can
+  // work, before the api stores its configuration: that the deployment's
+  // daemon addresses and model endpoint are not loopback addresses, that it
+  // says where daemon releases are published, and that the instance's backend
+  // accepts the configuration. It builds the provider as a wake does and leaves nothing
+  // behind on the backend. A fault of the configuration or of the deployment
+  // is INVALID_ARGUMENT with a BadRequest field violation naming the config
+  // field, as config.<field>, or the deployment's file key. A backend or
+  // release server that does not answer, answers 408, 429 or 5xx, or does
+  // not answer within 15 seconds is FAILED_PRECONDITION.
+  rpc CheckSandboxProvider(CheckSandboxProviderRequest) returns (CheckSandboxProviderResponse);
+  // GetDeploymentInstances lists the deployment's sandbox provider instances,
+  // the sandbox.providers of the runtime's file, in the file's order, without
+  // their secrets. The api lists them, checks an agent's sandboxProvider
+  // against them and picks the default from them.
+  rpc GetDeploymentInstances(GetDeploymentInstancesRequest) returns (GetDeploymentInstancesResponse);
+
+  // The file operations of the files API. Each wakes a sleeping sandbox and
+  // registers the file-operation hold before it runs. Moving a file is an exec.
+  rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse);
+  rpc ReadFile(ReadFileRequest) returns (stream ReadFileChunk);
+  rpc WriteFile(stream WriteFileRequest) returns (WriteFileResponse);
+  rpc DeletePath(DeletePathRequest) returns (DeletePathResponse);
+
+  // The sandbox primitives, carried out by paddockd sandbox. A lost sandbox
+  // refuses each with FAILED_PRECONDITION.
+
+  // Exec wakes a sleeping sandbox, runs one command and streams its output;
+  // the last frame is its exit. The command holds the sandbox while it
+  // runs. Cancelling the call kills the command.
+  rpc Exec(ExecRequest) returns (stream ExecFrame);
+  // OpenPty wakes a sleeping sandbox and opens a terminal with the client's
+  // id. An id that exists is returned when the request is the same, and
+  // fails with ALREADY_EXISTS when it differs.
+  rpc OpenPty(OpenPtyRequest) returns (Pty);
+  // ListPtys and GetPty wake nothing: UNAVAILABLE while the sandbox is not
+  // awake. An unknown id is NOT_FOUND.
+  rpc ListPtys(ListPtysRequest) returns (ListPtysResponse);
+  rpc GetPty(GetPtyRequest) returns (Pty);
+  // ClosePty wakes a sleeping sandbox and kills the terminal's process.
+  rpc ClosePty(ClosePtyRequest) returns (ClosePtyResponse);
+  // AttachPty wakes a sleeping sandbox and attaches to a terminal: the
+  // first input frame names it; the output starts with its scrollback,
+  // then live output, and ends with its exit. A client attached holds the
+  // sandbox.
+  rpc AttachPty(stream PtyInput) returns (stream PtyOutput);
+  // Watch streams the changes to the files under a path. It neither wakes
+  // nor holds the sandbox: on a sleeping sandbox it stays open and silent.
+  // The first frame is a resync, and so is the frame after any gap.
+  rpc Watch(WatchRequest) returns (stream WatchFrame);
+  // ReadTree and WriteTree carry a directory tree between two sandbox
+  // services for a fork, as a tar stream. Only the runtime calls them.
+  rpc ReadTree(ReadTreeRequest) returns (stream TreeChunk);
+  rpc WriteTree(stream WriteTreeRequest) returns (WriteTreeResponse);
+}
+
+message ListAwakeSandboxesRequest {}
+
+message ListAwakeSandboxesResponse {
+  repeated AwakeSandbox sandboxes = 1;
+}
+
+message AwakeSandbox {
+  string agent_id = 1;
+  // started_at is when the runtime last started or resumed the sandbox's
+  // processes: the end of a wake, a reboot, a recreate or a resume. Unset
+  // for a sandbox it has no such time for.
+  google.protobuf.Timestamp started_at = 2;
+}
+
+message GetSandboxStatesRequest {
+  repeated string agent_ids = 1;
+}
+
+message GetSandboxStatesResponse {
+  // states holds each agent the runtime has a sandbox record of:
+  // sleeping | awake | lost.
+  map<string, string> states = 1;
+  // providers holds, for the same agents, the provider instance their
+  // record names: an sbp_ id, a deployment instance's name, or empty before
+  // the first sandbox.
+  map<string, string> providers = 2;
+}
+
+message GetDeploymentInstancesRequest {}
+
+message GetDeploymentInstancesResponse {
+  // instances is in the order of the runtime's file.
+  repeated DeploymentInstance instances = 1;
+}
+
+// DeploymentInstance is a deployment sandbox provider instance as the api
+// shows it: its name, kind, whether it is the default, its idle sleep, and
+// the e2b domain, the instabox endpoint and the image of its kind.
+message DeploymentInstance {
+  string name = 1;
+  string kind = 2;
+  bool default = 3;
+  int64 idle_sleep_seconds = 4;
+  string domain = 5;
+  string endpoint = 6;
+  string image = 7;
+}
+
+message WakeRequest {
+  string agent_id = 1;
+  string cause = 2; // the event the wake is for: message.queued, session.question.answered or agent.inbox.received; empty for a commit. agent.sandbox.woke carries it
+  // Retry marks the gateway's sweep asking again for a wake it asked
+  // before. Only a new request retries a blocked wake or resume.
+  bool retry = 3;
+  string trigger = 4; // message | inbox | commit: what agent.sandbox.woke says
+}
+
+message WakeResponse {}
+
+message SleepRequest {
+  string agent_id = 1;
+}
+
+message SleepResponse {}
+
+message RebootRequest {
+  string agent_id = 1;
+  string reason = 2; // daemon_hung
+}
+
+message RebootResponse {}
+
+message ProbeSandboxRequest {
+  string agent_id = 1;
+}
+
+message ProbeSandboxResponse {}
+
+message RecreateSandboxRequest {
+  string agent_id = 1;
+  string event_id = 2; // the agent.sandbox.recreated
+  Requester requester = 3; // the event's actor
+}
+
+message RecreateSandboxResponse {}
+
+message ForkAgentRequest {
+  string source_agent_id = 1;
+  string agent_id = 2; // the new agent, in the api's registry already
+  string claim_token = 3; // the registry's created_event of the new agent
+  string stop_event_id = 4; // the id of the source's agent.sandbox.rebooted the operation appends
+}
+
+message ForkAgentResponse {}
+
+message DeleteSandboxRequest {
+  string agent_id = 1;
+}
+
+message DeleteSandboxResponse {}
+
+// FileEntry is one entry of the sandbox's file system.
+message FileEntry {
+  string name = 1;
+  string path = 2;
+  string type = 3; // file | directory | symlink | other
+  int64 size = 4;
+  google.protobuf.Timestamp mod_time = 5;
+  optional string target = 6; // a symlink's target
+  uint32 mode = 7; // the permission bits, with setuid, setgid and sticky; a symlink's target's when it resolves
+  optional string target_type = 8; // file | directory | other: what a symlink resolves to; unset when it dangles, and for every other type
+}
+
+message ListEntriesRequest {
+  string agent_id = 1;
+  string path = 2; // absolute, in the sandbox
+  int32 depth = 3; // 0 is 1
+  string after = 4; // a path: list only the entries ordered after it
+  int32 limit = 5; // at most this many entries; 0 is no limit
+}
+
+message ListEntriesResponse {
+  repeated FileEntry entries = 1; // in byte order of their paths
+  bool more = 2; // entries past the limit remain
+}
+
+message ReadFileRequest {
+  string agent_id = 1;
+  string path = 2;
+}
+
+// ReadFileChunk is one piece of a file, in order. The first carries the
+// entry.
+message ReadFileChunk {
+  FileEntry entry = 1;
+  bytes data = 2;
+}
+
+// WriteFileRequest is the header first, then the content in pieces.
+message WriteFileRequest {
+  oneof part {
+    WriteFileHeader header = 1;
+    bytes data = 2;
+  }
+}
+
+message WriteFileHeader {
+  string agent_id = 1;
+  string path = 2;
+  // Whole has the file take its name when the stream has come to its end. A
+  // stream that breaks off leaves what was there. The unfinished file lies
+  // beside the directory of path.
+  bool whole = 3;
+}
+
+message WriteFileResponse {}
+
+message DeletePathRequest {
+  string agent_id = 1;
+  string path = 2;
+}
+
+message DeletePathResponse {}
+
+message ReadTreeRequest {
+  string path = 1; // an absolute directory
+  int64 max_bytes = 2; // the cap on the stream: each entry's size plus 512 per header
+  // exclude names paths, relative to path, that the stream leaves out with
+  // everything under them.
+  repeated string exclude = 3;
+}
+
+message TreeChunk {
+  bytes data = 1; // the next piece of the tar stream
+}
+
+// WriteTreeRequest is the header first, then the tar stream in pieces.
+message WriteTreeRequest {
+  oneof part {
+    WriteTreeHeader header = 1;
+    bytes data = 2;
+  }
+}
+
+message WriteTreeHeader {
+  string path = 1; // an absolute directory the stream is unpacked into
+  // Renames maps a path in the stream, relative to path, to the one it is
+  // written at; it applies to the path and everything under it.
+  map<string, string> renames = 2;
+  int64 max_bytes = 3; // the cap on the size of the stream
+  // require_empty refuses the stream unless every entry under path is a
+  // directory holding only directories, or a top-level regular file equal
+  // to the one of the same name in /etc/skel.
+  bool require_empty = 4;
+}
+
+message WriteTreeResponse {
+  int64 bytes = 1; // the size of the stream
+}
+
+message ExecRequest {
+  string agent_id = 1;
+  repeated string command = 2; // the program and its arguments; not run by a shell
+  optional string cwd = 3; // relative to the workspace, or absolute; unset: the workspace
+  map<string, string> env = 4; // added to the sandbox user's login environment
+  optional string stdin = 5; // written to standard input, which is then closed; unset: an empty input
+  optional int32 timeout_seconds = 6; // ends the command with SIGKILL; unset: 60; at most 3600
+}
+
+// ExecFrame is one frame of an exec's output. Output is text: bytes that
+// are not UTF-8 are replaced.
+message ExecFrame {
+  oneof frame {
+    string stdout = 1;
+    string stderr = 2;
+    ExecExit exit = 3; // the last frame
+  }
+}
+
+message ExecExit {
+  optional int32 exit_code = 1; // unset when a signal ended the command
+  optional string signal = 2; // such as SIGKILL on timeout; unset when it exited
+  int64 duration_ms = 3;
+}
+
+message OpenPtyRequest {
+  string agent_id = 1;
+  string id = 2; // chosen by the client: 1 to 64 of [A-Za-z0-9_-]
+  repeated string command = 3; // empty: the sandbox user's login shell
+  optional string cwd = 4; // unset: the workspace
+  map<string, string> env = 5; // added to the login environment
+  int32 cols = 6;
+  int32 rows = 7;
+}
+
+// Pty is one terminal.
+message Pty {
+  string id = 1;
+  repeated string command = 2;
+  string cwd = 3;
+  int32 cols = 4;
+  int32 rows = 5;
+  string state = 6; // running | exited
+  optional int32 exit_code = 7; // set once the process exited
+  int32 attached = 8; // the clients attached now
+  google.protobuf.Timestamp created_at = 9;
+  optional PtyProcess foreground = 10; // unset while the PTY's own process is in the foreground, and once it exited
+}
+
+// PtyProcess is the leader of a terminal's foreground process group.
+message PtyProcess {
+  int32 pid = 1;
+  string name = 2; // the kernel's name for it (comm); empty once the leader exited
+}
+
+message ListPtysRequest {
+  string agent_id = 1;
+}
+
+message ListPtysResponse {
+  repeated Pty ptys = 1;
+}
+
+message GetPtyRequest {
+  string agent_id = 1;
+  string id = 2;
+}
+
+message ClosePtyRequest {
+  string agent_id = 1;
+  string id = 2;
+}
+
+message ClosePtyResponse {}
+
+// PtyInput is the attach first, then the client's input and resizes.
+message PtyInput {
+  oneof input {
+    PtyAttach attach = 1;
+    bytes data = 2;
+    PtyResize resize = 3;
+  }
+}
+
+message PtyAttach {
+  string agent_id = 1;
+  string id = 2;
+}
+
+message PtyResize {
+  int32 cols = 1;
+  int32 rows = 2;
+}
+
+message PtyOutput {
+  oneof output {
+    bytes data = 1; // the scrollback first, then live output
+    PtyExit exit = 2; // the last frame
+  }
+}
+
+message PtyExit {
+  optional int32 exit_code = 1;
+}
+
+message WatchRequest {
+  string agent_id = 1;
+  string path = 2;
+}
+
+message WatchFrame {
+  oneof frame {
+    WatchResync resync = 1; // read again what you show
+    WatchChange change = 2;
+  }
+}
+
+message WatchResync {}
+
+// WatchChange is one path's change, coalesced over 100 ms.
+message WatchChange {
+  string path = 1;
+  string kind = 2; // created | modified | deleted | moved
+  optional string to = 3; // set only for moved
+}
+
+message GetReservedHostsRequest {}
+
+message GetReservedHostsResponse {
+  // Hosts are the gateway's daemon host and the model endpoint's. They count
+  // toward the hosts with a rule.
+  repeated string hosts = 1;
+}
+
+message GetSandboxWelcomeRequest {
+  string agent_id = 1;
+}
+
+message GetSandboxWelcomeResponse {
+  // The model endpoint of the host set the sandbox woke with, which stays
+  // until its next wake.
+  string model_base_url = 1;
+  // Raised before each resume of an existing sandbox of the agent, and
+  // never lowered.
+  uint64 resumes = 2;
+}
+
+message SetSandboxSecretsRequest {
+  string agent_id = 1;
+}
+
+message SetSandboxSecretsResponse {}
+
+message GetProviderSandboxesRequest {
+  repeated string sandbox_providers = 1;
+}
+
+message GetProviderSandboxesResponse {
+  repeated ProviderSandbox sandboxes = 1;
+}
+
+// ProviderSandbox is one record that names an instance.
+message ProviderSandbox {
+  string sandbox_provider = 1;
+  string agent_id = 2;
+  // Deleting is set when the agent is deleted and the runtime deletes its
+  // sandbox.
+  bool deleting = 3;
+  // DeleteError is why the last attempt to delete it failed.
+  optional string delete_error = 4;
+}
+
+message SandboxProviderChangedRequest {
+  string sandbox_provider = 1;
+}
+
+message SandboxProviderChangedResponse {}
+
+message CheckSandboxProviderRequest {
+  string kind = 1; // e2b, instabox or ssh
+  string config = 2; // the kind's configuration, one JSON object, as the api stores it
+}
+
+message CheckSandboxProviderResponse {}

@@ -1,0 +1,1 @@
+{"id":"evt_01JEXAMPLEFUT","threadId":"main","turnId":"trn_01JEXAMPLE","at":{"occurredAt":"2026-12-08T10:00:02.000Z","recordedAt":"2026-12-08T10:00:02.000Z"},"position":"0000000023","state":"complete","type":"session.future.happened","data":{"note":"a type this version does not know"}}

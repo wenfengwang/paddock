@@ -1,0 +1,68 @@
+---
+title: "Files and terminals"
+description: "Read, write, stream and watch the files of an agent's sandbox, and attach terminals that reconnect on their own, with the files and terminal grants."
+---
+
+Files and terminals belong to the agent, not to a session: every session of an agent shares one sandbox and one workspace. They are on `client.agent(id)`, and each needs its grant on a token of the agent. They wake a sleeping sandbox and keep it awake for a while after; a sandbox that is `lost` answers `409 conflict(sandbox_lost)`. None of them shows in a session's view.
+
+## Files
+
+A relative path is under `/home/user/workspace`; an absolute path may point anywhere in the sandbox. The paths of a `FileEntry` and of a watch's `change` are always absolute. A path that is not valid UTF-8, holds `..` or an empty segment, ends with a slash, or is longer than 4096 bytes is refused with `400 invalid_request` and `details.field` `path`; one with `..` by the client itself, before it sends.
+
+```ts files.ts
+import { PaddockClient } from "@paddockai/client";
+
+declare const client: PaddockClient;
+
+const agent = client.agent("agt_01h455vb4pex5vsknk084sn02q");
+for await (const entry of agent.files.list({ path: "src", recursive: true })) {
+  console.log(entry.path, entry.type, entry.size);
+}
+const head = await agent.files.read("README.md", { range: { start: 0, end: 1023 } });
+console.log(new TextDecoder().decode(head.data), head.size);
+const reader = (await agent.files.readStream("logs/build.log")).getReader();
+for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) console.log(chunk.value.byteLength);
+await agent.files.write("notes/todo.md", "- ship it\n");
+await agent.files.delete("tmp", { recursive: true });
+
+const watch = agent.files.watch({ path: "src" });
+for await (const event of watch) {
+  if (event.kind === "resync") console.log("reload the tree");
+  else console.log(event.change, event.path, event.to);
+}
+```
+
+| Call | Grant | Notes |
+| --- | --- | --- |
+| `files.list({ path, recursive })` | `files:read` | A `List` of `FileEntry` |
+| `files.read(path, { range })` | `files:read` | A byte range `{ start, end }` or `{ suffix }`; out of range is `416 range_not_satisfiable`. Bytes that disagree with the response's `Content-Range` or `Content-Length` are a `PaddockConnectionError`, never a result |
+| `files.readStream(path, { range })` | `files:read` | The `fetch`'s own response body, a `ReadableStream`, never the whole file in memory; the request's `signal` cancels it while you read. A `fetch` whose response has no body stream, such as React Native's own, is refused with `400 invalid_request` and `details.field` `fetch` |
+| `files.write(path, data)` | `files:write` | A string, bytes, a `Blob` or a `ReadableStream`; replaces the file whole, so a retry is safe. At most 100 MiB |
+| `files.delete(path, { recursive })` | `files:write` | A directory that is not empty without `recursive` is `409 conflict(not_empty)` |
+| `files.watch({ path })` | `files:read` | `resync` first and after every gap, then `change` events, merged per path every 100 ms. It neither wakes nor keeps awake the sandbox, and reconnects on its own |
+
+## Terminals
+
+A terminal has an id you choose (`[A-Za-z0-9_-]{1,64}`) and keeps running when no one is attached. `open` with the same id and request is idempotent; another request under the id is `409 conflict(terminal_exists)`. `attach` replays the last 1 MiB of output, then streams it live; write keystrokes and resize through the connection. It yields `{kind: "connection", state: "open"}` when it connects, before the output. Input and a resize you give right after `attach`, before it connects, are sent once it does, so a button that opens a terminal can type a command at once. This holds while the first attach is attempted again, for example while the sandbox wakes: the client yields `{kind: "connection", state: "reconnecting"}` then, and still keeps the input. Up to 1 MiB of input is kept; more throws a `PaddockError` (`invalid_request`). After a disconnect the client reconnects on its own, with a new token when needed, yields `{kind: "connection", state: "reconnecting"}`, then `{kind: "connection", state: "open"}` right before the output replays, so clear the screen there and the replay redraws it; keystrokes and resizes while it reconnects are dropped. `close` kills the terminal's process. A terminal is gone when its sandbox restarts, cold-boots, rolls back, is lost or is recreated. All of it needs the `terminal` grant. The client has no exec: a command runs in a terminal.
+
+```ts terminal.ts
+import { PaddockClient } from "@paddockai/client";
+
+declare const client: PaddockClient;
+declare function draw(bytes: Uint8Array): void;
+declare function clearScreen(): void;
+
+const agent = client.agent("agt_01h455vb4pex5vsknk084sn02q");
+await agent.terminals.open("main", { cols: 120, rows: 32 });
+const conn = agent.terminals.attach("main");
+conn.write("ls -la\n");
+conn.resize(140, 40);
+for await (const message of conn) {
+  if (message.kind === "output") draw(message.data);
+  else if (message.kind === "connection" && message.state === "open") clearScreen();
+  else if (message.kind === "exit") break;
+}
+await agent.terminals.close("main");
+```
+
+`terminals.list` returns every terminal of the agent as an array. It and `terminals.get` never wake the sandbox, and answer `503 unavailable(sleeping)` while it sleeps. An agent runs a limited number of execs, terminals, clients per terminal and file watches at once, by default 16, 32, 8 and 16; more is `429`.

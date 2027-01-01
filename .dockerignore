@@ -1,0 +1,12 @@
+# Only Go sources reach the image build; credentials never do.
+.git
+.harness-local
+.tools
+config
+**/.env
+**/.env.*
+**/node_modules
+design
+examples
+sdk/js
+bin

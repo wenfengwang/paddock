@@ -1,0 +1,7339 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://api.paddockai.dev/schema/v1/paddock.core.v1.schema.json",
+  "$defs": {
+    "Actor": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "name"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "user",
+            "service",
+            "external",
+            "agent",
+            "system"
+          ]
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "AgentCommitAcceptedData": {
+      "description": "AgentCommitAcceptedData is a commit that became the agent's live version.",
+      "type": "object",
+      "required": [
+        "commit",
+        "message",
+        "author",
+        "files"
+      ],
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "previous": {
+          "description": "Previous is the live version that it replaced. Left out for an agent's first commit, and in a marker.",
+          "type": "string"
+        },
+        "message": {
+          "type": "string"
+        },
+        "author": {
+          "$ref": "#/$defs/CommitAuthor"
+        },
+        "files": {
+          "description": "the paths it changed",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "AgentCommitAcceptedEvent": {
+      "description": "AgentCommitAcceptedEvent is a agent.commit.accepted event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.commit.accepted"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentCommitAcceptedData"
+        }
+      },
+      "title": "AgentCommitAcceptedEvent"
+    },
+    "AgentCommitRejectedData": {
+      "description": "AgentCommitRejectedData is a commit the agent pushed that was refused.",
+      "type": "object",
+      "required": [
+        "commit",
+        "sessionId",
+        "reasons"
+      ],
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reasons": {
+          "description": "one per problem, as the agent reads them",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "AgentCommitRejectedEvent": {
+      "description": "AgentCommitRejectedEvent is a agent.commit.rejected event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.commit.rejected"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentCommitRejectedData"
+        }
+      },
+      "title": "AgentCommitRejectedEvent"
+    },
+    "AgentCommitRolledBackData": {
+      "description": "AgentCommitRolledBackData is a version that did not start and was replaced by a commit that restores the last good one's files.",
+      "type": "object",
+      "required": [
+        "commit",
+        "from",
+        "error"
+      ],
+      "properties": {
+        "commit": {
+          "description": "the commit that restores them, live now",
+          "type": "string"
+        },
+        "from": {
+          "description": "the version that did not start",
+          "type": "string"
+        },
+        "to": {
+          "description": "To is the last good version. Left out in a marker.",
+          "type": "string"
+        },
+        "sessionId": {
+          "description": "SessionId is the session whose settings the last attempt had. Left out in a marker.",
+          "type": "string"
+        },
+        "error": {
+          "$ref": "#/$defs/HarnessError"
+        }
+      }
+    },
+    "AgentCommitRolledBackEvent": {
+      "description": "AgentCommitRolledBackEvent is a agent.commit.rolled_back event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.commit.rolled_back"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentCommitRolledBackData"
+        }
+      },
+      "title": "AgentCommitRolledBackEvent"
+    },
+    "AgentCommitStartFailedData": {
+      "description": "AgentCommitStartFailedData is one attempt to start a version on trial, which ended without a word from the model.",
+      "type": "object",
+      "required": [
+        "commit",
+        "sessionId",
+        "attempt",
+        "error"
+      ],
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "sessionId": {
+          "description": "the session whose settings the attempt had",
+          "type": "string"
+        },
+        "attempt": {
+          "description": "counted from 1",
+          "type": "integer",
+          "format": "int64"
+        },
+        "error": {
+          "$ref": "#/$defs/HarnessError"
+        }
+      }
+    },
+    "AgentCommitStartFailedEvent": {
+      "description": "AgentCommitStartFailedEvent is a agent.commit.start_failed event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.commit.start_failed"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentCommitStartFailedData"
+        }
+      },
+      "title": "AgentCommitStartFailedEvent"
+    },
+    "AgentDaemonUpgradedData": {
+      "type": "object",
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "type": "string"
+        },
+        "to": {
+          "type": "string"
+        }
+      }
+    },
+    "AgentDaemonUpgradedEvent": {
+      "description": "AgentDaemonUpgradedEvent is a agent.daemon.upgraded event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.daemon.upgraded"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentDaemonUpgradedData"
+        }
+      },
+      "title": "AgentDaemonUpgradedEvent"
+    },
+    "AgentInboxClosedData": {
+      "type": "object",
+      "required": [
+        "name",
+        "reason"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "reason": {
+          "description": "finished: a one-time schedule has run",
+          "type": "string",
+          "enum": [
+            "removed",
+            "finished"
+          ]
+        }
+      }
+    },
+    "AgentInboxClosedEvent": {
+      "description": "AgentInboxClosedEvent is a agent.inbox.closed event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.inbox.closed"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentInboxClosedData"
+        }
+      },
+      "title": "AgentInboxClosedEvent"
+    },
+    "AgentInboxConnectFailedData": {
+      "type": "object",
+      "required": [
+        "name",
+        "action",
+        "message"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "action": {
+          "description": "what the source could not do",
+          "type": "string",
+          "enum": [
+            "open",
+            "close"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "AgentInboxConnectFailedEvent": {
+      "description": "AgentInboxConnectFailedEvent is a agent.inbox.connect_failed event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.inbox.connect_failed"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentInboxConnectFailedData"
+        }
+      },
+      "title": "AgentInboxConnectFailedEvent"
+    },
+    "AgentInboxDroppedData": {
+      "type": "object",
+      "required": [
+        "name",
+        "count",
+        "reason"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "count": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "removed",
+            "expired",
+            "overflow",
+            "superseded"
+          ]
+        }
+      }
+    },
+    "AgentInboxDroppedEvent": {
+      "description": "AgentInboxDroppedEvent is a agent.inbox.dropped event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.inbox.dropped"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentInboxDroppedData"
+        }
+      },
+      "title": "AgentInboxDroppedEvent"
+    },
+    "AgentInboxFailedData": {
+      "type": "object",
+      "required": [
+        "name",
+        "number",
+        "run",
+        "commit",
+        "durationMs",
+        "error"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "run": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "error": {
+          "$ref": "#/$defs/InboxError"
+        }
+      }
+    },
+    "AgentInboxFailedEvent": {
+      "description": "AgentInboxFailedEvent is a agent.inbox.failed event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.inbox.failed"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentInboxFailedData"
+        }
+      },
+      "title": "AgentInboxFailedEvent"
+    },
+    "AgentInboxHandledData": {
+      "type": "object",
+      "required": [
+        "name",
+        "number",
+        "run",
+        "commit",
+        "durationMs",
+        "httpStatus",
+        "sessionIds"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "number": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "run": {
+          "description": "counts the event's runs from 1",
+          "type": "integer",
+          "format": "int64"
+        },
+        "commit": {
+          "description": "the version it ran on",
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "httpStatus": {
+          "description": "of the function's response; unset when it returned none",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int32"
+        },
+        "sessionIds": {
+          "description": "where its messages went",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "AgentInboxHandledEvent": {
+      "description": "AgentInboxHandledEvent is a agent.inbox.handled event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.inbox.handled"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentInboxHandledData"
+        }
+      },
+      "title": "AgentInboxHandledEvent"
+    },
+    "AgentInboxOpenedData": {
+      "type": "object",
+      "required": [
+        "name",
+        "commit",
+        "kind",
+        "nextRunAt"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "webhook",
+            "schedule"
+          ]
+        },
+        "nextRunAt": {
+          "description": "of a schedule",
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        }
+      }
+    },
+    "AgentInboxOpenedEvent": {
+      "description": "AgentInboxOpenedEvent is a agent.inbox.opened event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.inbox.opened"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentInboxOpenedData"
+        }
+      },
+      "title": "AgentInboxOpenedEvent"
+    },
+    "AgentInboxReceivedData": {
+      "type": "object",
+      "required": [
+        "name",
+        "number",
+        "bytes",
+        "kind"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "number": {
+          "description": "counts the entry's events from 1",
+          "type": "integer",
+          "format": "int64"
+        },
+        "bytes": {
+          "description": "of the request's body",
+          "type": "integer",
+          "format": "int64"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "request",
+            "tick"
+          ]
+        }
+      }
+    },
+    "AgentInboxReceivedEvent": {
+      "description": "AgentInboxReceivedEvent is a agent.inbox.received event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.inbox.received"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentInboxReceivedData"
+        }
+      },
+      "title": "AgentInboxReceivedEvent"
+    },
+    "AgentInboxRejectedData": {
+      "description": "AgentInboxRejectedData is a request over a size limit, which never runs.",
+      "type": "object",
+      "required": [
+        "name",
+        "number",
+        "reason",
+        "bytes"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "number": {
+          "description": "of its record, counted with the entry's events",
+          "type": "integer",
+          "format": "int64"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "body_too_large",
+            "headers_too_large"
+          ]
+        },
+        "bytes": {
+          "description": "of what is over the limit, as far as it was read",
+          "type": "integer",
+          "format": "int64"
+        }
+      }
+    },
+    "AgentInboxRejectedEvent": {
+      "description": "AgentInboxRejectedEvent is a agent.inbox.rejected event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.inbox.rejected"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentInboxRejectedData"
+        }
+      },
+      "title": "AgentInboxRejectedEvent"
+    },
+    "AgentLifecycleCreatedData": {
+      "description": "AgentLifecycleCreatedData carries no harness: each session names its own.",
+      "type": "object",
+      "required": [
+        "templateVersion",
+        "metadata"
+      ],
+      "properties": {
+        "templateVersion": {
+          "description": "unset for a bare agent",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "AgentLifecycleCreatedEvent": {
+      "description": "AgentLifecycleCreatedEvent is a agent.lifecycle.created event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.lifecycle.created"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentLifecycleCreatedData"
+        }
+      },
+      "title": "AgentLifecycleCreatedEvent"
+    },
+    "AgentLifecycleDeletedData": {
+      "type": "object",
+      "properties": {}
+    },
+    "AgentLifecycleDeletedEvent": {
+      "description": "AgentLifecycleDeletedEvent is a agent.lifecycle.deleted event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.lifecycle.deleted"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentLifecycleDeletedData"
+        }
+      },
+      "title": "AgentLifecycleDeletedEvent"
+    },
+    "AgentMetadataUpdatedData": {
+      "description": "changes is keyed by metadata key.",
+      "type": "object",
+      "required": [
+        "changes"
+      ],
+      "properties": {
+        "changes": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/FieldChange"
+          }
+        }
+      }
+    },
+    "AgentMetadataUpdatedEvent": {
+      "description": "AgentMetadataUpdatedEvent is a agent.metadata.updated event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.metadata.updated"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentMetadataUpdatedData"
+        }
+      },
+      "title": "AgentMetadataUpdatedEvent"
+    },
+    "AgentSandboxFailedData": {
+      "type": "object",
+      "required": [
+        "reason",
+        "message"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "refused",
+            "daemon_hung"
+          ]
+        },
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "AgentSandboxFailedEvent": {
+      "description": "AgentSandboxFailedEvent is a agent.sandbox.failed event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.sandbox.failed"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentSandboxFailedData"
+        }
+      },
+      "title": "AgentSandboxFailedEvent"
+    },
+    "AgentSandboxLostData": {
+      "type": "object",
+      "required": [
+        "message"
+      ],
+      "properties": {
+        "message": {
+          "type": "string"
+        }
+      }
+    },
+    "AgentSandboxLostEvent": {
+      "description": "AgentSandboxLostEvent is a agent.sandbox.lost event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.sandbox.lost"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentSandboxLostData"
+        }
+      },
+      "title": "AgentSandboxLostEvent"
+    },
+    "AgentSandboxRebootedData": {
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "daemon_hung",
+            "cold_boot"
+          ]
+        }
+      }
+    },
+    "AgentSandboxRebootedEvent": {
+      "description": "AgentSandboxRebootedEvent is a agent.sandbox.rebooted event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.sandbox.rebooted"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentSandboxRebootedData"
+        }
+      },
+      "title": "AgentSandboxRebootedEvent"
+    },
+    "AgentSandboxRecreatedData": {
+      "type": "object",
+      "properties": {}
+    },
+    "AgentSandboxRecreatedEvent": {
+      "description": "AgentSandboxRecreatedEvent is a agent.sandbox.recreated event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.sandbox.recreated"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentSandboxRecreatedData"
+        }
+      },
+      "title": "AgentSandboxRecreatedEvent"
+    },
+    "AgentSandboxRolledBackData": {
+      "type": "object",
+      "required": [
+        "snapshotAt"
+      ],
+      "properties": {
+        "snapshotAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        }
+      }
+    },
+    "AgentSandboxRolledBackEvent": {
+      "description": "AgentSandboxRolledBackEvent is a agent.sandbox.rolled_back event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.sandbox.rolled_back"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentSandboxRolledBackData"
+        }
+      },
+      "title": "AgentSandboxRolledBackEvent"
+    },
+    "AgentSandboxSleptData": {
+      "type": "object",
+      "properties": {}
+    },
+    "AgentSandboxSleptEvent": {
+      "description": "AgentSandboxSleptEvent is a agent.sandbox.slept event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.sandbox.slept"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentSandboxSleptData"
+        }
+      },
+      "title": "AgentSandboxSleptEvent"
+    },
+    "AgentSandboxWokeData": {
+      "type": "object",
+      "required": [
+        "trigger"
+      ],
+      "properties": {
+        "trigger": {
+          "type": "string",
+          "enum": [
+            "message",
+            "file",
+            "exec",
+            "pty",
+            "fork",
+            "inbox",
+            "commit"
+          ]
+        }
+      }
+    },
+    "AgentSandboxWokeEvent": {
+      "description": "AgentSandboxWokeEvent is a agent.sandbox.woke event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.sandbox.woke"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentSandboxWokeData"
+        }
+      },
+      "title": "AgentSandboxWokeEvent"
+    },
+    "AgentSetupCompletedData": {
+      "description": "AgentSetupCompletedData is the setup script's success in a new sandbox.",
+      "type": "object",
+      "required": [
+        "commit",
+        "durationMs"
+      ],
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
+    },
+    "AgentSetupCompletedEvent": {
+      "description": "AgentSetupCompletedEvent is a agent.setup.completed event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.setup.completed"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentSetupCompletedData"
+        }
+      },
+      "title": "AgentSetupCompletedEvent"
+    },
+    "AgentSetupFailedData": {
+      "description": "AgentSetupFailedData is the setup script's failure in a new sandbox.",
+      "type": "object",
+      "required": [
+        "commit",
+        "message"
+      ],
+      "properties": {
+        "commit": {
+          "type": "string"
+        },
+        "message": {
+          "description": "why it failed, ending with the last lines the script printed",
+          "type": "string"
+        }
+      }
+    },
+    "AgentSetupFailedEvent": {
+      "description": "AgentSetupFailedEvent is a agent.setup.failed event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.setup.failed"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentSetupFailedData"
+        }
+      },
+      "title": "AgentSetupFailedEvent"
+    },
+    "AgentTemplateAvailableData": {
+      "description": "AgentTemplateAvailableData is a newer version of the agent's template, now in its repository under the tag template-N.",
+      "type": "object",
+      "required": [
+        "version",
+        "commit",
+        "message"
+      ],
+      "properties": {
+        "version": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "commit": {
+          "type": "string"
+        },
+        "message": {
+          "description": "what its publisher says changed",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "AgentTemplateAvailableEvent": {
+      "description": "AgentTemplateAvailableEvent is a agent.template.available event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "agent.template.available"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/AgentTemplateAvailableData"
+        }
+      },
+      "title": "AgentTemplateAvailableEvent"
+    },
+    "AssistantPlanMessage": {
+      "description": "AssistantPlanMessage is a assistant.plan message.",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "items",
+        "replyTo",
+        "metadata"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "assistant.plan"
+        },
+        "items": {
+          "description": "Items are the thread's whole checklist as it stands now; each assistant.plan replaces the thread's previous plan.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PlanItem"
+          }
+        },
+        "replyTo": {
+          "description": "ReplyTo is the call that a tool result answers.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "title": "AssistantPlanMessage"
+    },
+    "AssistantReasonMessage": {
+      "description": "AssistantReasonMessage is a assistant.reason message.",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "text",
+        "replyTo",
+        "metadata"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "assistant.reason"
+        },
+        "text": {
+          "type": "string"
+        },
+        "attachments": {
+          "description": "Attachments are a user.text's files, in the sender's order; never set on another kind. The log keeps only these facts, never the bytes.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Attachment"
+          }
+        },
+        "replyTo": {
+          "description": "ReplyTo is the call that a tool result answers.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "title": "AssistantReasonMessage"
+    },
+    "AssistantTextMessage": {
+      "description": "AssistantTextMessage is a assistant.text message.",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "text",
+        "phase",
+        "replyTo",
+        "metadata"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "assistant.text"
+        },
+        "text": {
+          "type": "string"
+        },
+        "phase": {
+          "description": "Phase is the harness's own phase of an assistant.text, from Codex or Native, such as final_answer. Null when it reports none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "replyTo": {
+          "description": "ReplyTo is the call that a tool result answers.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "title": "AssistantTextMessage"
+    },
+    "AssistantToolCallMessage": {
+      "description": "AssistantToolCallMessage is a assistant.tool_call message.",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "tool",
+        "rawName",
+        "input",
+        "replyTo",
+        "metadata"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "assistant.tool_call"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "rawName": {
+          "type": "string"
+        },
+        "input": {},
+        "replyTo": {
+          "description": "ReplyTo is the call that a tool result answers.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "title": "AssistantToolCallMessage"
+    },
+    "AssistantToolResultMessage": {
+      "description": "AssistantToolResultMessage is a assistant.tool_result message.",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "tool",
+        "output",
+        "isError",
+        "replyTo",
+        "metadata"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "assistant.tool_result"
+        },
+        "tool": {
+          "type": "string"
+        },
+        "output": {
+          "description": "Output is the tool's result as the model sees it. A result above 8 MiB is cut, the report first, and says how large it was."
+        },
+        "isError": {
+          "type": "boolean"
+        },
+        "report": {
+          "description": "Report is the harness's own structured result of the call, copied whole and unchanged. Left out when the harness reports none."
+        },
+        "replyTo": {
+          "description": "ReplyTo is the call that a tool result answers.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "title": "AssistantToolResultMessage"
+    },
+    "Attachment": {
+      "description": "Attachment is one file sent with a user.text message, written to /home/user/workspace/.paddock/attachments/<message id>/<name> before the message was queued.",
+      "type": "object",
+      "required": [
+        "name",
+        "path",
+        "mediaType",
+        "size",
+        "sha256"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "mediaType": {
+          "description": "MediaType is the sender's lowercase type/subtype.",
+          "type": "string"
+        },
+        "size": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "sha256": {
+          "description": "Sha256 is the content's SHA-256, lowercase hex.",
+          "type": "string"
+        }
+      }
+    },
+    "AutoCompact": {
+      "type": "object",
+      "required": [
+        "thresholdTokens",
+        "enabled",
+        "running"
+      ],
+      "properties": {
+        "thresholdTokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "enabled": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "running": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "Command": {
+      "description": "Command is one slash command the harness offers now.",
+      "type": "object",
+      "required": [
+        "name",
+        "description",
+        "argumentHint",
+        "scope"
+      ],
+      "properties": {
+        "name": {
+          "description": "without the slash",
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "argumentHint": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "home",
+            "project",
+            "plugin",
+            "builtin",
+            null
+          ]
+        }
+      }
+    },
+    "CommitAuthor": {
+      "type": "object",
+      "required": [
+        "kind",
+        "sessionId"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "agent",
+            "developer",
+            "paddock"
+          ]
+        },
+        "sessionId": {
+          "description": "the session whose terminal made it; null when unknown",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "Config": {
+      "type": "object",
+      "required": [
+        "model",
+        "smallModel",
+        "effort",
+        "speed",
+        "permissionMode",
+        "rules",
+        "env",
+        "mcpServers",
+        "plugins",
+        "marketplaces",
+        "skills",
+        "askUserTimeout"
+      ],
+      "properties": {
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "smallModel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            null
+          ]
+        },
+        "speed": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "standard",
+            "fast",
+            null
+          ]
+        },
+        "permissionMode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "bypass",
+            "auto",
+            "workspace",
+            null
+          ]
+        },
+        "rules": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rules"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "mcpServers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MCPServerConfig"
+          }
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PluginConfig"
+          }
+        },
+        "marketplaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MarketplaceConfig"
+          }
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/SkillConfig"
+          }
+        },
+        "askUserTimeout": {
+          "description": "seconds; read by the gateway, never applied to the harness",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      }
+    },
+    "ContextCategory": {
+      "type": "object",
+      "required": [
+        "name",
+        "tokens"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "tokens": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
+    },
+    "ContextUsage": {
+      "description": "ContextUsage is how full the context window is at one moment.",
+      "type": "object",
+      "required": [
+        "usedTokens",
+        "windowTokens"
+      ],
+      "properties": {
+        "usedTokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "windowTokens": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
+    },
+    "EnabledOnlyEntry": {
+      "description": "EnabledOnlyEntry sets only the enabled flag of an MCP server, plugin or skill of the agent's config. It exists only in a session's own config.",
+      "type": "object",
+      "required": [
+        "name",
+        "enabled"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Event": {
+      "description": "Event is one event in an agent's log. id and seq are left out of the JSON when unset, as on live-only events.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/KnownEvent"
+        },
+        {
+          "$ref": "#/$defs/UnknownEvent"
+        }
+      ]
+    },
+    "FieldChange": {
+      "description": "FieldChange is one field's value before and after a change; unset is null.",
+      "type": "object",
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {},
+        "to": {}
+      }
+    },
+    "HarnessError": {
+      "description": "HarnessError is the error that ended a turn: one set of types across the harnesses, and the harness's own words.",
+      "type": "object",
+      "required": [
+        "type",
+        "message",
+        "httpStatus"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "model_unavailable",
+            "rate_limited",
+            "auth_failed",
+            "context_too_long",
+            "harness_failed"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "httpStatus": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      }
+    },
+    "HarnessSections": {
+      "description": "HarnessSections leaves each section out of the JSON when it is unset.",
+      "type": "object",
+      "properties": {
+        "model": {
+          "type": "string"
+        },
+        "mcpServers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LiveMCPServer"
+          }
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LiveSkill"
+          }
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LivePlugin"
+          }
+        },
+        "effort": {
+          "type": "string"
+        }
+      }
+    },
+    "InboxError": {
+      "type": "object",
+      "required": [
+        "message",
+        "file",
+        "line",
+        "column"
+      ],
+      "properties": {
+        "message": {
+          "description": "its first line",
+          "type": "string"
+        },
+        "file": {
+          "description": "the source position; unset when unknown",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "column": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      }
+    },
+    "KnownEvent": {
+      "description": "KnownEvent is an event of a type this version knows.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/AgentLifecycleCreatedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentLifecycleDeletedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentSandboxSleptEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentSandboxWokeEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentSandboxLostEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentSandboxRecreatedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentSandboxRolledBackEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentSandboxRebootedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentDaemonUpgradedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentInboxReceivedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentInboxRejectedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentInboxFailedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionLifecycleCreatedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionLifecycleDeletedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionConfigUpdatedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionConfigAppliedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionMetadataUpdatedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionThreadStartedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionThreadEndedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionTurnStartedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionTurnEndedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionTaskStartedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionTaskEndedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionContextCompactedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionErrorRaisedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionHarnessChangedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionHarnessEmittedEvent"
+        },
+        {
+          "$ref": "#/$defs/MessageQueuedEvent"
+        },
+        {
+          "$ref": "#/$defs/MessageAcceptedEvent"
+        },
+        {
+          "$ref": "#/$defs/MessageCancelledEvent"
+        },
+        {
+          "$ref": "#/$defs/MessageCreatedEvent"
+        },
+        {
+          "$ref": "#/$defs/MessagePartialEvent"
+        },
+        {
+          "$ref": "#/$defs/MessageProgressEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentMetadataUpdatedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionQuestionAskedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionQuestionAnsweredEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionRunEndedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentSandboxFailedEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionThreadKilledEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionTaskKilledEvent"
+        },
+        {
+          "$ref": "#/$defs/SessionModelMessageStoppedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentCommitAcceptedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentCommitRejectedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentCommitStartFailedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentCommitRolledBackEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentTemplateAvailableEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentSetupCompletedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentSetupFailedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentInboxHandledEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentInboxDroppedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentInboxOpenedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentInboxClosedEvent"
+        },
+        {
+          "$ref": "#/$defs/AgentInboxConnectFailedEvent"
+        }
+      ]
+    },
+    "KnownMessage": {
+      "description": "KnownMessage is a message of a kind this version knows.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/UserTextMessage"
+        },
+        {
+          "$ref": "#/$defs/UserStopMessage"
+        },
+        {
+          "$ref": "#/$defs/UserCompactMessage"
+        },
+        {
+          "$ref": "#/$defs/AssistantTextMessage"
+        },
+        {
+          "$ref": "#/$defs/AssistantReasonMessage"
+        },
+        {
+          "$ref": "#/$defs/AssistantToolCallMessage"
+        },
+        {
+          "$ref": "#/$defs/AssistantToolResultMessage"
+        },
+        {
+          "$ref": "#/$defs/AssistantPlanMessage"
+        },
+        {
+          "$ref": "#/$defs/SystemMessage"
+        }
+      ]
+    },
+    "LayerConfig": {
+      "description": "LayerConfig is a session's own config: Config's fields, where each MCP server, plugin and skill is a full entry or an enabled-only entry.",
+      "type": "object",
+      "required": [
+        "model",
+        "smallModel",
+        "effort",
+        "speed",
+        "permissionMode",
+        "rules",
+        "env",
+        "mcpServers",
+        "plugins",
+        "marketplaces",
+        "skills",
+        "askUserTimeout"
+      ],
+      "properties": {
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "smallModel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effort": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            null
+          ]
+        },
+        "speed": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "standard",
+            "fast",
+            null
+          ]
+        },
+        "permissionMode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "bypass",
+            "auto",
+            "workspace",
+            null
+          ]
+        },
+        "rules": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rules"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "env": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "mcpServers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LayerMCPServer"
+          }
+        },
+        "plugins": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LayerPlugin"
+          }
+        },
+        "marketplaces": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MarketplaceConfig"
+          }
+        },
+        "skills": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/LayerSkill"
+          }
+        },
+        "askUserTimeout": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      }
+    },
+    "LayerMCPServer": {
+      "description": "LayerMCPServer is an MCP server of a session's own config. In JSON it is the entry itself: an object with only name and enabled is an enabled-only entry.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/MCPServerConfig"
+        },
+        {
+          "$ref": "#/$defs/EnabledOnlyEntry"
+        }
+      ]
+    },
+    "LayerPlugin": {
+      "description": "LayerPlugin is a plugin of a session's own config. In JSON it is the entry itself: an object with only name and enabled is an enabled-only entry.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PluginConfig"
+        },
+        {
+          "$ref": "#/$defs/EnabledOnlyEntry"
+        }
+      ]
+    },
+    "LayerSkill": {
+      "description": "LayerSkill is a skill of a session's own config. In JSON it is the entry itself: an object with only name and enabled is an enabled-only entry.",
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SkillConfig"
+        },
+        {
+          "$ref": "#/$defs/EnabledOnlyEntry"
+        }
+      ]
+    },
+    "LiveContext": {
+      "description": "LiveContext is the main thread's context usage now. Its first two fields are ContextUsage's, which the core model embeds.",
+      "type": "object",
+      "required": [
+        "usedTokens",
+        "windowTokens",
+        "autoCompact",
+        "breakdown",
+        "memoryFiles"
+      ],
+      "properties": {
+        "usedTokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "windowTokens": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "autoCompact": {
+          "$ref": "#/$defs/AutoCompact"
+        },
+        "breakdown": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/ContextCategory"
+          }
+        },
+        "memoryFiles": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/MemoryFile"
+          }
+        }
+      }
+    },
+    "LiveFacts": {
+      "description": "LiveFacts are the session harness's answers to the adapter's queries, which the daemon reports when they can change. A failing query keeps its field's last answer from the running harness; a field is unset (null) until its query first answers. The session's threads and tasks are in its view, not here.",
+      "type": "object",
+      "required": [
+        "model",
+        "smallModel",
+        "effort",
+        "speed",
+        "permissionMode",
+        "rules",
+        "mcpServers",
+        "marketplaces",
+        "plugins",
+        "skills",
+        "env",
+        "context",
+        "commands",
+        "subagents"
+      ],
+      "properties": {
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "smallModel": {
+          "description": "unset also when the harness has none",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "effort": {
+          "description": "unset also when the model gets no effort",
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max",
+            null
+          ]
+        },
+        "speed": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "standard",
+            "fast",
+            null
+          ]
+        },
+        "permissionMode": {
+          "description": "unset also when the harness runs none of the three",
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "bypass",
+            "auto",
+            "workspace",
+            null
+          ]
+        },
+        "rules": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Rules"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "mcpServers": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/LiveMCPServer"
+          }
+        },
+        "marketplaces": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/LiveMarketplace"
+          }
+        },
+        "plugins": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/LivePlugin"
+          }
+        },
+        "skills": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/LiveSkill"
+          }
+        },
+        "env": {
+          "description": "credential variables are left out; every secret's value is null",
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "anyOf": [
+                  {
+                    "type": "string"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LiveContext"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "commands": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Command"
+          }
+        },
+        "subagents": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "$ref": "#/$defs/Subagent"
+          }
+        }
+      }
+    },
+    "LiveMCPServer": {
+      "type": "object",
+      "required": [
+        "name",
+        "state",
+        "scope",
+        "error",
+        "tools",
+        "kind",
+        "command",
+        "args",
+        "env",
+        "url",
+        "headers"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "loaded",
+            "failed",
+            "disabled"
+          ]
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "home",
+            "project",
+            "plugin",
+            "builtin",
+            null
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tools": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "stdio",
+            "http",
+            null
+          ]
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "args": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headers": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "LiveMarketplace": {
+      "type": "object",
+      "required": [
+        "name",
+        "source"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "LivePlugin": {
+      "type": "object",
+      "required": [
+        "name",
+        "version",
+        "enabled",
+        "source"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "LiveSkill": {
+      "type": "object",
+      "required": [
+        "name",
+        "description",
+        "scope",
+        "enabled"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "scope": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "home",
+            "project",
+            "plugin",
+            "builtin",
+            null
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "MCPServerConfig": {
+      "type": "object",
+      "required": [
+        "name",
+        "kind",
+        "command",
+        "args",
+        "env",
+        "url",
+        "headers",
+        "enabled"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "stdio",
+            "http"
+          ]
+        },
+        "command": {
+          "type": "string"
+        },
+        "args": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        },
+        "env": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "url": {
+          "type": "string"
+        },
+        "headers": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "additionalProperties": {
+            "type": "string"
+          }
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "MarketplaceConfig": {
+      "type": "object",
+      "required": [
+        "name",
+        "source"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "type": "string"
+        }
+      }
+    },
+    "MemoryFile": {
+      "type": "object",
+      "required": [
+        "path",
+        "tokens"
+      ],
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "tokens": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      }
+    },
+    "Message": {
+      "description": "Message is one message. In JSON the fields of its content stand beside its id and its kind, which says what they are.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/KnownMessage"
+        },
+        {
+          "$ref": "#/$defs/UnknownMessage"
+        }
+      ]
+    },
+    "MessageAcceptedData": {
+      "type": "object",
+      "required": [
+        "messageId"
+      ],
+      "properties": {
+        "messageId": {
+          "type": "string"
+        },
+        "deliveries": {
+          "description": "Deliveries are how each of the message's attachments reached the harness, in the attachments' order: native, path or unavailable.",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "MessageAcceptedEvent": {
+      "description": "MessageAcceptedEvent is a message.accepted event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "message.accepted"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/MessageAcceptedData"
+        }
+      },
+      "title": "MessageAcceptedEvent"
+    },
+    "MessageCancelledData": {
+      "type": "object",
+      "required": [
+        "messageId",
+        "reason"
+      ],
+      "properties": {
+        "messageId": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "stopped"
+          ]
+        }
+      }
+    },
+    "MessageCancelledEvent": {
+      "description": "MessageCancelledEvent is a message.cancelled event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "message.cancelled"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/MessageCancelledData"
+        }
+      },
+      "title": "MessageCancelledEvent"
+    },
+    "MessageCreatedData": {
+      "description": "MessageCreatedData is a message of the harness. A text or a reasoning that was cut off is one too, right before the event that cut it: only a complete one is finished.",
+      "type": "object",
+      "required": [
+        "message",
+        "state",
+        "modelMessageId",
+        "blockIndex"
+      ],
+      "properties": {
+        "message": {
+          "$ref": "#/$defs/Message"
+        },
+        "state": {
+          "description": "State is superseded for a text or a reasoning that the harness begins again after an error, and unfinished for one that its turn's end cut off, each with its text so far. It is complete for every other message.",
+          "type": "string",
+          "enum": [
+            "complete",
+            "superseded",
+            "unfinished"
+          ]
+        },
+        "modelMessageId": {
+          "description": "ModelMessageId identifies one model message within this turn, if known.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blockIndex": {
+          "description": "BlockIndex is the zero-based source block index, if known. It may skip values.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      }
+    },
+    "MessageCreatedEvent": {
+      "description": "MessageCreatedEvent is a message.created event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "message.created"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/MessageCreatedData"
+        }
+      },
+      "title": "MessageCreatedEvent"
+    },
+    "MessagePartialData": {
+      "type": "object",
+      "required": [
+        "messageId",
+        "kind",
+        "text",
+        "modelMessageId",
+        "blockIndex"
+      ],
+      "properties": {
+        "messageId": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "assistant.text",
+            "assistant.reason"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "modelMessageId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "blockIndex": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      }
+    },
+    "MessagePartialEvent": {
+      "description": "MessagePartialEvent is a message.partial event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "message.partial"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/MessagePartialData"
+        }
+      },
+      "title": "MessagePartialEvent"
+    },
+    "MessageProgressData": {
+      "type": "object",
+      "required": [
+        "callId",
+        "text"
+      ],
+      "properties": {
+        "callId": {
+          "type": "string"
+        },
+        "text": {
+          "type": "string"
+        }
+      }
+    },
+    "MessageProgressEvent": {
+      "description": "MessageProgressEvent is a message.progress event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "message.progress"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/MessageProgressData"
+        }
+      },
+      "title": "MessageProgressEvent"
+    },
+    "MessageQueuedData": {
+      "type": "object",
+      "required": [
+        "message"
+      ],
+      "properties": {
+        "message": {
+          "$ref": "#/$defs/Message"
+        }
+      }
+    },
+    "MessageQueuedEvent": {
+      "description": "MessageQueuedEvent is a message.queued event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "message.queued"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/MessageQueuedData"
+        }
+      },
+      "title": "MessageQueuedEvent"
+    },
+    "MessageRef": {
+      "description": "MessageRef names a message by its turn and its id.",
+      "type": "object",
+      "required": [
+        "turnId",
+        "messageId"
+      ],
+      "properties": {
+        "turnId": {
+          "type": "string"
+        },
+        "messageId": {
+          "type": "string"
+        }
+      }
+    },
+    "PlanItem": {
+      "type": "object",
+      "required": [
+        "text",
+        "status"
+      ],
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "pending",
+            "in_progress",
+            "completed"
+          ]
+        }
+      }
+    },
+    "PluginConfig": {
+      "type": "object",
+      "required": [
+        "name",
+        "source",
+        "enabled"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "source": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Question": {
+      "description": "Question is one question a harness asks a person. id is unique within its request; the answers are keyed by it.",
+      "type": "object",
+      "required": [
+        "id",
+        "header",
+        "prompt",
+        "options",
+        "multiSelect",
+        "freeText"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "header": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prompt": {
+          "type": "string"
+        },
+        "options": {
+          "description": "empty for a question answered only with text",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/QuestionOption"
+          }
+        },
+        "multiSelect": {
+          "type": "boolean"
+        },
+        "freeText": {
+          "description": "a typed answer is allowed, beside or instead of the options",
+          "type": "boolean"
+        }
+      }
+    },
+    "QuestionAnswer": {
+      "description": "QuestionAnswer is the answer to one question. The empty answer, with no option and no text, means the question was not answered; a dismissal or a timeout gives it to every question.",
+      "type": "object",
+      "required": [
+        "optionIds"
+      ],
+      "properties": {
+        "optionIds": {
+          "description": "at most one unless the question is multi_select",
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "text": {
+          "description": "only when the question allows free_text",
+          "type": "string"
+        }
+      }
+    },
+    "QuestionOption": {
+      "type": "object",
+      "required": [
+        "id",
+        "label",
+        "description"
+      ],
+      "properties": {
+        "id": {
+          "description": "unique within its question",
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "Rules": {
+      "type": "object",
+      "required": [
+        "allow",
+        "deny"
+      ],
+      "properties": {
+        "allow": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "deny": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "SessionConfigAppliedData": {
+      "description": "SessionConfigAppliedData is the config that the session's harness has now: everything in config but what it refused. It names a skill without its files.",
+      "type": "object",
+      "required": [
+        "commit",
+        "config",
+        "had",
+        "refused"
+      ],
+      "properties": {
+        "commit": {
+          "description": "Commit is the version of the agent's directory the session runs from here on.",
+          "type": "string"
+        },
+        "config": {
+          "description": "Config is the agent's config at that version, with the session's own on top.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/Config"
+            }
+          ]
+        },
+        "had": {
+          "description": "Had is what the harness had where it was not as config says, by its path in Config: a field's name, such as model, or a list's and an entry's name, such as mcpServers.github. Null when it had nothing there. Empty when nothing had to change.",
+          "type": "object",
+          "additionalProperties": {}
+        },
+        "refused": {
+          "description": "Refused says why the harness did not take a setting, by path.",
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "SessionConfigAppliedEvent": {
+      "description": "SessionConfigAppliedEvent is a session.config.applied event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.config.applied"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionConfigAppliedData"
+        }
+      },
+      "title": "SessionConfigAppliedEvent"
+    },
+    "SessionConfigUpdatedData": {
+      "description": "SessionConfigUpdatedData is the session's own config before and after a change, each whole.",
+      "type": "object",
+      "required": [
+        "from",
+        "to"
+      ],
+      "properties": {
+        "from": {
+          "description": "From names a skill without its files.",
+          "allOf": [
+            {
+              "$ref": "#/$defs/LayerConfig"
+            }
+          ]
+        },
+        "to": {
+          "$ref": "#/$defs/LayerConfig"
+        }
+      }
+    },
+    "SessionConfigUpdatedEvent": {
+      "description": "SessionConfigUpdatedEvent is a session.config.updated event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.config.updated"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionConfigUpdatedData"
+        }
+      },
+      "title": "SessionConfigUpdatedEvent"
+    },
+    "SessionContextCompactedData": {
+      "type": "object",
+      "required": [
+        "trigger",
+        "tokensBefore",
+        "tokensAfter"
+      ],
+      "properties": {
+        "trigger": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "manual"
+          ]
+        },
+        "tokensBefore": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "tokensAfter": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      }
+    },
+    "SessionContextCompactedEvent": {
+      "description": "SessionContextCompactedEvent is a session.context.compacted event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.context.compacted"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionContextCompactedData"
+        }
+      },
+      "title": "SessionContextCompactedEvent"
+    },
+    "SessionErrorRaisedData": {
+      "type": "object",
+      "required": [
+        "type",
+        "message",
+        "retrying",
+        "attempt",
+        "httpStatus"
+      ],
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "model_unavailable",
+            "rate_limited",
+            "auth_failed",
+            "context_too_long",
+            "harness_failed"
+          ]
+        },
+        "message": {
+          "type": "string"
+        },
+        "retrying": {
+          "description": "Retrying is true when the harness tries again by itself.",
+          "type": "boolean"
+        },
+        "attempt": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "httpStatus": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      }
+    },
+    "SessionErrorRaisedEvent": {
+      "description": "SessionErrorRaisedEvent is a session.error.raised event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.error.raised"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionErrorRaisedData"
+        }
+      },
+      "title": "SessionErrorRaisedEvent"
+    },
+    "SessionHarnessChangedData": {
+      "type": "object",
+      "required": [
+        "sections"
+      ],
+      "properties": {
+        "sections": {
+          "$ref": "#/$defs/HarnessSections"
+        }
+      }
+    },
+    "SessionHarnessChangedEvent": {
+      "description": "SessionHarnessChangedEvent is a session.harness.changed event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.harness.changed"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionHarnessChangedData"
+        }
+      },
+      "title": "SessionHarnessChangedEvent"
+    },
+    "SessionHarnessEmittedData": {
+      "type": "object",
+      "required": [
+        "rawType",
+        "raw"
+      ],
+      "properties": {
+        "rawType": {
+          "type": "string"
+        },
+        "raw": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "SessionHarnessEmittedEvent": {
+      "description": "SessionHarnessEmittedEvent is a session.harness.emitted event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.harness.emitted"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionHarnessEmittedData"
+        }
+      },
+      "title": "SessionHarnessEmittedEvent"
+    },
+    "SessionLifecycleCreatedData": {
+      "description": "SessionLifecycleCreatedData carries the session's harness, fixed for its life, and its own config; never its system prompt.",
+      "type": "object",
+      "required": [
+        "harness",
+        "config",
+        "metadata",
+        "externalId",
+        "cwd"
+      ],
+      "properties": {
+        "harness": {
+          "type": "string"
+        },
+        "config": {
+          "$ref": "#/$defs/LayerConfig"
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": true
+        },
+        "externalId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cwd": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "SessionLifecycleCreatedEvent": {
+      "description": "SessionLifecycleCreatedEvent is a session.lifecycle.created event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.lifecycle.created"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionLifecycleCreatedData"
+        }
+      },
+      "title": "SessionLifecycleCreatedEvent"
+    },
+    "SessionLifecycleDeletedData": {
+      "type": "object",
+      "properties": {}
+    },
+    "SessionLifecycleDeletedEvent": {
+      "description": "SessionLifecycleDeletedEvent is a session.lifecycle.deleted event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.lifecycle.deleted"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionLifecycleDeletedData"
+        }
+      },
+      "title": "SessionLifecycleDeletedEvent"
+    },
+    "SessionMetadataUpdatedData": {
+      "description": "changes is keyed by metadata key.",
+      "type": "object",
+      "required": [
+        "changes"
+      ],
+      "properties": {
+        "changes": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/FieldChange"
+          }
+        }
+      }
+    },
+    "SessionMetadataUpdatedEvent": {
+      "description": "SessionMetadataUpdatedEvent is a session.metadata.updated event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.metadata.updated"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionMetadataUpdatedData"
+        }
+      },
+      "title": "SessionMetadataUpdatedEvent"
+    },
+    "SessionModelMessageStoppedData": {
+      "description": "SessionModelMessageStoppedData is the harness's stop reason for one model message in this turn. It can arrive before or after the last block.",
+      "type": "object",
+      "required": [
+        "modelMessageId",
+        "stopReason"
+      ],
+      "properties": {
+        "modelMessageId": {
+          "type": "string"
+        },
+        "stopReason": {
+          "type": "string"
+        }
+      }
+    },
+    "SessionModelMessageStoppedEvent": {
+      "description": "SessionModelMessageStoppedEvent is a session.model_message.stopped event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.model_message.stopped"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionModelMessageStoppedData"
+        }
+      },
+      "title": "SessionModelMessageStoppedEvent"
+    },
+    "SessionQuestionAnsweredData": {
+      "description": "SessionQuestionAnsweredData answers the request whose session.question.asked has the id question_id; answers is keyed by question id. message_id is the answer request's message id; unset for a timeout.",
+      "type": "object",
+      "required": [
+        "questionId",
+        "by",
+        "answers"
+      ],
+      "properties": {
+        "questionId": {
+          "type": "string"
+        },
+        "by": {
+          "type": "string",
+          "enum": [
+            "user",
+            "dismissed",
+            "timeout"
+          ]
+        },
+        "answers": {
+          "type": "object",
+          "additionalProperties": {
+            "$ref": "#/$defs/QuestionAnswer"
+          }
+        },
+        "messageId": {
+          "type": "string"
+        }
+      }
+    },
+    "SessionQuestionAnsweredEvent": {
+      "description": "SessionQuestionAnsweredEvent is a session.question.answered event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.question.answered"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionQuestionAnsweredData"
+        }
+      },
+      "title": "SessionQuestionAnsweredEvent"
+    },
+    "SessionQuestionAskedData": {
+      "type": "object",
+      "required": [
+        "questions"
+      ],
+      "properties": {
+        "questions": {
+          "description": "at least one, answered together",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Question"
+          }
+        }
+      }
+    },
+    "SessionQuestionAskedEvent": {
+      "description": "SessionQuestionAskedEvent is a session.question.asked event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.question.asked"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionQuestionAskedData"
+        }
+      },
+      "title": "SessionQuestionAskedEvent"
+    },
+    "SessionRunEndedData": {
+      "description": "SessionRunEndedData is one harness run inside a main-thread turn: Claude Code's result line. Each field is unset (null) when the harness does not report it, subtype excepted.",
+      "type": "object",
+      "required": [
+        "subtype",
+        "isError",
+        "text",
+        "usage",
+        "costUsd",
+        "durationMs"
+      ],
+      "properties": {
+        "subtype": {
+          "type": "string"
+        },
+        "isError": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "usage": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Usage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "costUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "durationMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        }
+      }
+    },
+    "SessionRunEndedEvent": {
+      "description": "SessionRunEndedEvent is a session.run.ended event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.run.ended"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionRunEndedData"
+        }
+      },
+      "title": "SessionRunEndedEvent"
+    },
+    "SessionTaskEndedData": {
+      "type": "object",
+      "required": [
+        "taskId",
+        "outcome",
+        "exitCode",
+        "output"
+      ],
+      "properties": {
+        "taskId": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "failed",
+            "stopped"
+          ]
+        },
+        "exitCode": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "output": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TaskOutput"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "SessionTaskEndedEvent": {
+      "description": "SessionTaskEndedEvent is a session.task.ended event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.task.ended"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionTaskEndedData"
+        }
+      },
+      "title": "SessionTaskEndedEvent"
+    },
+    "SessionTaskKilledData": {
+      "description": "SessionTaskKilledData says that the task is gone although the harness reported no end. It is not an end: a later session.task.ended wins.",
+      "type": "object",
+      "required": [
+        "taskId",
+        "reason"
+      ],
+      "properties": {
+        "taskId": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "not_running"
+          ]
+        }
+      }
+    },
+    "SessionTaskKilledEvent": {
+      "description": "SessionTaskKilledEvent is a session.task.killed event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.task.killed"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionTaskKilledData"
+        }
+      },
+      "title": "SessionTaskKilledEvent"
+    },
+    "SessionTaskStartedData": {
+      "type": "object",
+      "required": [
+        "taskId",
+        "kind",
+        "command",
+        "description"
+      ],
+      "properties": {
+        "taskId": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "shell",
+            "monitor",
+            "other"
+          ]
+        },
+        "command": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "SessionTaskStartedEvent": {
+      "description": "SessionTaskStartedEvent is a session.task.started event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.task.started"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionTaskStartedData"
+        }
+      },
+      "title": "SessionTaskStartedEvent"
+    },
+    "SessionThreadEndedData": {
+      "type": "object",
+      "required": [
+        "outcome"
+      ],
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "failed",
+            "stopped"
+          ]
+        }
+      }
+    },
+    "SessionThreadEndedEvent": {
+      "description": "SessionThreadEndedEvent is a session.thread.ended event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.thread.ended"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionThreadEndedData"
+        }
+      },
+      "title": "SessionThreadEndedEvent"
+    },
+    "SessionThreadKilledData": {
+      "description": "SessionThreadKilledData says that the child thread (thread_id), and its open turn (turn_id, unset for a thread with no turn), is gone although the harness reported no end. It is not an end: a later end event wins.",
+      "type": "object",
+      "required": [
+        "reason"
+      ],
+      "properties": {
+        "reason": {
+          "type": "string",
+          "enum": [
+            "not_running"
+          ]
+        }
+      }
+    },
+    "SessionThreadKilledEvent": {
+      "description": "SessionThreadKilledEvent is a session.thread.killed event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.thread.killed"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionThreadKilledData"
+        }
+      },
+      "title": "SessionThreadKilledEvent"
+    },
+    "SessionThreadStartedData": {
+      "type": "object",
+      "required": [
+        "kind",
+        "harnessSessionId",
+        "parentThreadId",
+        "spawnedBy",
+        "agentType",
+        "description",
+        "prompt",
+        "background"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "main",
+            "subagent",
+            "workflow",
+            "workflow_agent"
+          ]
+        },
+        "harnessSessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "parentThreadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "spawnedBy": {
+          "description": "SpawnedBy is the tool call that spawned the thread. Null when none did.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "agentType": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prompt": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "background": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
+    },
+    "SessionThreadStartedEvent": {
+      "description": "SessionThreadStartedEvent is a session.thread.started event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.thread.started"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionThreadStartedData"
+        }
+      },
+      "title": "SessionThreadStartedEvent"
+    },
+    "SessionTurnEndedData": {
+      "type": "object",
+      "required": [
+        "outcome",
+        "reason",
+        "error",
+        "summary"
+      ],
+      "properties": {
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "stopped",
+            "failed",
+            "interrupted"
+          ]
+        },
+        "reason": {
+          "description": "the error type of a failed turn, or the interrupt cause",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "Error is what a session.error.raised of the turn said. A failed turn always has the one it failed with.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/HarnessError"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "summary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TurnStats"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "SessionTurnEndedEvent": {
+      "description": "SessionTurnEndedEvent is a session.turn.ended event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.turn.ended"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionTurnEndedData"
+        }
+      },
+      "title": "SessionTurnEndedEvent"
+    },
+    "SessionTurnStartedData": {
+      "type": "object",
+      "required": [
+        "origin",
+        "triggers",
+        "harnessTurnId",
+        "continues",
+        "via"
+      ],
+      "properties": {
+        "origin": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "user",
+            "harness",
+            "system",
+            null
+          ]
+        },
+        "triggers": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Trigger"
+          }
+        },
+        "harnessTurnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "continues": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "via": {
+          "description": "Via is the tool call that gave a child thread this turn. Null when none did.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "SessionTurnStartedEvent": {
+      "description": "SessionTurnStartedEvent is a session.turn.started event.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "const": "session.turn.started"
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {
+          "$ref": "#/$defs/SessionTurnStartedData"
+        }
+      },
+      "title": "SessionTurnStartedEvent"
+    },
+    "SkillConfig": {
+      "type": "object",
+      "required": [
+        "name",
+        "files",
+        "enabled"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "files": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "contentEncoding": "base64"
+          }
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Subagent": {
+      "type": "object",
+      "required": [
+        "name",
+        "description"
+      ],
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    },
+    "SystemMessage": {
+      "description": "SystemMessage is a system message.",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "text",
+        "reason",
+        "replyTo",
+        "metadata"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "system"
+        },
+        "text": {
+          "type": "string"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "interrupted",
+            "rolled_back",
+            "recreated",
+            "conversation_lost",
+            "inbox_failed",
+            "change_not_live",
+            "version_start_failed",
+            "template_available"
+          ]
+        },
+        "replyTo": {
+          "description": "ReplyTo is the call that a tool result answers.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "title": "SystemMessage"
+    },
+    "TaskOutput": {
+      "description": "TaskOutput is the end of what a task wrote.",
+      "type": "object",
+      "required": [
+        "text",
+        "totalBytes",
+        "truncated"
+      ],
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "totalBytes": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "truncated": {
+          "type": "boolean"
+        }
+      }
+    },
+    "Trigger": {
+      "type": "object",
+      "required": [
+        "kind",
+        "id",
+        "outcome"
+      ],
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": [
+            "thread",
+            "task"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "completed",
+            "failed",
+            "stopped"
+          ]
+        }
+      }
+    },
+    "TurnStats": {
+      "description": "TurnStats is what the harness reports of a turn at its end.",
+      "type": "object",
+      "required": [
+        "usage",
+        "costUsd",
+        "stopReason",
+        "roundTrips",
+        "durationMs",
+        "context"
+      ],
+      "properties": {
+        "usage": {
+          "$ref": "#/$defs/Usage"
+        },
+        "costUsd": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "format": "double"
+        },
+        "stopReason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "roundTrips": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "durationMs": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "int64"
+        },
+        "context": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ContextUsage"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "UnknownEvent": {
+      "description": "UnknownEvent is an event of a type this version does not know.",
+      "type": "object",
+      "required": [
+        "type",
+        "agentId",
+        "sessionId",
+        "threadId",
+        "turnId",
+        "actor",
+        "cause",
+        "occurredAt",
+        "recordedAt",
+        "data"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "seq": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "type": {
+          "type": "string",
+          "not": {
+            "enum": [
+              "agent.lifecycle.created",
+              "agent.lifecycle.deleted",
+              "agent.sandbox.slept",
+              "agent.sandbox.woke",
+              "agent.sandbox.lost",
+              "agent.sandbox.recreated",
+              "agent.sandbox.rolled_back",
+              "agent.sandbox.rebooted",
+              "agent.daemon.upgraded",
+              "agent.inbox.received",
+              "agent.inbox.rejected",
+              "agent.inbox.failed",
+              "session.lifecycle.created",
+              "session.lifecycle.deleted",
+              "session.config.updated",
+              "session.config.applied",
+              "session.metadata.updated",
+              "session.thread.started",
+              "session.thread.ended",
+              "session.turn.started",
+              "session.turn.ended",
+              "session.task.started",
+              "session.task.ended",
+              "session.context.compacted",
+              "session.error.raised",
+              "session.harness.changed",
+              "session.harness.emitted",
+              "message.queued",
+              "message.accepted",
+              "message.cancelled",
+              "message.created",
+              "message.partial",
+              "message.progress",
+              "agent.metadata.updated",
+              "session.question.asked",
+              "session.question.answered",
+              "session.run.ended",
+              "agent.sandbox.failed",
+              "session.thread.killed",
+              "session.task.killed",
+              "session.model_message.stopped",
+              "agent.commit.accepted",
+              "agent.commit.rejected",
+              "agent.commit.start_failed",
+              "agent.commit.rolled_back",
+              "agent.template.available",
+              "agent.setup.completed",
+              "agent.setup.failed",
+              "agent.inbox.handled",
+              "agent.inbox.dropped",
+              "agent.inbox.opened",
+              "agent.inbox.closed",
+              "agent.inbox.connect_failed"
+            ]
+          }
+        },
+        "agentId": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "threadId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "turnId": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor": {
+          "$ref": "#/$defs/Actor"
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occurredAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "recordedAt": {
+          "type": "string",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$"
+        },
+        "data": {}
+      },
+      "title": "UnknownEvent"
+    },
+    "UnknownMessage": {
+      "description": "UnknownMessage is a message of a kind this version does not know.",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "replyTo",
+        "metadata"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "not": {
+            "enum": [
+              "user.text",
+              "user.stop",
+              "user.compact",
+              "assistant.text",
+              "assistant.reason",
+              "assistant.tool_call",
+              "assistant.tool_result",
+              "assistant.plan",
+              "system"
+            ]
+          }
+        },
+        "replyTo": {
+          "description": "ReplyTo is the call that a tool result answers.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "title": "UnknownMessage"
+    },
+    "Usage": {
+      "description": "Usage counts tokens.",
+      "type": "object",
+      "required": [
+        "inputTokens",
+        "outputTokens",
+        "cacheReadTokens",
+        "cacheWriteTokens"
+      ],
+      "properties": {
+        "inputTokens": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "outputTokens": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "cacheReadTokens": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "cacheWriteTokens": {
+          "type": "integer",
+          "format": "int64"
+        }
+      }
+    },
+    "UserCompactMessage": {
+      "description": "UserCompactMessage is a user.compact message.",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "replyTo",
+        "metadata"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "user.compact"
+        },
+        "replyTo": {
+          "description": "ReplyTo is the call that a tool result answers.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "title": "UserCompactMessage"
+    },
+    "UserStopMessage": {
+      "description": "UserStopMessage is a user.stop message.",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "threadId",
+        "taskId",
+        "cancelQueued",
+        "replyTo",
+        "metadata"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "user.stop"
+        },
+        "threadId": {
+          "description": "ThreadId is the child thread that a user.stop stops. At most one of threadId and taskId is set; with neither, the stop ends the session's running turn.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "taskId": {
+          "description": "TaskId is the task that a user.stop stops.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cancelQueued": {
+          "description": "CancelQueued also cancels every message queued in the session when the stop is taken.",
+          "type": "boolean"
+        },
+        "replyTo": {
+          "description": "ReplyTo is the call that a tool result answers.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "title": "UserStopMessage"
+    },
+    "UserTextMessage": {
+      "description": "UserTextMessage is a user.text message.",
+      "type": "object",
+      "required": [
+        "id",
+        "kind",
+        "text",
+        "replyTo",
+        "metadata"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "const": "user.text"
+        },
+        "text": {
+          "type": "string"
+        },
+        "attachments": {
+          "description": "Attachments are a user.text's files, in the sender's order; never set on another kind. The log keeps only these facts, never the bytes.",
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Attachment"
+          }
+        },
+        "replyTo": {
+          "description": "ReplyTo is the call that a tool result answers.",
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MessageRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "metadata": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      },
+      "title": "UserTextMessage"
+    },
+    "WorkflowPhase": {
+      "description": "WorkflowPhase is one phase of a workflow.",
+      "type": "object",
+      "required": [
+        "index",
+        "title"
+      ],
+      "properties": {
+        "index": {
+          "type": "integer",
+          "format": "int64"
+        },
+        "title": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,308 @@
+{
+  "agentId": "",
+  "config": {
+    "askUserTimeout": null,
+    "effort": null,
+    "env": {},
+    "marketplaces": [],
+    "mcpServers": [],
+    "model": null,
+    "permissionMode": null,
+    "plugins": [],
+    "rules": null,
+    "skills": [],
+    "smallModel": null,
+    "speed": null
+  },
+  "createdAt": "",
+  "cursor": "",
+  "cwd": null,
+  "deleted": false,
+  "externalId": null,
+  "harness": "",
+  "id": "ses_1",
+  "items": [],
+  "live": null,
+  "markers": [],
+  "metadata": {},
+  "nextCursor": null,
+  "queue": [],
+  "summary": {
+    "background": [],
+    "lastActivityAt": "2026-12-08T10:00:15.000Z",
+    "lastTurn": {
+      "endedAt": {
+        "occurredAt": "2026-12-08T10:00:15.000Z",
+        "recordedAt": "2026-12-08T10:00:15.000Z"
+      },
+      "id": "trn_p2",
+      "reason": null,
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:12.000Z",
+        "recordedAt": "2026-12-08T10:00:12.000Z"
+      },
+      "state": "completed"
+    },
+    "pendingQuestions": [],
+    "queued": 0,
+    "running": false,
+    "turns": 2,
+    "turnsDurationMs": 10000
+  },
+  "tasks": [],
+  "threads": [
+    {
+      "agentType": null,
+      "background": null,
+      "description": null,
+      "endedAt": null,
+      "error": null,
+      "generation": 1,
+      "harnessSessionId": "pi-1",
+      "id": "main",
+      "kind": "main",
+      "model": null,
+      "openTurnId": null,
+      "parentThreadId": null,
+      "phase": null,
+      "phases": null,
+      "plan": null,
+      "position": "0000000101",
+      "prompt": null,
+      "reason": null,
+      "result": null,
+      "spawnedBy": null,
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:02.000Z",
+        "recordedAt": "2026-12-08T10:00:02.000Z"
+      },
+      "state": "idle",
+      "totalTokens": null,
+      "usage": null
+    }
+  ],
+  "turns": [
+    {
+      "endedAt": {
+        "occurredAt": "2026-12-08T10:00:11.000Z",
+        "recordedAt": "2026-12-08T10:00:11.000Z"
+      },
+      "error": null,
+      "generation": 1,
+      "harnessTurnId": null,
+      "id": "trn_p1",
+      "index": 1,
+      "items": [
+        {
+          "actor": {
+            "id": null,
+            "kind": "user",
+            "name": null
+          },
+          "at": {
+            "occurredAt": "2026-12-08T10:00:05.000Z",
+            "recordedAt": "2026-12-08T10:00:05.000Z"
+          },
+          "id": "msg_u1",
+          "message": {
+            "id": "msg_u1",
+            "kind": "user.text",
+            "metadata": {},
+            "replyTo": null,
+            "text": "List the files"
+          },
+          "position": "0000000105",
+          "state": "accepted",
+          "threadId": "main",
+          "turnId": "trn_p1"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:06.000Z",
+            "recordedAt": "2026-12-08T10:00:06.000Z"
+          },
+          "id": "msg_a1",
+          "message": {
+            "id": "msg_a1",
+            "kind": "assistant.text",
+            "metadata": {},
+            "phase": null,
+            "replyTo": null,
+            "text": "Let me list them."
+          },
+          "position": "0000000106",
+          "state": "complete",
+          "threadId": "main",
+          "turnId": "trn_p1"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:07.000Z",
+            "recordedAt": "2026-12-08T10:00:07.000Z"
+          },
+          "id": "msg_c1",
+          "message": {
+            "id": "msg_c1",
+            "input": {
+              "command": "ls"
+            },
+            "kind": "assistant.tool_call",
+            "metadata": {},
+            "rawName": "bash",
+            "replyTo": null,
+            "tool": "bash"
+          },
+          "position": "0000000107",
+          "result": {
+            "at": {
+              "occurredAt": "2026-12-08T10:00:09.000Z",
+              "recordedAt": "2026-12-08T10:00:09.000Z"
+            },
+            "message": {
+              "id": "msg_r1",
+              "isError": false,
+              "kind": "assistant.tool_result",
+              "metadata": {},
+              "output": "a.go\nb.md",
+              "replyTo": {
+                "messageId": "msg_c1",
+                "turnId": "trn_p1"
+              },
+              "tool": "bash"
+            }
+          },
+          "state": "done",
+          "threadId": "main",
+          "turnId": "trn_p1"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:10.000Z",
+            "recordedAt": "2026-12-08T10:00:10.000Z"
+          },
+          "id": "msg_a2",
+          "message": {
+            "id": "msg_a2",
+            "kind": "assistant.text",
+            "metadata": {},
+            "phase": null,
+            "replyTo": null,
+            "text": "a.go and b.md."
+          },
+          "position": "0000000110",
+          "state": "complete",
+          "threadId": "main",
+          "turnId": "trn_p1"
+        }
+      ],
+      "modelMessageStops": {},
+      "origin": "user",
+      "position": "0000000104",
+      "reason": null,
+      "results": [],
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:04.000Z",
+        "recordedAt": "2026-12-08T10:00:04.000Z"
+      },
+      "state": "completed",
+      "stats": {
+        "context": null,
+        "costUsd": null,
+        "durationMs": 1200,
+        "roundTrips": 1,
+        "stopReason": "end_turn",
+        "usage": {
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "inputTokens": 100,
+          "outputTokens": 20
+        }
+      },
+      "stoppedBy": null,
+      "threadId": "main",
+      "triggers": null
+    },
+    {
+      "endedAt": {
+        "occurredAt": "2026-12-08T10:00:15.000Z",
+        "recordedAt": "2026-12-08T10:00:15.000Z"
+      },
+      "error": null,
+      "generation": 1,
+      "harnessTurnId": null,
+      "id": "trn_p2",
+      "index": 2,
+      "items": [
+        {
+          "actor": {
+            "id": null,
+            "kind": "user",
+            "name": null
+          },
+          "at": {
+            "occurredAt": "2026-12-08T10:00:13.000Z",
+            "recordedAt": "2026-12-08T10:00:13.000Z"
+          },
+          "id": "msg_u2",
+          "message": {
+            "id": "msg_u2",
+            "kind": "user.text",
+            "metadata": {},
+            "replyTo": null,
+            "text": "only Go files"
+          },
+          "position": "0000000113",
+          "queuedDuringTurn": "trn_p1",
+          "state": "accepted",
+          "threadId": "main",
+          "turnId": "trn_p2"
+        },
+        {
+          "at": {
+            "occurredAt": "2026-12-08T10:00:14.000Z",
+            "recordedAt": "2026-12-08T10:00:14.000Z"
+          },
+          "id": "msg_a3",
+          "message": {
+            "id": "msg_a3",
+            "kind": "assistant.text",
+            "metadata": {},
+            "phase": null,
+            "replyTo": null,
+            "text": "a.go."
+          },
+          "position": "0000000114",
+          "state": "complete",
+          "threadId": "main",
+          "turnId": "trn_p2"
+        }
+      ],
+      "modelMessageStops": {},
+      "origin": "user",
+      "position": "0000000112",
+      "reason": null,
+      "results": [],
+      "startedAt": {
+        "occurredAt": "2026-12-08T10:00:12.000Z",
+        "recordedAt": "2026-12-08T10:00:12.000Z"
+      },
+      "state": "completed",
+      "stats": {
+        "context": null,
+        "costUsd": null,
+        "durationMs": 1200,
+        "roundTrips": 1,
+        "stopReason": "end_turn",
+        "usage": {
+          "cacheReadTokens": 0,
+          "cacheWriteTokens": 0,
+          "inputTokens": 100,
+          "outputTokens": 20
+        }
+      },
+      "stoppedBy": null,
+      "threadId": "main",
+      "triggers": null
+    }
+  ]
+}

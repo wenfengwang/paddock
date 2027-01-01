@@ -1,0 +1,48 @@
+{
+  "name": "@paddockai/react",
+  "version": "0.1.0",
+  "description": "React bindings for the paddock client SDK: a Provider, a store per session and per agent, and data hooks. No DOM; runs on React Native.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "./dist/index.cjs",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": {
+        "types": "./dist/index.d.ts",
+        "default": "./dist/index.js"
+      },
+      "require": {
+        "types": "./dist/index.d.cts",
+        "default": "./dist/index.cjs"
+      }
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsup",
+    "test": "vitest run",
+    "lint": "eslint . && tsc -p tsconfig.json && tsc -p test/tsconfig.json"
+  },
+  "peerDependencies": {
+    "@paddockai/client": "workspace:*",
+    "react": ">=18"
+  },
+  "devDependencies": {
+    "@paddockai/client": "workspace:*",
+    "@paddockai/wire": "workspace:*",
+    "@types/react": "19.3.3",
+    "@types/react-test-renderer": "19.3.1",
+    "react": "19.3.1",
+    "react-test-renderer": "19.3.1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/wenfengwang/paddock.git",
+    "directory": "sdk/js/packages/react"
+  }
+}

@@ -1,0 +1,1 @@
+{"id":"sbp_01JEXAMPLE0000000000000000","name":"team-e2b","kind":"e2b","scope":"project","default":false,"config":{"domain":"e2b.app","image":"paddock-base-0-2","idleSleepSeconds":600},"createdAt":"2026-12-03T10:00:00.120Z","orphans":[]}

@@ -1,0 +1,1 @@
+{"id":"evt_01JEXAMPLE0000000000000001","seq":1043,"type":"agent.future.thing","agentId":"agt_01JEXAMPLE","sessionId":null,"threadId":null,"turnId":null,"actor":{"kind":"user","id":"usr_01JEXAMPLE","name":"ada"},"cause":null,"occurredAt":"2026-12-03T10:00:00.120Z","recordedAt":"2026-12-03T10:00:00.350Z","data":{"anything":[1,"two",{"three":true}]}}

@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// The harness config and the setters' arguments. A Config entry is written as
+// its spec's fields followed by enabled, as the core model writes an embedded struct.
+syntax = "proto3";
+
+package paddock.core.v1;
+
+import "paddock/core/v1/list.proto";
+import "paddock/options.proto";
+
+message Config {
+  optional string model = 1;
+  optional string small_model = 2;
+  optional string effort = 11 [(paddock.values) = "low|medium|high|xhigh|max"];
+  optional string speed = 12 [(paddock.values) = "standard|fast"];
+  optional string permission_mode = 3 [(paddock.values) = "bypass|auto|workspace"];
+  optional Rules rules = 4;
+  map<string, string> env = 5;
+  repeated MCPServerConfig mcp_servers = 6;
+  repeated PluginConfig plugins = 7;
+  repeated MarketplaceConfig marketplaces = 8;
+  repeated SkillConfig skills = 9;
+  optional int64 ask_user_timeout = 10; // seconds; read by the gateway, never applied to the harness
+}
+
+message Rules {
+  repeated string allow = 1;
+  repeated string deny = 2;
+}
+
+message MCPServerConfig {
+  string name = 1;
+  string kind = 2 [(paddock.values) = "stdio|http"];
+  string command = 3;
+  optional StringList args = 4;
+  optional StringMap env = 5;
+  string url = 6;
+  optional StringMap headers = 7;
+  bool enabled = 8;
+}
+
+message MarketplaceConfig {
+  string name = 1;
+  string source = 2;
+}
+
+message PluginConfig {
+  string name = 1;
+  optional string source = 2;
+  bool enabled = 3;
+}
+
+message SkillConfig {
+  string name = 1;
+  map<string, bytes> files = 2;
+  bool enabled = 3;
+}
+
+// LayerConfig is a session's own config: Config's fields, where each MCP
+// server, plugin and skill is a full entry or an enabled-only entry.
+message LayerConfig {
+  optional string model = 1;
+  optional string small_model = 2;
+  optional string effort = 3 [(paddock.values) = "low|medium|high|xhigh|max"];
+  optional string speed = 4 [(paddock.values) = "standard|fast"];
+  optional string permission_mode = 5 [(paddock.values) = "bypass|auto|workspace"];
+  optional Rules rules = 6;
+  map<string, string> env = 7;
+  repeated LayerMCPServer mcp_servers = 8;
+  repeated LayerPlugin plugins = 9;
+  repeated MarketplaceConfig marketplaces = 10;
+  repeated LayerSkill skills = 11;
+  optional int64 ask_user_timeout = 12;
+}
+
+// LayerMCPServer is an MCP server of a session's own config. In JSON it is
+// the entry itself: an object with only name and enabled is an enabled-only
+// entry.
+message LayerMCPServer {
+  option (paddock.untagged) = true;
+  oneof entry {
+    MCPServerConfig full = 1;
+    EnabledOnlyEntry enabled_only = 2;
+  }
+}
+
+// LayerPlugin is a plugin of a session's own config. In JSON it is the entry
+// itself: an object with only name and enabled is an enabled-only entry.
+message LayerPlugin {
+  option (paddock.untagged) = true;
+  oneof entry {
+    PluginConfig full = 1;
+    EnabledOnlyEntry enabled_only = 2;
+  }
+}
+
+// LayerSkill is a skill of a session's own config. In JSON it is the entry
+// itself: an object with only name and enabled is an enabled-only entry.
+message LayerSkill {
+  option (paddock.untagged) = true;
+  oneof entry {
+    SkillConfig full = 1;
+    EnabledOnlyEntry enabled_only = 2;
+  }
+}
+
+// EnabledOnlyEntry sets only the enabled flag of an MCP server, plugin or
+// skill of the agent's config. It exists only in a session's own config.
+message EnabledOnlyEntry {
+  string name = 1;
+  bool enabled = 2;
+}

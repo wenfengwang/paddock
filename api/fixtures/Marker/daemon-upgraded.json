@@ -1,0 +1,1 @@
+{"id":"evt_01JEXAMPLEDUP","turnId":"trn_01JEXAMPLE","at":{"occurredAt":"2026-12-08T10:00:05.000Z","recordedAt":"2026-12-08T10:00:05.000Z"},"position":"0000000025","type":"agent.daemon.upgraded","data":{"from":"0.1.6","to":"0.2.0"}}

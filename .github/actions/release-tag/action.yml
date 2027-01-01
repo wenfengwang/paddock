@@ -1,0 +1,26 @@
+name: Release tag
+description: Refuses a tag that is not vX.Y.Z or not on main, and outputs its version.
+outputs:
+  version:
+    description: The tag without its leading v
+    value: ${{ steps.check.outputs.version }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        TAG: ${{ github.ref_name }}
+        REF_TYPE: ${{ github.ref_type }}
+      run: |
+        set -euo pipefail
+        if [[ "$REF_TYPE" != tag || ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          echo "::error::$TAG is not a release tag vX.Y.Z; nothing is published"
+          exit 1
+        fi
+        git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+        if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+          echo "::error::$TAG ($GITHUB_SHA) is not on main; nothing is published"
+          exit 1
+        fi
+        echo "version=${TAG#v}" >>"$GITHUB_OUTPUT"

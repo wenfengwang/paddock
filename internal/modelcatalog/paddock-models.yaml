@@ -1,0 +1,18 @@
+{
+  "local": {
+    "claude-opus-5-5": {"context_window": 1000000, "max_output_tokens": 128000, "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "medium", "speeds": ["standard", "fast"]},
+    "claude-sonnet-5-5": {"context_window": 1000000, "max_output_tokens": 128000, "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "high", "speeds": ["standard"]},
+    "claude-haiku-5-5": {"context_window": 1000000, "max_output_tokens": 128000, "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "medium", "speeds": ["standard"]},
+    "claude-fable-5-2": {"context_window": 1000000, "max_output_tokens": 128000, "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "high", "speeds": ["standard", "fast"]},
+    "gpt-6.3-astra": {"context_window": 1050000, "max_input_tokens": 922000, "max_output_tokens": 128000, "efforts": ["low", "medium", "high", "xhigh", "max"], "speeds": ["standard", "fast"]},
+    "gpt-6.2-astra": {"context_window": 1050000, "max_input_tokens": 922000, "max_output_tokens": 128000, "efforts": ["low", "medium", "high", "xhigh", "max"], "speeds": ["standard", "fast", "ultrafast"]},
+    "gpt-6.2-sol": {"context_window": 1050000, "max_input_tokens": 922000, "max_output_tokens": 128000, "efforts": ["low", "medium", "high", "xhigh", "max"], "speeds": ["standard", "fast", "ultrafast"]},
+    "gpt-6.1-sol": {"context_window": 1050000, "max_input_tokens": 922000, "max_output_tokens": 128000, "efforts": ["low", "medium", "high", "xhigh", "max"], "default_effort": "medium", "speeds": ["standard", "fast", "ultrafast"]},
+    "gpt-6.1-terra": {"context_window": 1050000, "max_input_tokens": 922000, "max_output_tokens": 128000, "efforts": ["none", "low", "medium", "high", "xhigh", "max"], "default_effort": "medium", "speeds": ["standard", "fast"]},
+    "gpt-5.5": {"context_window": 1050000, "max_output_tokens": 128000, "efforts": ["none", "low", "medium", "high", "xhigh"], "default_effort": "medium", "speeds": ["standard", "fast"]},
+    "gemini-4-carbon": {"context_window": 1048576, "max_output_tokens": 65536, "non_streaming_max_output_tokens": 32768, "efforts": ["low", "medium", "high"], "default_effort": "medium", "speeds": ["standard"]},
+    "gemini-4-hydrogen": {"context_window": 1048576, "max_output_tokens": 65536, "efforts": ["low", "medium", "high", "xhigh"], "default_effort": "high", "speeds": ["standard"]},
+    "gemini-4-neon": {"context_window": 1048576, "max_output_tokens": 65536, "efforts": ["low", "medium", "high", "xhigh"], "default_effort": "high", "speeds": ["standard"]},
+    "gemini-helium": {"context_window": 1048576, "max_output_tokens": 65536, "efforts": ["minimal", "low", "medium", "high", "xhigh"], "default_effort": "high", "speeds": ["standard"]}
+  }
+}

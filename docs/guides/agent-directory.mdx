@@ -1,0 +1,457 @@
+---
+title: "The agent's directory"
+description: "An agent is a directory under git: its instructions, skills, model, webhooks and schedules. Change it with a commit from your code, let the agent change itself, read its history, undo a change, and know what happens when a version does not start."
+---
+
+You can change what an agent is at any time: its instructions, its skills, its model, and the webhooks and schedules that wake it. All of it is files in one directory, `~/.paddock` in the agent's sandbox. The directory is a git repository, and a change is a commit. You commit from your code. The agent commits from its shell, for example when a person asks it to work differently from now on. Paddock checks every commit and runs the last one it accepted, the **live version**.
+
+## What is in it
+
+```text
+~/.paddock/
+  paddock.yaml         the list of everything that is on
+  AGENTS.md            the standing instructions
+  skills/release/      a skill
+  inbox/github.ts      a function that a webhook or a schedule starts
+  package.json         npm packages the functions use, with package-lock.json
+
+  README.md            how to write all this, for the agent; read-only
+  status/              how things stand, and a record of every event; read-only
+  memory/              what the agent learned
+  sessions/            one directory per session
+```
+
+The first five are in git. The other four are not: Paddock writes `README.md` and `status/`, a file in `memory/` takes effect once it is written, and `sessions/` holds what belongs to one session.
+
+- **A change takes effect when it is committed**, not when it is saved. A half-written file never runs.
+- **Only what `paddock.yaml` lists is on.** A function or a skill that the file does not list does nothing. A commit that adds one without listing it is refused, so nobody waits for something that never runs.
+- **Every session runs the live version.** The sessions of an agent share its instructions, skills, model and memory. A session can have [settings of its own](/guides/configuration#the-config-of-one-session) on top.
+- **The live version is kept on the server.** You can read it and change it while the sandbox sleeps, and a new sandbox gets it when the old one is lost. Memory and sessions are only in the sandbox.
+
+An agent made from a [template](/guides/templates) begins with a copy of the template's files. An agent made without one begins with a `paddock.yaml` that holds `instructions: AGENTS.md`, and an empty `AGENTS.md`.
+
+On the local server, `~` is the agent's own home and not yours: `~/.paddock/agents/<agentId>/home/user` on your machine.
+
+## paddock.yaml
+
+```yaml paddock.yaml
+name: code-maintainer
+description: Maintains Acme's web app
+harness: claude-code
+instructions: AGENTS.md
+environment:
+  setup: setup.sh
+config:
+  model: claude-opus-5-5
+  effort: high
+  permission_mode: workspace
+  rules:
+    allow: ["Bash(npm *)"]
+    deny: ["Bash(git push --force*)"]
+  env:
+    NODE_ENV: production
+  mcp_servers:
+    - name: docs
+      kind: http
+      url: https://mcp.example.com/docs
+      headers:
+        Authorization: Bearer ${secrets.DOCS_TOKEN}
+  marketplaces:
+    - name: acme
+      source: acme/agent-plugins
+  plugins:
+    - name: release-tools
+      source: acme
+  skills:
+    - name: release
+      path: skills/release
+  ask_user_timeout: 3600
+secrets:
+  - name: DOCS_TOKEN
+    description: Reads the internal docs
+inbox:
+  github: inbox/github.ts
+  weekly: inbox/weekly.ts
+```
+
+Every field is optional, unless the table says when it is required. An unknown field is refused.
+
+| Field | Meaning |
+| --- | --- |
+| `name`, `description` | What a [template](/guides/templates) is called and what it is for, in at most 1,000 characters. A template needs a `name`. In an agent's own directory they change nothing |
+| `harness` | The harness of a session that is created without one: `claude-code`, `codex`, `pi` or `native`. A template needs it. So does a directory that lists an inbox entry, because a function's message can create a session. Without it, creating a session has to name one |
+| `instructions` | The Markdown file with the standing instructions. Every session reads it |
+| `environment.setup` | A script that prepares a new sandbox; see [The setup script](#the-setup-script) |
+| `config` | What every session of the agent runs with; see below |
+| `secrets` | The names of the secrets the agent uses, each with an optional `description`. You set the values on the agent, and they never enter the directory; see [Secrets](/guides/secrets) |
+| `inbox` | The [inbox](/guides/inbox) entries: a name for each webhook or schedule, and the file of its function |
+
+`config` holds these fields:
+
+| Field | Meaning |
+| --- | --- |
+| `model`, `small_model` | The model, by its id in your project's [catalog](/guides/models), and the model of small background tasks, for Claude Code only |
+| `effort` | How much the model thinks: `low`, `medium`, `high`, `xhigh` or `max` |
+| `speed` | `standard` or `fast`, on models that have both |
+| `permission_mode` | `bypass`, `auto` or `workspace`. Pi and Native have only `bypass`. See [Permission modes](/guides/permission-modes) |
+| `rules` | `allow`, what runs without asking, and `deny`, what never runs. On Claude Code each is a list of permission rules such as `Bash(git push:*)`, on Codex of rules such as `prefix_rule(pattern=["git", "push"], decision="forbidden")`. Pi and Native have none. See [Rules](/guides/permission-modes#rules) |
+| `env` | Environment variables of the agent, in its sessions, its terminal and its functions. A name has at most 128 characters and a value at most 16 KiB. A value is plain text and cannot refer to a secret: every [secret](/guides/secrets) is an environment variable of its own name already. `HOME`, `PATH`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME`, the variables of model keys and addresses such as `ANTHROPIC_API_KEY`, and every name that begins with `PADDOCK_` are Paddock's own and are refused |
+| `mcp_servers` | MCP servers, each a `name` and a `kind`: `stdio` with `command`, `args` and `env`, or `http` with `url` and `headers`. A remote URL is `https`, or `http` to `localhost`, `127.0.0.1` or `::1`. A URL with a secret in it is checked again with the secret's value: when it is then neither, the server is left out, and `session.config.applied` says so |
+| `plugins` | Plugins, each a `name` and the `source` it comes from: a marketplace, or on Pi a package's source, such as `npm:name` |
+| `marketplaces` | Plugin marketplaces, each a `name` and a `source`, a public Git repository: `owner/repo` on GitHub, or its URL, such as `https://github.com/acme/plugins` |
+| `skills` | Skills, each a `name` and the `path` of the directory that holds its `SKILL.md`. A `name` in `SKILL.md` has to be the same one |
+| `ask_user_timeout` | How many seconds a [question](/guides/questions) waits for its answer; 24 hours when left out |
+
+MCP servers, plugins and skills each take `enabled`, `true` when left out. A field that a session's harness does not have, such as a small model on Codex, fails for that session only, in its `session.config.applied`.
+
+- **Names.** The name of a template, an inbox entry, a skill, an MCP server or a marketplace is 1 to 64 of `[a-z0-9-]`, and neither starts nor ends with `-`. A plugin's name is 1 to 128 letters, digits, `_`, `.` and `-`. No MCP server can be called `paddock`, which is Paddock's own.
+- **Paths.** Every path is relative to the directory and stays inside it.
+- **Secrets in MCP servers.** The `url`, `headers`, `args` and `env` of an MCP server take the value of a secret with `${secrets.NAME}`. Write `$${` for a literal `${`. Everything in the directory can be read by the agent and through the API, so a key belongs under `secrets` and never in a file.
+- **MCP over HTTP.** `http` is streamable HTTP. A server that offers only the older SSE transport works with its SSE address on Claude Code, which falls back to it by itself. Codex, Pi and Native do not: they report the server as failed, and the session runs without its tools. Give them the server's streamable HTTP address, often `/mcp`.
+
+## What a commit has to pass
+
+A commit goes live whole or not at all.
+
+| Check | What it asks |
+| --- | --- |
+| Form | `paddock.yaml` has only known fields with valid values, the files it names exist, its models are in your project's catalog, and the directory is within its [limits](/platform/limits#the-directory-of-an-agent) |
+| Functions | Each inbox function that the commit adds or changes is bundled and loaded once, without being called. This finds a syntax error, an npm package that the lock file does not have, and a schedule without a time zone |
+| Listing | A module in `inbox/`, a skill or an `AGENTS.md` that the commit adds does something: `paddock.yaml` lists it, or a function imports it, directly or through a symbolic link |
+| Order | The commit builds on the live version |
+
+A function that the commit leaves alone cannot hold it up, even when it does not load at that moment, for example because npm cannot reach its registry.
+
+A refusal says what is wrong, where, and what to do next. Nothing changes, and what was running keeps running:
+
+```text
+Rejected: inbox/gh.ts is new and not listed in paddock.yaml, so it would do nothing. List it under inbox, or delete it.
+Nothing changed. What was running keeps running.
+```
+
+The agent reads this in the output of `git commit`. Your code gets it as the message of the error.
+
+## When a change applies
+
+| Changed | Applies |
+| --- | --- |
+| Instructions, skills, MCP servers, plugins, model, permission mode, rules, environment variables | In each session from its next turn at the latest. A change that needs a restart of the harness waits until the session has no subagent and no background task running |
+| The default harness | For sessions created from then on |
+| The address of an inbox entry, the times of a schedule | At once, also while the sandbox sleeps |
+| An inbox function | From the next event. A run that has started finishes on its own version |
+| The setup script | When the next sandbox is created |
+
+A turn that is running is never stopped for a change.
+
+## Change it from your code
+
+Send the new content of the files that change. `null` deletes a file, and every file you do not name stays as it is:
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock, PaddockError } from "@paddockai/server";
+
+const paddock = new Paddock();
+const agent = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
+
+try {
+  const commit = await agent.commits.create({
+    message: "Answer in Spanish",
+    files: {
+      "AGENTS.md": "You are the support agent of Acme. Answer every customer in Spanish.\n",
+      "inbox/old.ts": null,
+    },
+  });
+  console.log("live", commit.id, commit.files);
+} catch (e) {
+  if (PaddockError.is(e) && e.code === "invalid_request") console.log("refused:", e.message);
+  else throw e;
+}
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	commit, err := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Commits.Create(ctx, paddock.CreateCommitRequest{
+		Message: paddock.Ptr("Answer in Spanish"),
+		Files: map[string]*string{
+			"AGENTS.md":    paddock.Ptr("You are the support agent of Acme. Answer every customer in Spanish.\n"),
+			"inbox/old.ts": nil,
+		},
+	})
+	var refused *paddock.APIError
+	if errors.As(err, &refused) && refused.Code == paddock.ErrorCodeInvalidRequest {
+		fmt.Println("refused:", refused.Message)
+		return
+	}
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("live", commit.ID, commit.Files)
+}
+```
+</CodeGroup>
+
+- **The message** says what changed and why. It stays in the history, where the agent reads it.
+- **A commit works while the sandbox sleeps.** Only one that changes an inbox function or its packages wakes the sandbox, because the function is loaded there. The call then returns when that is done, which can take a minute.
+- **The [config calls](/guides/configuration#change-the-config-of-an-agent) are commits too.** `agent.config.update({ model })` changes one line of `paddock.yaml` and keeps your comments. Use whichever is easier.
+
+To change a file that somebody else may be changing, read it and name the version you read as `parent`. When another commit was faster, yours is `409 conflict(behind)` and changes nothing. Read again and repeat:
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const agent = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
+
+const { commit: parent } = await agent.get();
+const instructions = new TextDecoder().decode(await agent.definition.read("AGENTS.md"));
+await agent.commits.create({
+  message: "Say who answers questions about refunds",
+  files: { "AGENTS.md": `${instructions}\nSend questions about refunds to finance@example.com.\n` },
+  parent,
+});
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	agent := client.Agent("agt_01h455vb4pex5vsknk084sn02q")
+	now, err := agent.Get(ctx)
+	if err != nil {
+		log.Fatal(err)
+	}
+	instructions, err := agent.Definition.Read(ctx, "AGENTS.md")
+	if err != nil {
+		log.Fatal(err)
+	}
+	text := string(instructions) + "\nSend questions about refunds to finance@example.com.\n"
+	if _, err := agent.Commits.Create(ctx, paddock.CreateCommitRequest{
+		Message: paddock.Ptr("Say who answers questions about refunds"),
+		Files:   map[string]*string{"AGENTS.md": &text},
+		Parent:  &now.Commit,
+	}); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+</CodeGroup>
+
+`agent.definition.list()` lists the files of the live version, and `agent.definition.read(path)` returns one. `agent.get()` returns the id of the live version as `commit`.
+
+## Read the history and undo a change
+
+The history holds every version that was live, whoever made it:
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const agent = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
+
+for await (const commit of agent.commits.list()) {
+  console.log(commit.id.slice(0, 7), commit.createdAt, commit.author.kind, commit.status, commit.message);
+}
+const { diff } = await agent.commits.get("d133041");
+console.log(diff);
+await agent.commits.revert("d133041");
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	commits := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Commits
+	for commit, err := range commits.List(ctx, paddock.ListOptions{}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(commit.ID[:7], commit.CreatedAt, commit.Author.Kind, commit.Status, commit.Message)
+	}
+	detail, err := commits.Get(ctx, "d133041")
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println(detail.Diff)
+	if _, err := commits.Revert(ctx, "d133041"); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+</CodeGroup>
+
+- **Who made it.** `author.kind` is `agent`, `developer` or `paddock`. For the agent, `author.sessionId` is the session it worked in, so you can read the conversation that led to the change.
+- **What became of it.** `status` is `live` for the version that runs, `rolled_back` for one that [did not start](#a-version-that-does-not-start), and `replaced` for any other.
+- **A revert is a commit of its own.** It takes back what one commit changed and leaves later changes alone. When a later commit changed the same place, it is `409 conflict(revert)`: change the files yourself instead.
+
+A commit is named by its id or by the first 7 or more characters of it.
+
+## How the agent changes itself
+
+Every session begins with a short text that tells the agent where its directory is and that it is itself, followed by your instructions and by the index of its [memory](/patterns/memory). So "from now on, tell Ada when a deploy fails" is enough: the agent edits its files, commits, and reads the result.
+
+```text
+$ git add -A && git commit -m "Tell Ada when a deploy fails"
+Live: 63ee660
+  inbox deploys: https://paddock.example.com/v1/inbox/k3f9x2…
+  AGENTS.md: every conversation reads it from its next turn. One that runs something in the background reads it once that has ended
+```
+
+- **It needs no key and no setup.** A hook hands the commit to Paddock. `git revert` undoes a change, and `git log` shows yours beside its own.
+- **You can both work at the same time.** Your commit is pulled into the agent's copy, unless the agent has uncommitted changes to the same file. The first commit to arrive is live. The other one is told that its copy is behind, and merges.
+- **It is reminded once.** When a turn completes and leaves changes that are not live, such as a file that was not committed or a commit that was refused, the session that made them gets a message, and so one more turn:
+
+  ```text
+  ~/.paddock has changes that are not live, so they have no effect:
+    ## main
+     M inbox/github.ts
+  To put them into effect, commit them on main, then git push. It says what is in the way. If you are not done, ignore this.
+  ```
+
+  The same changes are not mentioned again. In the view the message is one of [Paddock's own](/frontend-sdk/client/live-state#when-paddock-writes-to-the-agent).
+
+What the agent did shows in the history above, in the log as `agent.commit.accepted` or `agent.commit.rejected`, and in the session's view, where an `agent.commit.accepted` is a marker.
+
+## Turn self-changes off
+
+`selfEdit` decides whether the agent's own commits take effect. It is on by default, and only you can set it, when you create the agent or later:
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+await paddock.agent("agt_01h455vb4pex5vsknk084sn02q").update({ selfEdit: false });
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	if _, err := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Update(ctx, paddock.UpdateAgentRequest{SelfEdit: paddock.Set(false)}); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+</CodeGroup>
+
+| | On | Off |
+| --- | --- | --- |
+| The agent's commits | Live once they pass the checks | Refused, with the reason |
+| Your commits | As always | As always |
+| Webhooks and schedules that are open | As always | As always |
+| An inbox function that fails | The agent is told, and fixes it | It is in the log, and you fix it |
+| Changes that are not live | The agent is reminded once | Nobody is told |
+
+There is one switch and not one per field. An agent that can change its instructions can make itself do anything, so a lock on its model or its permission mode alone would only look safe. Turn self-changes off when the agent reads text from people you do not trust and a change that stays is not acceptable.
+
+## A version that does not start
+
+A commit can pass every check and still not run, for example because of a model, [a permission mode or a rule](/guides/permission-modes#when-the-harness-refuses-a-mode-or-a-rule) that the harness refuses. So Paddock tries a new version of the instructions, the skills or the config before a conversation runs on it: it starts the harness with it, in a conversation of its own, and asks the model for one word.
+
+When three attempts in a row, or three minutes, pass without a word from the model, Paddock tries the last version that is known to work in the same way. If the model replies there, Paddock tries the new version once more, because an outage may have ended in between. If that fails too, the change was at fault, and Paddock takes it back with a commit of its own. When the change was the agent's, the session that made it reads what happened, and the agent can repair it:
+
+```text
+[Your change d133041 "add a launch flag" did not start, so paddock went back to 3b77ab4, the last version that did]
+Error: Cannot find module '/no/such.js'
+All of 3b77ab4..d133041 is rolled back: fix it and commit again.
+See what it changed: git -C ~/.paddock log -p 3b77ab4..d133041
+```
+
+- **Messages wait for the answer.** A message that arrives in the meantime stays `queued`, usually for some seconds and at most for seven minutes, and then runs on the version that works. A stop cancels it as always. A session whose own config covers everything that changed does not wait.
+- **Everything since that last version is taken back**, not only the newest commit. The history keeps it.
+- **Your own commits are taken back the same way, and the agent is not told**, because it has nothing to repair. You see `agent.commit.rolled_back`, with the error, in the log and as a marker in the view, and the status `rolled_back` in the history. Only when a commit of the agent's is taken back along with yours does it hear of it, so that it can commit its own again.
+- **Nothing is rolled back when the last good version fails too.** Then something else is wrong, such as an expired key. The next message runs on the new version, and its turn ends `failed` with the error.
+- **A new agent has nothing to go back to.** Until one version has worked, a turn that cannot start ends `failed` at once, with the error.
+- **Nothing is rolled back while the model still replies.** A broken MCP server, skill or inbox function leaves the version live. The agent finds the error of a server or a function in `status/`. A fault that only a long conversation shows, such as a model with too small a context, fails the turn that meets it and is not rolled back.
+- **It takes one short model call**, which counts as [usage](/guides/usage) of a session with that config, and it keeps the sandbox awake until it is over.
+
+## The setup script
+
+`environment.setup` names a script that prepares a new sandbox: it installs tools, clones repositories, or writes files outside the directory. Paddock runs it once in each new sandbox, as the sandbox user and in the workspace, before the first turn, for at most 15 minutes, and the sandbox stays awake until the script has ended. It sees the variables of `config.env` and the agent's secrets.
+
+```bash setup.sh
+#!/bin/sh
+set -e
+git config --global user.name "Acme Maintainer"
+git config --global user.email "maintainer@acme.example"
+```
+
+An agent that commits to other repositories needs the git identity that this script sets. Paddock sets one only for `~/.paddock`, and anywhere else `git commit` fails with `Author identity unknown`.
+
+A script that fails does not keep the agent from working. The log records `agent.setup.failed` with the script's message, and the agent finds it in `status/agent.json`. A commit that changes the script does not run it: the next sandbox does, or the agent runs it itself.
+
+## What the agent sees of itself
+
+Paddock keeps files in `status/` up to date, and the agent reads them with the tools it has, such as `jq` and `grep`. You can read them too, with the [files API](/guides/files):
+
+| File | Holds |
+| --- | --- |
+| `status/agent.json` | The live and the last good version, whether self-changes are on, the template and its newest version, the models it can use, MCP servers with their errors, the names of the secrets that have a value and the hosts each is bound to, the result of the setup script, and the tokens used today and this month |
+| `status/sessions/<id>.json` | What a session is doing, what woke it, how its last turn ended, and its background tasks |
+| `status/inbox/<entry>.json` | An inbox entry: its address or its next run, and its waiting and failed events |
+| `status/inbox/<entry>/000003.json` | One event: the request, and every run with its error, output, response and messages |
+
+The files follow what happens within about a second. An MCP server is `unknown` in `status/agent.json` until a session has run with its present configuration.
+
+## SDK pages
+
+- [Commits](/server-sdk/agents/commits)
+- [Agent config](/server-sdk/agents/config)
+- [Inbox entries and events](/server-sdk/inbox/entries-and-events)
+- [List, get, update, and delete agents](/server-sdk/agents/list-get-delete)

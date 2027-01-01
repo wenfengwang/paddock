@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: Apache-2.0
+
+// The questions a harness asks a person and their answers.
+syntax = "proto3";
+
+package paddock.core.v1;
+
+import "paddock/options.proto";
+
+// Question is one question a harness asks a person. id is unique within its
+// request; the answers are keyed by it.
+message Question {
+  string id = 1;
+  optional string header = 2;
+  string prompt = 3;
+  repeated QuestionOption options = 4; // empty for a question answered only with text
+  bool multi_select = 5;
+  bool free_text = 6; // a typed answer is allowed, beside or instead of the options
+}
+
+message QuestionOption {
+  string id = 1; // unique within its question
+  string label = 2;
+  optional string description = 3;
+}
+
+// QuestionAnswer is the answer to one question. The empty answer, with no
+// option and no text, means the question was not answered; a dismissal or a
+// timeout gives it to every question.
+message QuestionAnswer {
+  repeated string option_ids = 1; // at most one unless the question is multi_select
+  optional string text = 2 [(paddock.omit_unset) = true]; // only when the question allows free_text
+}
+
+message QuestionAnswerMap {
+  map<string, QuestionAnswer> values = 1;
+}

@@ -1,0 +1,43 @@
+name: Go
+description: Installs the Go version of go.mod and restores the build and module caches that a push to main saved.
+inputs:
+  cache:
+    description: Which of the caches this job uses
+    required: true
+outputs:
+  cache-path:
+    description: The directories of the cache
+    value: ${{ steps.key.outputs.path }}
+  cache-key:
+    description: The key to save the cache under
+    value: ${{ steps.key.outputs.key }}
+  cache-hit:
+    description: Whether the cache of this very key was restored
+    value: ${{ steps.restore.outputs.cache-hit }}
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v6
+      with:
+        go-version-file: go.mod
+        cache: false
+    - id: key
+      shell: bash
+      env:
+        PREFIX: go-${{ inputs.cache }}-${{ runner.os }}-${{ runner.arch }}-
+        SUMS: ${{ hashFiles('go.mod', '**/go.sum') }}
+      run: |
+        set -euo pipefail
+        {
+          echo "path<<EOF"
+          go env GOCACHE GOMODCACHE
+          echo "EOF"
+          echo "prefix=$PREFIX"
+          echo "key=$PREFIX$SUMS-$(date -u +%G-%V)"
+        } >>"$GITHUB_OUTPUT"
+    - id: restore
+      uses: actions/cache/restore@v4
+      with:
+        path: ${{ steps.key.outputs.path }}
+        key: ${{ steps.key.outputs.key }}
+        restore-keys: ${{ steps.key.outputs.prefix }}

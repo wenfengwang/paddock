@@ -1,0 +1,1 @@
+{"id":"msg_01JEXAMPLERES","kind":"assistant.tool_result","tool":"shell","output":"ok","isError":false,"report":{"exitCode":0},"replyTo":{"turnId":"trn_01JEXAMPLE","messageId":"msg_01JEXAMPLECALL"},"metadata":{}}

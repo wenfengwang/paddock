@@ -1,0 +1,118 @@
+name: release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: ./.github/workflows/ci.yml
+
+  e2e-local:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: The pinned harness CLIs
+        run: scripts/e2e-harnesses.sh
+      - name: make e2e-local
+        env:
+          OPENAI_API_KEY: ${{ secrets.E2E_OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ secrets.E2E_OPENAI_BASE_URL }}
+          PADDOCK_E2E_KEEP: ${{ runner.temp }}/e2e-local-evidence
+        run: env -u GOFLAGS -u PADDOCK_E2E_HARNESS scripts/e2e-local.sh
+      - if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-local-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/e2e-local-evidence
+          retention-days: 14
+
+  e2e-matrix:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Prepare Go dependencies for offline fidelity
+        run: CGO_ENABLED=0 go list -deps -test ./internal/models >/dev/null
+      - name: Offline translation fidelity
+        run: ./scripts/e2e-fidelity.sh
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: The pinned harness CLIs
+        run: scripts/e2e-harnesses.sh
+      - name: make e2e-matrix
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.E2E_ANTHROPIC_API_KEY }}
+          ANTHROPIC_BASE_URL: ${{ secrets.E2E_ANTHROPIC_BASE_URL }}
+          OPENAI_API_KEY: ${{ secrets.E2E_OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ secrets.E2E_OPENAI_BASE_URL }}
+          GEMINI_API_KEY: ${{ secrets.E2E_GEMINI_API_KEY }}
+          PADDOCK_E2E_MATRIX_OUT: ${{ runner.temp }}/e2e-matrix-evidence
+        run: >-
+          env -u GOFLAGS -u PADDOCK_E2E_MATRIX_ROWS -u PADDOCK_E2E_MATRIX_SWITCH_ROWS
+          -u PADDOCK_E2E_MATRIX_CASES scripts/e2e-matrix.sh
+      - if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-matrix-attempt-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/e2e-matrix-evidence
+          retention-days: 14
+
+  device:
+    uses: ./.github/workflows/rn-device.yml
+
+  npm:
+    needs: [ci, e2e-local, e2e-matrix, device]
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      id-token: write
+    uses: ./.github/workflows/release-npm.yml
+    secrets: inherit
+
+  images:
+    needs: [ci, e2e-local, e2e-matrix, device]
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/release-images.yml
+    secrets: inherit
+
+  go:
+    needs: [ci, e2e-local, e2e-matrix, device]
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/release-go.yml
+    secrets: inherit
+
+  cli:
+    needs: [ci, e2e-local, e2e-matrix, device]
+    if: github.event_name == 'push'
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release-cli.yml
+    secrets: inherit
