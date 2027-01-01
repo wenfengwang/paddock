@@ -185,13 +185,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities as described in [
 
 [LICENSE](LICENSE) has the exact terms. The Paddock name and logo are covered by the [trademark policy](TRADEMARK.md).
 
-## Star History
-
-<a href="https://star-history.com/#wenfengwang/paddock&Date">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=wenfengwang/paddock&type=Date&theme=dark">
-    <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=wenfengwang/paddock&type=Date" width="600">
-  </picture>
-</a>
-
 ⭐ **Like where this is going? [Star Paddock on GitHub](https://github.com/wenfengwang/paddock)**: it is the fastest way to follow each release and to tell us what to build next.
