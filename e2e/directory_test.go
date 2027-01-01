@@ -7,7 +7,6 @@ package e2e
 import (
 	"fmt"
 	"net/http"
-	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -62,8 +61,8 @@ func TestDirectory(t *testing.T) {
 				l.fatalf("a deploy that succeeded went to the sessions %v", told)
 			}
 			checkLocalUsage(t, l, h)
-			if os.Getenv("PADDOCK_E2E_LOCAL_MODEL") != "" {
-				l.missingModel(told[0], opened)
+			if local() {
+				l.missingModel("paddock-missing-"+h.localProvider(), told[0], opened)
 			}
 		})
 	}
@@ -106,10 +105,10 @@ func (l *agentLog) instructions() string {
 
 // missingModel commits a model that scripts/e2e-local.sh offers and its vendor does not have. The next message is
 // answered all the same, on the version before.
-func (l *agentLog) missingModel(session string, good paddock.AgentCommit) {
+func (l *agentLog) missingModel(name, session string, good paddock.AgentCommit) {
 	l.t.Helper()
 	before := l.live(agentdir.FileName)
-	after := regexp.MustCompile(`(?m)^( +model:).*$`).ReplaceAllString(before, "$1 paddock-missing")
+	after := regexp.MustCompile(`(?m)^( +model:).*$`).ReplaceAllString(before, "$1 "+name)
 	broken, err := l.c.Agent(l.id).Commits.Create(ctxFor(l.t, callTimeout), paddock.CreateCommitRequest{Message: paddock.Ptr("Try another model"), Files: map[string]*string{agentdir.FileName: &after}})
 	if err != nil {
 		l.fatalf("commit a model that does not exist: %v", err)

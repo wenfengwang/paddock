@@ -55,9 +55,18 @@ func TestHarnessSelection(t *testing.T) {
 	}
 }
 
+func local() bool { return os.Getenv("PADDOCK_E2E_LOCAL_OPENAI_MODEL") != "" }
+
+func (h harness) localProvider() string {
+	if h.name == "claude-code" {
+		return "anthropic"
+	}
+	return "openai"
+}
+
 func (h harness) modelFor() string {
-	if m := os.Getenv("PADDOCK_E2E_LOCAL_MODEL"); m != "" {
-		return m
+	if local() {
+		return os.Getenv("PADDOCK_E2E_LOCAL_" + strings.ToUpper(h.localProvider()) + "_MODEL")
 	}
 	if m := os.Getenv("PADDOCK_E2E_MODEL_" + strings.ToUpper(strings.ReplaceAll(h.name, "-", "_"))); m != "" {
 		return m
@@ -69,7 +78,7 @@ const instructions = "You are an agent in paddock's end-to-end test. Do exactly 
 
 func modelConfig(harness, model string) string {
 	config := "model: " + model
-	if harness == "claude-code" && os.Getenv("PADDOCK_E2E_LOCAL_MODEL") != "" {
+	if harness == "claude-code" && local() {
 		config += "\n  small_model: " + model
 	}
 	return config
@@ -77,10 +86,10 @@ func modelConfig(harness, model string) string {
 
 func checkLocalUsage(t *testing.T, l *agentLog, h harness) {
 	t.Helper()
-	model := os.Getenv("PADDOCK_E2E_LOCAL_MODEL")
-	if model == "" {
+	if !local() {
 		return
 	}
+	provider, model := h.localProvider(), h.modelFor()
 	ctx := ctxFor(t, callTimeout)
 	for {
 		u, err := l.c.Agent(l.id).Usage(ctx, paddock.UsageQuery{Group: []paddock.UsageGroup{paddock.UsageGroupProvider, paddock.UsageGroupModel, paddock.UsageGroupMode}})
@@ -91,8 +100,8 @@ func checkLocalUsage(t *testing.T, l *agentLog, h harness) {
 		if len(calls) > 0 {
 			for _, m := range calls {
 				t.Logf("%s usage: %s/%s, %d calls, tokens %+v", l.label, *m.Provider, *m.Model, m.Requests, m.Usage)
-				if *m.Provider != "openai" || *m.Model != model || m.Requests <= m.Errors {
-					t.Fatalf("want successful OpenAI requests for %s, got %+v", model, m)
+				if *m.Provider != provider || *m.Model != model || m.Requests <= m.Errors {
+					t.Fatalf("want successful requests for %s/%s, got %+v", provider, model, m)
 				}
 				if h.name == "native" && m.Mode != nil {
 					t.Fatalf("native usage mode = %q, want standard", *m.Mode)
@@ -107,18 +116,23 @@ func checkLocalUsage(t *testing.T, l *agentLog, h harness) {
 	}
 }
 
-func TestLocalReleaseModel(t *testing.T) {
-	data, err := os.ReadFile("release-model.txt")
+func TestLocalReleaseModels(t *testing.T) {
+	data, err := os.ReadFile("release-models.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	model := strings.TrimSpace(string(data))
-	if model == "" {
-		t.Fatal("empty release model")
+	models := strings.Fields(string(data))
+	if len(models) != 2 {
+		t.Fatalf("release models %q, want a Claude model and an OpenAI model", models)
 	}
-	t.Setenv("PADDOCK_E2E_LOCAL_MODEL", model)
+	t.Setenv("PADDOCK_E2E_LOCAL_ANTHROPIC_MODEL", models[0])
+	t.Setenv("PADDOCK_E2E_LOCAL_OPENAI_MODEL", models[1])
 	for _, h := range harnesses {
 		t.Setenv("PADDOCK_E2E_MODEL_"+strings.ToUpper(strings.ReplaceAll(h.name, "-", "_")), "other")
+		model := models[1]
+		if h.name == "claude-code" {
+			model = models[0]
+		}
 		doc := featureDoc("features", h.name, h.modelFor())
 		d, problems, err := agentdir.Read(agentdir.Map(map[string][]byte{agentdir.FileName: []byte(doc)}))
 		if err != nil || len(problems) > 0 {

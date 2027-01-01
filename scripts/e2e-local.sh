@@ -6,16 +6,13 @@ set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 
-if [[ -z "${OPENAI_API_KEY:-}" ]]; then
-  echo "e2e-local: set OPENAI_API_KEY" >&2
-  exit 1
-fi
-model="$(<e2e/release-model.txt)"
-if [[ -z "$model" || "$model" == *[[:space:],]* ]]; then
-  echo "e2e-local: e2e/release-model.txt must name one OpenAI model" >&2
-  exit 1
-fi
-unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_CUSTOM_HEADERS GEMINI_API_KEY
+for var in ANTHROPIC_API_KEY OPENAI_API_KEY; do
+  [[ -n "${!var:-}" ]] || {
+    echo "e2e-local: set $var" >&2
+    exit 1
+  }
+done
+{ read -r claude && read -r gpt; } <e2e/release-models.txt
 
 work="$(mktemp -d)"
 server=""
@@ -42,8 +39,9 @@ ln -s "$harnesses" "$work/home/harnesses"
 port="${PADDOCK_E2E_PORT:-18680}"
 grpc_port="${PADDOCK_E2E_GRPC_PORT:-19680}"
 config="$work/home/paddock-server.yaml"
-ANTHROPIC_BASE_URL=http://127.0.0.1:1 PADDOCK_ANTHROPIC_MODELS="paddock-unknown" PADDOCK_OPENAI_MODELS="$model, paddock-missing" \
+PADDOCK_ANTHROPIC_MODELS="$claude, paddock-missing-anthropic, paddock-unknown" PADDOCK_OPENAI_MODELS="$gpt, paddock-missing-openai" \
   scripts/server-config.sh "$config" "$port" "$grpc_port" "${PADDOCK_E2E_POSTGRES_PORT:-15432}"
+unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL ANTHROPIC_CUSTOM_HEADERS OPENAI_API_KEY OPENAI_BASE_URL
 PADDOCK_DAEMON_BIN="$work/bin/paddockd" \
   "$work/bin/paddock" server run --home "$work/home" >"$work/server.out" 2>&1 &
 server=$!
@@ -58,8 +56,8 @@ done
 key="$(sed -n 's/.*deployment_secret: "\([^"]*\)".*/\1/p' "$config")"
 
 status=0
-env -u OPENAI_API_KEY PADDOCK_E2E=1 PADDOCK_INGRESS_URL="http://127.0.0.1:$port" PADDOCK_CREDENTIAL="$key" \
-  PADDOCK_E2E_LOCAL_MODEL="$model" \
+PADDOCK_E2E=1 PADDOCK_INGRESS_URL="http://127.0.0.1:$port" PADDOCK_CREDENTIAL="$key" \
+  PADDOCK_E2E_LOCAL_ANTHROPIC_MODEL="$claude" PADDOCK_E2E_LOCAL_OPENAI_MODEL="$gpt" \
   go test -tags e2e -count=1 -v -timeout 45m ./e2e/ "$@" || status=$?
 if [[ "$status" -ne 0 ]]; then
   echo "== the server's log" >&2

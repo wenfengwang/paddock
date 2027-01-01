@@ -123,7 +123,7 @@ func checkLowEffort(l *agentLog, session, harness, model, wantError string) {
 
 func TestFeatures(t *testing.T) {
 	s := setup(t)
-	if os.Getenv("PADDOCK_E2E_LOCAL_MODEL") != "" {
+	if local() {
 		const model = "paddock-unknown"
 		for harness, want := range map[string]string{
 			"claude-code": "claudeadapter: model " + model + " does not offer effort low: unsupported reasoning effort",

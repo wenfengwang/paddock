@@ -5,12 +5,9 @@
 package e2e
 
 import (
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"image/color"
-	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -21,7 +18,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/tidwall/gjson"
 	"go.paddockai.dev/paddock"
 
 	root "github.com/wenfengwang/paddock"
@@ -29,76 +25,27 @@ import (
 
 type row struct {
 	harness string
-	models  []string
+	model   string
 }
 
-func (r row) model() string { return r.models[0] }
-
-func (r row) name() string { return r.harness + "@" + strings.Join(r.models, ">") }
+func (r row) name() string { return r.harness + "@" + r.model }
 
 func (r row) checksLowEffort() bool {
-	return r.model() == "claude-sonnet-5-5" && (r.harness == "claude-code" || r.harness == "pi")
+	return r.model == "claude-sonnet-5-5" && (r.harness == "claude-code" || r.harness == "pi")
 }
 
 func vendorOf(model string) string {
-	switch {
-	case strings.HasPrefix(model, "claude-"):
+	if strings.HasPrefix(model, "claude-") {
 		return "anthropic"
-	case strings.HasPrefix(model, "gemini-"):
-		return "gemini"
 	}
 	return "openai"
 }
 
-func translated(harness, model string) bool {
-	switch harness {
-	case "claude-code":
-		return vendorOf(model) != "anthropic"
-	case "codex":
-		return vendorOf(model) != "openai"
-	}
-	return vendorOf(model) == "gemini"
-}
-
-type difference int
-
-const (
-	noRetryOn429 difference = iota
-	noReasoningState
-)
-
-// section9 holds the differences of spec 811 section 9 that change what the
-// matrix asserts, each with the harness and the vendor it names.
-var section9 = map[difference]struct{ harness, vendor string }{
-	noRetryOn429:     {"pi", "gemini"},
-	noReasoningState: {"codex", "anthropic"},
-}
-
-func differs(d difference, harness, model string) bool {
-	w := section9[d]
-	return w.harness == harness && w.vendor == vendorOf(model)
-}
-
 var matrixRows = []row{
-	{"claude-code", []string{"claude-sonnet-5-5"}},
-	{"claude-code", []string{"gpt-5.5"}},
-	{"claude-code", []string{"gemini-4-hydrogen"}},
-	{"claude-code", []string{"gemini-4-carbon"}},
-	{"codex", []string{"gpt-5.5"}},
-	{"codex", []string{"claude-opus-5-5"}},
-	{"codex", []string{"gemini-4-hydrogen"}},
-	{"codex", []string{"gemini-4-carbon"}},
-	{"pi", []string{"claude-sonnet-5-5"}},
-	{"pi", []string{"gpt-5.5"}},
-	{"pi", []string{"gemini-4-hydrogen"}},
-}
-
-var switchRows = []row{
-	{"claude-code", []string{"claude-sonnet-5-5", "gpt-5.5", "claude-sonnet-5-5"}},
-	{"claude-code", []string{"claude-sonnet-5-5", "gemini-4-hydrogen", "claude-sonnet-5-5"}},
-	{"codex", []string{"gpt-5.5", "claude-opus-5-5", "gpt-5.5"}},
-	{"codex", []string{"gpt-5.5", "gemini-4-hydrogen", "gpt-5.5"}},
-	{"pi", []string{"claude-sonnet-5-5", "gemini-4-hydrogen", "claude-sonnet-5-5"}},
+	{"claude-code", "claude-sonnet-5-5"},
+	{"codex", "gpt-5.5"},
+	{"pi", "claude-sonnet-5-5"},
+	{"pi", "gpt-5.5"},
 }
 
 func parseRows(spec string) []row {
@@ -106,7 +53,7 @@ func parseRows(spec string) []row {
 	for _, f := range strings.Split(spec, ",") {
 		h, m, ok := strings.Cut(strings.TrimSpace(f), "@")
 		if ok {
-			out = append(out, row{h, strings.Split(m, ">")})
+			out = append(out, row{h, m})
 		}
 	}
 	return out
@@ -198,7 +145,7 @@ func (m *matrix) finish(path string) error {
 func setupMatrix(t *testing.T) *matrix {
 	t.Helper()
 	if os.Getenv("PADDOCK_E2E_MATRIX") != "1" {
-		t.Skip("the cross-protocol smoke matrix spends real money; run scripts/e2e-matrix.sh")
+		t.Skip("the smoke matrix spends real money; run scripts/e2e-matrix.sh")
 	}
 	s := setup(t)
 	matrixOnce.Do(func() {
@@ -208,7 +155,7 @@ func setupMatrix(t *testing.T) *matrix {
 			return
 		}
 		vendors := map[string]*url.URL{}
-		for vendor, env := range map[string]string{"anthropic": "PADDOCK_E2E_MATRIX_ANTHROPIC_URL", "openai": "PADDOCK_E2E_MATRIX_OPENAI_URL", "gemini": "PADDOCK_E2E_MATRIX_GEMINI_URL"} {
+		for vendor, env := range map[string]string{"anthropic": "PADDOCK_E2E_MATRIX_ANTHROPIC_URL", "openai": "PADDOCK_E2E_MATRIX_OPENAI_URL"} {
 			u, err := url.Parse(os.Getenv(env))
 			if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || (u.Path != "" && u.Path != "/") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 				matrixErr = fmt.Errorf("%s: expected a vendor origin", env)
@@ -270,13 +217,10 @@ type caseRun struct {
 	*rowRun
 	t      *attemptT
 	l      *agentLog
-	name   string
 	label  string
 	mark   int
-	model  string
 	outage *exchange
 	notes  []string
-	effort *paddock.LayerConfigInputEffort
 }
 
 func (c *caseRun) note(format string, args ...any) {
@@ -296,7 +240,7 @@ func (c *caseRun) premise(ok bool, what string) {
 	runtime.Goexit()
 }
 
-func TestCrossProtocolHarnessVersions(t *testing.T) {
+func TestMatrixHarnessVersions(t *testing.T) {
 	m := setupMatrix(t)
 	l := createAgent(t, m.s, "versions", nil)
 	var pinned map[string]string
@@ -317,7 +261,7 @@ func TestCrossProtocolHarnessVersions(t *testing.T) {
 	}
 }
 
-func TestCrossProtocolMatrix(t *testing.T) {
+func TestSmokeMatrix(t *testing.T) {
 	m := setupMatrix(t)
 	rows := matrixRows
 	if v := os.Getenv("PADDOCK_E2E_MATRIX_ROWS"); v != "" {
@@ -331,38 +275,14 @@ func TestCrossProtocolMatrix(t *testing.T) {
 	}
 }
 
-func TestCrossProtocolSwitch(t *testing.T) {
-	m := setupMatrix(t)
-	rows := switchRows
-	if v := os.Getenv("PADDOCK_E2E_MATRIX_SWITCH_ROWS"); v != "" {
-		rows = parseRows(v)
-	}
-	for _, rw := range rows {
-		t.Run(rw.name(), func(t *testing.T) {
-			r := &rowRun{m: m, row: rw}
-			r.run(t, []matrixCase{{"switch", (*caseRun).modelSwitch}})
-		})
-	}
-}
-
 func (r *rowRun) cases() []matrixCase {
-	h, model := r.row.harness, r.row.model()
+	h := r.row.harness
 	cs := []matrixCase{{"coding", (*caseRun).coding}, {"parallel", (*caseRun).parallel}}
 	if h != "pi" {
 		cs = append(cs, matrixCase{"subagent", (*caseRun).subagent})
 	}
 	if h == "claude-code" {
 		cs = append(cs, matrixCase{"image", (*caseRun).image})
-	}
-	if h == "codex" && vendorOf(model) == "anthropic" {
-		cs = append(cs, matrixCase{"long-output", (*caseRun).longOutput}, matrixCase{"reasoning", (*caseRun).reasoning})
-	}
-	if translated(h, model) {
-		on429 := (*caseRun).retry429
-		if differs(noRetryOn429, h, model) {
-			on429 = (*caseRun).fail429
-		}
-		cs = append(cs, matrixCase{"retry-429", on429}, matrixCase{"error-400", (*caseRun).error400})
 	}
 	return cs
 }
@@ -439,10 +359,8 @@ func (r *rowRun) runCase(t *testing.T, mc matrixCase) {
 		res.Notes = append(res.Notes, why)
 		t.Skip("UNVERIFIED: " + why)
 	}
-	for _, model := range r.row.models {
-		if why := r.m.unavailable[model]; why != "" {
-			unverified("circuit open: " + why)
-		}
+	if why := r.m.unavailable[r.row.model]; why != "" {
+		unverified("circuit open: " + why)
 	}
 	misses := 0
 	var paused *exchange
@@ -477,7 +395,7 @@ func (r *rowRun) attempt(t *testing.T, mc matrixCase, n int) (*caseRun, outcome)
 	at := &attemptT{TB: t}
 	label := fmt.Sprintf("%s/%s/%d", r.row.name(), mc.name, n)
 	r.m.relay.reset()
-	c := &caseRun{rowRun: r, t: at, name: mc.name, label: label, model: r.row.model(), mark: r.m.relay.setLabel(label)}
+	c := &caseRun{rowRun: r, t: at, label: label, mark: r.m.relay.setLabel(label)}
 	at.do(func() {
 		c.l = createAgent(at, r.m.s, label, nil)
 		mc.fn(c)
@@ -486,11 +404,6 @@ func (r *rowRun) attempt(t *testing.T, mc matrixCase, n int) (*caseRun, outcome)
 	if c.l != nil {
 		at.do(c.checkUsage)
 	}
-	if check := recordChecks[mc.name]; check != nil {
-		for _, f := range check(c.modelCalls()) {
-			at.Error(f)
-		}
-	}
 	return c, c.assess()
 }
 
@@ -498,28 +411,24 @@ func (c *caseRun) assess() outcome {
 	at := c.t
 	o := outcome{outage: c.outage}
 	vs := c.vendorCalls()
-	o.fidelity = judge(append(c.harnessCalls(), vs...), c.row.harness)
+	o.fidelity = judge(append(c.harnessCalls(), vs...))
 	for _, f := range o.fidelity {
 		at.Error(f)
 	}
-	var expectedRejection bool
 	for _, e := range vs {
-		if !slices.Contains(c.row.models, e.Model) || e.Vendor != vendorOf(e.Model) {
+		if e.Model != c.row.model || e.Vendor != vendorOf(e.Model) {
 			at.Errorf("unexpected vendor call %d: %s/%s", e.Seq, e.Vendor, e.Model)
 		}
 		switch {
 		case e.Injected == "" && e.Status/100 == 2:
 			a := e.answer()
 			o.live = o.live || (a.done && a.errType == "" && a.errMsg == "" && !countsTokens(e.Path))
-		case e.Injected == "400" && e.Status == 400 && c.name == "error-400":
-		case e.Injected == "429" && e.Status == 429 && c.name == "retry-429":
-			expectedRejection = differs(noRetryOn429, c.row.harness, e.Model)
 		case (e.Injected == "" || e.Injected == injectedBreaker) && availabilityError(e):
 		default:
 			at.Errorf("unexpected vendor response %d: %s HTTP %d (injected %q)", e.Seq, e.Vendor, e.Status, e.Injected)
 		}
 	}
-	if !o.live && !expectedRejection && o.outage == nil && !at.Failed() {
+	if !o.live && o.outage == nil && !at.Failed() {
 		at.Error("no successful live model call")
 	}
 	at.cleanup()
@@ -612,14 +521,14 @@ func (c *caseRun) session(cwd string, files map[string]string) string {
 			c.t.Fatalf("write %s: %v", name, err)
 		}
 	}
-	cfg := &paddock.LayerConfigInput{Model: paddock.Ptr(c.row.model()), Effort: c.effort, PermissionMode: paddock.Ptr(paddock.LayerConfigInputPermissionModeBypass)}
+	cfg := &paddock.LayerConfigInput{Model: paddock.Ptr(c.row.model), PermissionMode: paddock.Ptr(paddock.LayerConfigInputPermissionModeBypass)}
 	if c.row.harness == "claude-code" {
-		cfg.SmallModel = paddock.Ptr(c.row.model())
+		cfg.SmallModel = paddock.Ptr(c.row.model)
 	}
 	res, err := c.l.c.Agent(c.l.id).Sessions.Create(ctxFor(c.t, callTimeout), paddock.CreateSessionRequest{
 		Harness: paddock.Ptr(c.row.harness), Cwd: paddock.Ptr(cwd), Config: cfg})
 	if err != nil {
-		c.t.Fatalf("create a %s session on %s: %v", c.row.harness, c.row.model(), err)
+		c.t.Fatalf("create a %s session on %s: %v", c.row.harness, c.row.model, err)
 	}
 	return res.Session.ID
 }
@@ -640,7 +549,7 @@ func (c *caseRun) requireCompleted(turn string, mark int) {
 		return
 	}
 	if d.Outcome == paddock.SessionTurnEndedDataOutcomeFailed && deref(d.Reason) == string(paddock.ErrorTypeModelUnavailable) && e.SessionID != nil {
-		c.outage = matchingOutage(c.harnessCalls(), c.modelCalls(), c.row.harness, c.model, *e.SessionID, mark)
+		c.outage = matchingOutage(c.harnessCalls(), c.modelCalls(), c.row.model, *e.SessionID, mark)
 		if c.outage != nil {
 			runtime.Goexit()
 		}
@@ -648,7 +557,7 @@ func (c *caseRun) requireCompleted(turn string, mark int) {
 	c.t.Fatalf("turn %s ended %s (reason %s, error %s)", turn, d.Outcome, deref(d.Reason), said(d.Error))
 }
 
-func matchingOutage(hs, vs []*exchange, harness, model, session string, mark int) *exchange {
+func matchingOutage(hs, vs []*exchange, model, session string, mark int) *exchange {
 	var last *exchange
 	for _, v := range vs {
 		if v.Seq > mark && v.Injected != injectedBreaker && (last == nil || v.Seq > last.Seq) {
@@ -661,7 +570,7 @@ func matchingOutage(hs, vs []*exchange, harness, model, session string, mark int
 	if last.Model != model || last.Vendor != vendorOf(model) || !availabilityError(last) {
 		return nil
 	}
-	pairs, _ := pairCalls(hs, vs, harness)
+	pairs, _ := pairCalls(hs, vs)
 	for _, pair := range pairs {
 		h := pair[0]
 		if pair[1] == last && h.Seq > mark && h.Session == session && !h.Cancelled && h.Status == last.Status {
@@ -788,14 +697,6 @@ func (c *caseRun) checkUsage() {
 	}
 }
 
-func hitRate(t tokens) (float64, bool) {
-	in := t.Input + t.CacheRead + t.CacheWrite
-	if in == 0 {
-		return 0, false
-	}
-	return float64(t.CacheRead) / float64(in), true
-}
-
 const inventoryPy = `def total_value(items):
     """The value of the stock: each item's price times its quantity."""
     return sum(item["price"] for item in items)
@@ -858,7 +759,7 @@ func (c *caseRun) coding() {
 	code, out := c.exec("coding", "python3 -m unittest -q 2>&1")
 	c.premise(code == 0, "fix the bug in the first turn:\n"+out)
 	if c.row.checksLowEffort() {
-		checkLowEffort(c.l, ses, c.row.harness, c.row.model(), "")
+		checkLowEffort(c.l, ses, c.row.harness, c.row.model, "")
 	}
 	second := "Now add a function cheapest(items) to inventory.py that returns the name of the item with the lowest unit price, the first such item on a tie, and None when there are no items. Add tests for it to test_inventory.py and run `python3 -m unittest -q` until every test passes."
 	if cc {
@@ -874,39 +775,6 @@ func (c *caseRun) coding() {
 	c.settle()
 	calls := c.modelCalls()
 	c.note("%d vendor calls, %d harness calls", len(calls), len(c.harnessCalls()))
-	if vendorOf(c.row.model()) == "gemini" {
-		replayed, _ := signatureReplays(calls)
-		c.note("Gemini's signed calls went back %d times", replayed)
-		c.premise(replayed > 0, "send back a call Gemini signed")
-	}
-	if c.row.harness == "codex" && vendorOf(c.row.model()) == "anthropic" {
-		var sum tokens
-		for _, e := range calls {
-			sum.add(e.answer().usage)
-		}
-		rate, _ := hitRate(sum)
-		c.note("cache hit: %.1f%% of %d input tokens", 100*rate, sum.Input+sum.CacheRead+sum.CacheWrite)
-		if rate < 0.7 {
-			c.t.Errorf("Codex on Claude read %.1f%% of the coding case's input from the cache, want about 85%%", 100*rate)
-		}
-	}
-}
-
-func (c *caseRun) reasoning() {
-	c.effort = paddock.Ptr(paddock.LayerConfigInputEffortHigh)
-	ses := c.session("reasoning", nil)
-	turn := c.turn(ses, "A train leaves at 09:47 and arrives at 13:12 the same day. How long is the trip? Work it out step by step, then reply with only the duration as H:MM.")
-	for _, e := range c.modelCalls() {
-		c.note("the vendor request %d asks for thinking %s, output_config %s; its answer holds %d characters of thinking", e.Seq, gjson.GetBytes(e.reqBody, "thinking").Raw, gjson.GetBytes(e.reqBody, "output_config").Raw, len(e.answer().reasoning))
-	}
-	for _, e := range c.l.all(is(paddock.EventTypeSessionConfigApplied, ses)) {
-		if refused, _ := applied(c.l, e, "effort"); refused != nil {
-			c.note("the session's effort high was refused: %s", *refused)
-		}
-	}
-	c.note("the session has %d reasoning messages", len(c.l.messages(turn, paddock.MessageKindAssistantReason)))
-	reply := c.l.reply(turn)
-	c.premise(strings.Contains(reply, "3:25"), fmt.Sprintf("reply 3:25: %q", truncate(reply, 200)))
 }
 
 func (c *caseRun) parallel() {
@@ -967,246 +835,8 @@ func (c *caseRun) image() {
 	c.premise(strings.Contains(reply, "green"), fmt.Sprintf("name the green of the image: %q", reply))
 }
 
-func (c *caseRun) longOutput() {
-	ses := c.session("long", nil)
-	turn := c.turn(ses, "Without using any tool, reply with the 700 lines `row 1 of the long answer` through `row 700 of the long answer`, one per line, in order, every one of them written out, and nothing else.")
-	most := int64(0)
-	for _, e := range c.modelCalls() {
-		if u := e.answer().usage; u.Output > most {
-			most = u.Output
-			c.note("the longest answer: %d output tokens, stop reason %s, requested max_tokens %s", u.Output, e.stopReason(), gjson.GetBytes(e.reqBody, "max_tokens").Raw)
-		}
-	}
-	reply := c.l.reply(turn)
-	c.premise(most > 4096 && strings.Contains(reply, "row 700 of the long answer"), fmt.Sprintf("write all 700 lines in one answer: %d output tokens, the reply ends %q", most, truncate(reply[max(0, len(reply)-200):], 200)))
-}
-
-func marker(kind string) string {
-	b := make([]byte, 4)
-	rand.Read(b)
-	return "e2e-" + kind + "-" + hex.EncodeToString(b)
-}
-
-func vendorFault(vendor, model string, status int, mark string) (*fault, string) {
-	h := http.Header{"Content-Type": {"application/json"}}
-	var body, msg string
-	switch {
-	case vendor == "anthropic" && status == 429:
-		h.Set("Retry-After", "2")
-		h.Set("X-Should-Retry", "true")
-		msg = "This request would exceed the rate limit for your organization of 50 requests per minute. For details, refer to: https://docs.claude.com/en/api/rate-limits. " + mark
-		body = fmt.Sprintf(`{"type":"error","error":{"type":"rate_limit_error","message":%q},"request_id":"req_011e2e"}`, msg)
-	case vendor == "anthropic":
-		msg = "messages.0.content.0.text: " + mark + " is not a valid value"
-		body = fmt.Sprintf(`{"type":"error","error":{"type":"invalid_request_error","message":%q},"request_id":"req_011e2e"}`, msg)
-	case vendor == "openai" && status == 429:
-		h.Set("X-Ratelimit-Limit-Requests", "500")
-		h.Set("X-Ratelimit-Remaining-Requests", "0")
-		h.Set("X-Ratelimit-Reset-Requests", "2s")
-		msg = "Rate limit reached for " + model + " in organization org-e2e on requests per min (RPM): Limit 500, Used 500, Requested 1. Please try again in 2s. " + mark
-		body = fmt.Sprintf(`{"error":{"message":%q,"type":"requests","param":null,"code":"rate_limit_exceeded"}}`, msg)
-	case vendor == "openai":
-		msg = "Invalid value for 'input': " + mark + "."
-		body = fmt.Sprintf(`{"error":{"message":%q,"type":"invalid_request_error","param":"input","code":"invalid_value"}}`, msg)
-	case status == 429:
-		msg = "You exceeded your current quota, please check your plan and billing details. For more information on this error, head to: https://ai.google.dev/gemini-api/docs/rate-limits. " + mark + "\n* Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_paid_tier_requests, limit: 50, model: " + model + "\nPlease retry in 1.5s."
-		body = fmt.Sprintf(`{"error":{"code":429,"message":%q,"status":"RESOURCE_EXHAUSTED","details":[{"@type":"type.googleapis.com/google.rpc.QuotaFailure","violations":[{"quotaMetric":"generativelanguage.googleapis.com/generate_content_paid_tier_requests","quotaId":"GenerateRequestsPerMinutePerProjectPerModel-PaidTier"}]},{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"1.5s"}]}}`, msg)
-	default:
-		msg = "Invalid JSON payload received. " + mark
-		body = fmt.Sprintf(`{"error":{"code":400,"message":%q,"status":"INVALID_ARGUMENT"}}`, msg)
-	}
-	return &fault{name: fmt.Sprint(status), vendor: vendor, model: model, status: status, header: h, body: body, left: 1}, msg
-}
-
-func (c *caseRun) shown(turn string) string {
-	var b strings.Builder
-	for _, e := range c.l.all(inTurn(paddock.EventTypeSessionErrorRaised, turn)) {
-		d := decode[paddock.SessionErrorRaisedData](c.l, e)
-		fmt.Fprintf(&b, "error %s (retrying %v): %s\n", d.Type, d.Retrying, d.Message)
-	}
-	for _, e := range c.l.all(inTurn(paddock.EventTypeSessionRunEnded, turn)) {
-		fmt.Fprintf(&b, "run ended: %s\n", deref(decode[paddock.SessionRunEndedData](c.l, e).Text))
-	}
-	b.WriteString(c.l.reply(turn))
-	return strings.TrimSpace(b.String())
-}
-
-func (c *caseRun) firstWith(status int) *exchange {
-	for _, e := range c.harnessCalls() {
-		if e.Status == status {
-			return e
-		}
-	}
-	return nil
-}
-
-func (c *caseRun) checkShown(shown, mark, msg string) {
-	if !strings.Contains(shown, mark) {
-		c.t.Errorf("the session does not show the vendor's text %q", msg)
-	}
-	for _, s := range internals {
-		if strings.Contains(strings.ToLower(shown), s) {
-			c.t.Errorf("the session shows %q", s)
-		}
-	}
-}
-
-func (c *caseRun) turnOn429(mark string) (string, string, *paddock.SessionTurnEndedData, *exchange) {
-	f, msg := vendorFault(vendorOf(c.row.model()), c.row.model(), 429, mark)
-	c.m.relay.arm(f)
-	defer c.m.relay.disarm(f)
-	ses := c.session("retry", nil)
-	r := c.l.send(sessionTarget{ID: &ses}, "Reply with only the word: pong.")
-	turn := c.l.turnOf(r.MessageID, 0)
-	_, ended := c.l.ended(turn, turnTimeout)
-	if left := c.m.relay.disarm(f); left != 0 {
-		c.t.Fatalf("the harness never made a call the 429 applies to")
-	}
-	limited := c.firstWith(429)
-	if limited == nil {
-		c.t.Fatalf("the harness never received the 429")
-	}
-	return turn, msg, ended, limited
-}
-
-func (c *caseRun) retry429() {
-	turn, _, ended, limited := c.turnOn429(marker("429"))
-	retried := false
-	for _, e := range c.harnessCalls() {
-		if e.Seq > limited.Seq && e.Status == 200 {
-			retried = true
-		}
-	}
-	c.note("turn %s ended %s; the harness retried: %v; the session shows: %s", turn, ended.Outcome, retried, truncate(c.shown(turn), 600))
-	c.requireCompleted(turn, limited.Seq)
-	if !retried {
-		c.t.Errorf("the harness did not retry after the 429")
-	}
-	c.finalText(turn)
-	reply := strings.ToLower(c.l.reply(turn))
-	c.premise(strings.Contains(reply, "pong"), fmt.Sprintf("reply pong after the retry: %q", reply))
-}
-
-func (c *caseRun) fail429() {
-	mark := marker("429")
-	turn, msg, ended, _ := c.turnOn429(mark)
-	shown := c.shown(turn)
-	c.note("turn %s ended %s (reason %s); the session shows: %s", turn, ended.Outcome, deref(ended.Reason), truncate(shown, 600))
-	if ended.Outcome != paddock.SessionTurnEndedDataOutcomeFailed {
-		c.t.Errorf("the turn ended %s; spec 811 section 9 says %s fails it on %s's 429", ended.Outcome, c.row.harness, vendorOf(c.row.model()))
-	}
-	c.checkShown(shown, mark, msg)
-}
-
-func (c *caseRun) error400() {
-	vendor := vendorOf(c.row.model())
-	mark := marker("400")
-	f, msg := vendorFault(vendor, c.row.model(), 400, mark)
-	f.left = 50
-	c.m.relay.arm(f)
-	defer c.m.relay.disarm(f)
-	ses := c.session("error", nil)
-	r := c.l.send(sessionTarget{ID: &ses}, "Reply with only the word: pong.")
-	turn := c.l.turnOf(r.MessageID, 0)
-	_, ended := c.l.ended(turn, turnTimeout)
-	if left := c.m.relay.disarm(f); left == 50 {
-		c.t.Fatalf("the harness never made a call the 400 applies to")
-	}
-	tries := 0
-	for _, e := range c.harnessCalls() {
-		if e.Status == 400 {
-			tries++
-		}
-	}
-	shown := c.shown(turn)
-	c.note("the harness sent the call %d times while the vendor answered 400", tries)
-	c.note("turn %s ended %s (reason %s); the session shows: %s", turn, ended.Outcome, deref(ended.Reason), truncate(shown, 600))
-	if tries == 0 {
-		c.t.Fatalf("the harness never received the 400")
-	}
-	c.checkShown(shown, mark, msg)
-	next := c.turn(ses, "Reply with only the word: again.")
-	reply := strings.ToLower(c.l.reply(next))
-	c.premise(strings.Contains(reply, "again"), fmt.Sprintf("reply again after the 400: %q", reply))
-}
-
-func (c *caseRun) setModel(ses, model string) {
-	c.t.Helper()
-	after := lastSeq(c.l)
-	if _, err := c.l.c.Session(ses).Config.Update(ctxFor(c.t, callTimeout), paddock.ConfigPatch{Model: paddock.Set(model)}); err != nil {
-		c.t.Fatalf("switch to %s: %v", model, err)
-	}
-	ap := c.l.wait("config.applied model", after, turnTimeout, is(paddock.EventTypeSessionConfigApplied, ses))
-	if refused, changed := applied(c.l, ap, "model"); !changed || refused != nil {
-		c.t.Fatalf("switch to %s: %s", model, ap.Data)
-	}
-}
-
-func (c *caseRun) modelSwitch() {
-	models := c.row.models
-	ses := c.session("switch", map[string]string{"notes.txt": ""})
-	c.turn(ses, "Remember the codename KESTREL-81. Overwrite the file notes.txt in the current directory so that it holds exactly one line, `step 1`, using your tools. Reply with only: done.")
-	var reply string
-	for i, model := range models[1:] {
-		c.setModel(ses, model)
-		c.model = model
-		c.note("switched to %s", model)
-		step := i + 2
-		text := fmt.Sprintf("Append the line `step %d` to notes.txt with your tools, then read the file with a tool to check it. Reply with only: done.", step)
-		if i == len(models)-2 {
-			text = fmt.Sprintf("Append the line `step %d` to notes.txt with your tools. Then reply with the codename I asked you to remember and the number of lines in notes.txt, as: CODENAME N.", step)
-		}
-		reply = c.l.reply(c.turn(ses, text))
-	}
-	want := ""
-	for i := range models {
-		want += fmt.Sprintf("step %d\n", i+1)
-	}
-	code, out := c.exec("switch", "cat notes.txt")
-	c.premise(code == 0 && strings.TrimSpace(out) == strings.TrimSpace(want), fmt.Sprintf("write notes.txt as asked: %q, want %q", out, want))
-	c.premise(strings.Contains(reply, "KESTREL-81") && strings.Contains(reply, fmt.Sprint(len(models))), fmt.Sprintf("recall the codename and count the lines after switching back: %q", truncate(reply, 200)))
-}
-
-// recordChecks are the checks of a case that read only the relay's record
-// of the vendor calls. They run once the attempt's calls are all recorded,
-// and TestCrossProtocolReplay runs them again on recorded evidence.
-var recordChecks = map[string]func(calls []*exchange) []string{
-	"reasoning":   askedThinking,
-	"long-output": allowedLongOutput,
-	"switch":      no400,
-}
-
-func askedThinking(calls []*exchange) []string {
-	for _, e := range calls {
-		if th := gjson.GetBytes(e.reqBody, "thinking"); th.Exists() && th.Get("type").String() != "disabled" {
-			return nil
-		}
-	}
-	return []string{fmt.Sprintf("the session asks for effort high, and none of the %d vendor requests asks Claude for thinking", len(calls))}
-}
-
-func allowedLongOutput(calls []*exchange) []string {
-	var out []string
-	for _, e := range calls {
-		if limit := gjson.GetBytes(e.reqBody, "max_tokens").Int(); limit <= 4096 {
-			out = append(out, fmt.Sprintf("the vendor request %d has max_tokens %d", e.Seq, limit))
-		}
-	}
-	return out
-}
-
-func no400(calls []*exchange) []string {
-	var out []string
-	for _, e := range calls {
-		if e.Status == 400 {
-			out = append(out, fmt.Sprintf("%s answered 400 to %s: %s", e.Vendor, e.Model, truncate(e.respBody.String(), 400)))
-		}
-	}
-	return out
-}
-
-func TestCrossProtocolVerdict(t *testing.T) {
-	down := &exchange{Vendor: "gemini", Model: "gemini-4-hydrogen", Status: 503, Seq: 7}
+func TestMatrixVerdict(t *testing.T) {
+	down := &exchange{Vendor: "anthropic", Model: "claude-sonnet-5-5", Status: 503, Seq: 7}
 	for _, tc := range []struct {
 		name   string
 		o      outcome
@@ -1222,10 +852,10 @@ func TestCrossProtocolVerdict(t *testing.T) {
 		{"a missed premise retries", outcome{missed: "make several tool calls in one answer"}, 0, nil, stepRetry, "make several tool calls in one answer"},
 		{"the second miss retries", outcome{missed: "start a subagent"}, 1, nil, stepRetry, "start a subagent"},
 		{"the third miss fails", outcome{missed: "start a subagent"}, 2, nil, stepFail, "in 3 attempts the model did not start a subagent"},
-		{"outage pauses", outcome{outage: down}, 0, nil, stepPause, "gemini/gemini-4-hydrogen HTTP 503 (relay call 7, turn model_unavailable)"},
-		{"same outage after pause", outcome{outage: down}, 0, down, stepUnverified, "gemini/gemini-4-hydrogen HTTP 503 (relay call 7, turn model_unavailable) after 5m0s (first HTTP 503, call 7)"},
-		{"different vendor", outcome{outage: down}, 0, &exchange{Vendor: "openai"}, stepFail, "different model unavailable on retry: gemini/gemini-4-hydrogen HTTP 503 (relay call 7, turn model_unavailable)"},
-		{"same vendor, different model", outcome{outage: down}, 0, &exchange{Vendor: "gemini", Model: "gemini-4-carbon"}, stepFail, "different model unavailable on retry: gemini/gemini-4-hydrogen HTTP 503 (relay call 7, turn model_unavailable)"},
+		{"outage pauses", outcome{outage: down}, 0, nil, stepPause, "anthropic/claude-sonnet-5-5 HTTP 503 (relay call 7, turn model_unavailable)"},
+		{"same outage after pause", outcome{outage: down}, 0, down, stepUnverified, "anthropic/claude-sonnet-5-5 HTTP 503 (relay call 7, turn model_unavailable) after 5m0s (first HTTP 503, call 7)"},
+		{"different vendor", outcome{outage: down}, 0, &exchange{Vendor: "openai"}, stepFail, "different model unavailable on retry: anthropic/claude-sonnet-5-5 HTTP 503 (relay call 7, turn model_unavailable)"},
+		{"same vendor, different model", outcome{outage: down}, 0, &exchange{Vendor: "anthropic", Model: "claude-opus-5-5"}, stepFail, "different model unavailable on retry: anthropic/claude-sonnet-5-5 HTTP 503 (relay call 7, turn model_unavailable)"},
 		{"usage failure with outage", outcome{outage: down, failures: []string{"usage differs"}}, 0, down, stepFail, "usage differs"},
 		{"premise with outage", outcome{outage: down, missed: "start a subagent"}, 2, down, stepFail, "start a subagent"},
 		{"recovery", outcome{}, 0, down, stepPass, ""},
@@ -1239,7 +869,7 @@ func TestCrossProtocolVerdict(t *testing.T) {
 	}
 }
 
-func TestCrossProtocolAvailability(t *testing.T) {
+func TestMatrixAvailability(t *testing.T) {
 	const body = `{"error":{"type":"service_unavailable","message":"Unavailable"}}`
 	const model = "claude-sonnet-5-5"
 	response := func(status int, body string) func(h, v *exchange) {
@@ -1309,29 +939,12 @@ func replayTurn(t *testing.T, calls []*exchange, reason string) outcome {
 	at := &attemptT{TB: t}
 	m := &matrix{relay: &relay{seq: len(calls), exchanges: calls}}
 	e := paddock.Event{Type: paddock.EventTypeSessionTurnEnded, Seq: 1, SessionID: paddock.Ptr("s"), TurnID: paddock.Ptr("t"), Data: json.RawMessage(fmt.Sprintf(`{"outcome":"failed","reason":%q}`, reason))}
-	c := &caseRun{rowRun: &rowRun{m: m, row: matrixRows[0]}, model: matrixRows[0].model(), t: at, l: &agentLog{t: at, events: []paddock.Event{e}}, mark: -1}
+	c := &caseRun{rowRun: &rowRun{m: m, row: matrixRows[0]}, t: at, l: &agentLog{t: at, events: []paddock.Event{e}}, mark: -1}
 	at.do(func() { c.requireCompleted("t", 1) })
 	return c.assess()
 }
 
-func TestCrossProtocolInjectedOnly(t *testing.T) {
-	const model = "gemini-4-hydrogen"
-	h := &exchange{Leg: legHarness, Seq: 1, Model: model, Status: 429, Path: "/v1/responses"}
-	v := &exchange{Leg: legVendor, Seq: 2, Model: model, Status: 429, Vendor: "gemini", Injected: "429"}
-	h.respBody.WriteString(`{"error":{"type":"rate_limit_error","message":"limited"}}`)
-	v.respBody.WriteString(`{"error":{"status":"RESOURCE_EXHAUSTED","message":"limited"}}`)
-	m := &matrix{relay: &relay{seq: 2, exchanges: []*exchange{h, v}}}
-	for harness, want := range map[string]step{"codex": stepFail, "pi": stepPass} {
-		r := &rowRun{m: m, row: row{harness, []string{model}}}
-		c := &caseRun{rowRun: r, t: &attemptT{TB: t}, name: "retry-429", model: model}
-		o := c.assess()
-		if got, why := verdict(o, 0, nil); got != want || o.live || len(o.fidelity) != 0 {
-			t.Errorf("%s after only an injected 429: step %d, %s, want %d", harness, got, why, want)
-		}
-	}
-}
-
-func TestCrossProtocolLiveCall(t *testing.T) {
+func TestMatrixLiveCall(t *testing.T) {
 	const model = "gpt-5.5"
 	const item = `data: {"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":"hi"}]}}` + "\n\n"
 	const completed = `data: {"type":"response.completed","response":{"usage":{"input_tokens":1,"output_tokens":1}}}` + "\n\n"
@@ -1354,7 +967,7 @@ func TestCrossProtocolLiveCall(t *testing.T) {
 			h.respBody.WriteString(tc.body)
 			v.respBody.WriteString(tc.body)
 			m := &matrix{relay: &relay{seq: 2, exchanges: []*exchange{h, v}}}
-			c := &caseRun{rowRun: &rowRun{m: m, row: row{"codex", []string{model}}}, t: &attemptT{TB: t}, name: "coding", model: model}
+			c := &caseRun{rowRun: &rowRun{m: m, row: row{"codex", model}}, t: &attemptT{TB: t}}
 			o := c.assess()
 			if got, why := verdict(o, 0, nil); got != tc.want || len(o.fidelity) != 0 {
 				t.Errorf("step %d, %s, want %d", got, why, tc.want)
@@ -1363,20 +976,13 @@ func TestCrossProtocolLiveCall(t *testing.T) {
 	}
 }
 
-func TestCrossProtocolCoverage(t *testing.T) {
+func TestMatrixCoverage(t *testing.T) {
 	m := &matrix{out: t.TempDir(), unavailable: map[string]string{"claude-sonnet-5-5": "anthropic/claude-sonnet-5-5 HTTP 503"}}
 	if m.finish("") == nil {
 		t.Fatal("empty matrix passed")
 	}
-	for _, rw := range []row{matrixRows[0], switchRows[0]} {
-		t.Run(rw.name(), func(t *testing.T) {
-			r := &rowRun{m: m, row: rw}
-			if len(rw.models) == 1 {
-				r.runCase(t, matrixCase{name: "coding"})
-			} else {
-				r.runCase(t, matrixCase{name: "switch"})
-			}
-		})
+	for _, name := range []string{"coding", "image"} {
+		t.Run(name, func(t *testing.T) { (&rowRun{m: m, row: matrixRows[0]}).runCase(t, matrixCase{name: name}) })
 	}
 	if err := m.finish(""); err == nil || !strings.Contains(err.Error(), "2 unverified") {
 		t.Errorf("only unverified cases: %v", err)
@@ -1390,7 +996,7 @@ func TestCrossProtocolCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"UNVERIFIED", "anthropic/claude-sonnet-5-5 HTTP 503", "effort low unverified", switchRows[0].name(), "switch", "codex@gpt-5.5"} {
+	for _, want := range []string{"UNVERIFIED", "anthropic/claude-sonnet-5-5 HTTP 503", "effort low unverified", matrixRows[0].name(), "image", "codex@gpt-5.5"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("missing %q in %s", want, b)
 		}
@@ -1403,17 +1009,17 @@ func TestCrossProtocolCoverage(t *testing.T) {
 	if err := json.Unmarshal(b, &results); err != nil || len(results) != 3 || results[0].Result != "unverified" || results[1].Result != "unverified" || results[2].Result != "pass" {
 		t.Fatalf("matrix evidence: %s, %v", b, err)
 	}
-	m.record(t, caseResult{Row: "codex@claude-opus-5-5", Case: "reasoning", Result: "fail"}, false)
+	m.record(t, caseResult{Row: "codex@gpt-5.5", Case: "parallel", Result: "fail"}, false)
 	if err := m.finish(""); err == nil || !strings.Contains(err.Error(), "1 failed, 2 unverified") {
 		t.Fatalf("product failure alongside missing coverage: %v", err)
 	}
 }
 
-func TestCrossProtocolVerifiedCoverage(t *testing.T) {
+func TestMatrixVerifiedCoverage(t *testing.T) {
 	m := &matrix{out: t.TempDir()}
-	m.record(t, caseResult{Row: "pi@gemini-4-hydrogen", Case: "retry-429", Result: "pass"}, false)
+	m.record(t, caseResult{Row: "pi@claude-sonnet-5-5", Case: "coding", Result: "pass"}, false)
 	if m.finish("") == nil {
-		t.Fatal("only injected coverage passed")
+		t.Fatal("a pass without a live call verified the matrix")
 	}
 	m.record(t, caseResult{Row: "codex@gpt-5.5", Case: "coding", Result: "pass"}, true)
 	if err := m.finish(""); err != nil {
@@ -1422,7 +1028,7 @@ func TestCrossProtocolVerifiedCoverage(t *testing.T) {
 	if m.finish(m.out) == nil {
 		t.Fatal("summary write error ignored")
 	}
-	m.record(t, caseResult{Row: "codex@claude-opus-5-5", Case: "reasoning", Result: "fail"}, false)
+	m.record(t, caseResult{Row: "codex@gpt-5.5", Case: "parallel", Result: "fail"}, false)
 	if m.finish("") == nil {
 		t.Fatal("mixed failure passed")
 	}
