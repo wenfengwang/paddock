@@ -25,7 +25,7 @@ gateway:
 models:
   public_url: http://127.0.0.1:8080/models
   providers:
-    - { name: anthropic, kind: anthropic, api_key: "sk-ant-example" }
+    - { name: anthropic, protocols: [anthropic], api_key: "sk-ant-example" }
   catalog:
     claude-sonnet-5-5: { provider: anthropic, context_window: 1000000 }
 sandbox:
@@ -179,9 +179,9 @@ The services answer CORS themselves, for every origin. Do not add CORS headers i
 | Field of `models.providers` | Required | Meaning |
 | --- | --- | --- |
 | `name` | Yes | 1 to 32 lowercase letters, digits and `-`. Shown in the usage |
-| `kind` | Yes | `anthropic`, `openai` or `gemini` |
+| `protocols` | Yes | The APIs it has, the preferred one first: `anthropic` (Messages), `openai` (Responses) or both. They decide [which harness](/guides/models#which-harness-runs-which-model) runs its models |
 | `api_key` | Yes | The vendor's key |
-| `base_url` | | Another vendor with the same API, without `/v1` or `/v1beta`. The default is the official address |
+| `base_url` | With two protocols | Its address, without `/v1`. With one protocol the default is the official address |
 
 Each key of `models.catalog` is a model id as the vendor writes it. It cannot contain `/` or spaces. A model is offered only when its entry has a `provider`:
 
@@ -192,7 +192,6 @@ Each key of `models.catalog` is a model id as the vendor writes it. It cannot co
 | `max_input_tokens` | The vendor's separate limit for the input, if it has one |
 | `max_output_tokens` | The most tokens of one answer |
 | `non_streaming_max_output_tokens` | A lower limit for answers that are not streamed |
-| `reasoning` | `true` or `false`: whether the model reasons |
 | `efforts` | The effort levels, lowest first: of `none`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` |
 | `default_effort` | The level the vendor uses when none is set; one of `efforts` |
 | `speeds` | Of `standard`, `fast`, `ultrafast` |
@@ -200,6 +199,28 @@ Each key of `models.catalog` is a model id as the vendor writes it. It cannot co
 Every field is optional. The harnesses use the facts, for example to compact a long conversation in time. Leave out what you do not know. An entry without `provider` gives its facts to a project's own provider with the same model. The generated file lists common models in this way: to offer one, add its `provider`.
 
 `models.shutdown_seconds` is the time `paddock models serve` takes at most to finish running calls when it is stopped: 2 to 86,400, by default 20. Give your process manager a longer limit than that.
+
+### A gateway in your network
+
+A provider of this file can be at a private address, so you can run a gateway or a model server of your own next to Paddock. Name the protocols that it has, and bind its models:
+
+```yaml
+models:
+  providers:
+    - { name: gateway, protocols: [openai, anthropic], base_url: "http://gateway.internal:4000", api_key: "…" }
+  catalog:
+    gpt-6.3-astra: { provider: gateway }
+```
+
+`paddock models serve` must reach the address; the sandboxes need not. Link-local addresses, where clouds keep their metadata, are refused. So are private addresses in the providers that projects add.
+
+Starting the server calls no provider. To try the providers of the file, run this where `paddock models serve` runs, or on the machine of your local server with its file:
+
+```bash
+paddock models check --config /etc/paddock/paddock-server.yaml
+```
+
+It holds a short conversation with a tool in each protocol, on a model bound to the provider, and prints what failed.
 
 ### Build a catalog
 

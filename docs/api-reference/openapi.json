@@ -1997,8 +1997,8 @@
         "tags": [
           "Templates"
         ],
-        "summary": "Lists the models of the deployment's model providers and of the project's, which every harness runs",
-        "description": "Lists the models of the deployment's model providers and of the project's, which every harness runs. It needs a deployment credential; a client token reads the same catalog through an agent.",
+        "summary": "Lists the models of the deployment's model providers and of the project's, each with the harnesses that can run it",
+        "description": "Lists the models of the deployment's model providers and of the project's, each with the harnesses that can run it. It needs a deployment credential; a client token reads the same catalog through an agent.",
         "security": [
           {
             "credential": []
@@ -2062,8 +2062,8 @@
         "tags": [
           "Templates"
         ],
-        "summary": "Lists the model catalog of the agent's project: the models of the deployment's model providers and of the project's, which every harness runs",
-        "description": "Lists the model catalog of the agent's project: the models of the deployment's model providers and of the project's, which every harness runs. Any token that reaches the agent reads it.",
+        "summary": "Lists the model catalog of the agent's project: the models of the deployment's model providers and of the project's, each with the harnesses that can run it",
+        "description": "Lists the model catalog of the agent's project: the models of the deployment's model providers and of the project's, each with the harnesses that can run it. Any token that reaches the agent reads it.",
         "parameters": [
           {
             "name": "agentId",
@@ -5577,8 +5577,8 @@
         "tags": [
           "ModelProviders"
         ],
-        "summary": "Verifies the key, then stores the provider",
-        "description": "Verifies the key, then stores the provider. A name the project has is 409 conflict.",
+        "summary": "Tries each protocol of the provider with a short conversation, and stores the provider if all work",
+        "description": "Tries each protocol of the provider with a short conversation, and stores the provider if all work. A name the project has is 409 conflict.",
         "security": [
           {
             "credential": []
@@ -5693,7 +5693,7 @@
           "ModelProviders"
         ],
         "summary": "Changes a model provider",
-        "description": "Changes a model provider. A new key or base URL is verified first. Removing a model that a template version or an agent names is 409 conflict.",
+        "description": "Changes a model provider. A new key, base URL or list of protocols is tried first, as at the creation. Removing a model that a template version or an agent names, or a protocol that its harness needs, is 409 conflict.",
         "security": [
           {
             "credential": []
@@ -5817,8 +5817,8 @@
         "tags": [
           "ModelProviders"
         ],
-        "summary": "Verifies the stored key and records the outcome as the provider's status",
-        "description": "Verifies the stored key and records the outcome as the provider's status.",
+        "summary": "Tries each protocol of the stored provider and records the outcome as its status",
+        "description": "Tries each protocol of the stored provider and records the outcome as its status.",
         "security": [
           {
             "credential": []
@@ -11239,7 +11239,7 @@
         "type": "object",
         "required": [
           "name",
-          "kind",
+          "protocols",
           "apiKey",
           "models"
         ],
@@ -11247,16 +11247,19 @@
           "name": {
             "type": "string"
           },
-          "kind": {
-            "type": "string",
-            "enum": [
-              "anthropic",
-              "openai",
-              "gemini"
-            ]
+          "protocols": {
+            "description": "Protocols are the APIs that the endpoint serves, the preferred one first, each at most once.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "anthropic",
+                "openai"
+              ]
+            }
           },
           "baseUrl": {
-            "description": "BaseUrl is the vendor's https origin URL, without query or fragment and not ending in /v1; left out, the kind's official address.",
+            "description": "BaseUrl is the provider's https origin URL, without query or fragment and not ending in /v1. Left out, it is the protocol's official address; required with two protocols.",
             "type": [
               "string",
               "null"
@@ -11273,7 +11276,7 @@
             }
           },
           "testModel": {
-            "description": "TestModel is the model of a one-token request, when the provider lists no models or is a gemini provider; default the first of models.",
+            "description": "TestModel is the model that the provider is tried with; default the first of models.",
             "type": [
               "string",
               "null"
@@ -14780,7 +14783,7 @@
         }
       },
       "Model": {
-        "description": "Model is a model the project can use, from the deployment's model provider or from one of the project's. Limits, efforts and speeds are vendor facts, not config choices, harness support or account access. Unknown facts are null; an empty list means no such choices.",
+        "description": "Model is a model the project can use, from the deployment's model provider or from one of the project's. Limits, efforts and speeds are vendor facts, not config choices or account access. Unknown facts are null; an empty list means no such choices.",
         "type": "object",
         "required": [
           "name",
@@ -14791,7 +14794,8 @@
           "maxOutputTokens",
           "efforts",
           "defaultEffort",
-          "speeds"
+          "speeds",
+          "harnesses"
         ],
         "properties": {
           "name": {
@@ -14860,6 +14864,13 @@
             "items": {
               "type": "string"
             }
+          },
+          "harnesses": {
+            "description": "Harnesses are those that can run the model, because its provider serves a protocol they speak: claude-code, codex, pi, native, or a harness added later.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },
@@ -14894,7 +14905,7 @@
         "type": "object",
         "required": [
           "name",
-          "kind",
+          "protocols",
           "baseUrl",
           "keyPreview",
           "models",
@@ -14909,17 +14920,19 @@
             "description": "Name is unique in the project and fixed at creation: 1 to 32 of [a-z0-9-].",
             "type": "string"
           },
-          "kind": {
-            "description": "Kind is the provider's API: anthropic is the Messages API, openai the Responses API, gemini the Gemini API. Every harness runs every kind's models.",
-            "type": "string",
-            "enum": [
-              "anthropic",
-              "openai",
-              "gemini"
-            ]
+          "protocols": {
+            "description": "Protocols are the APIs that the provider's endpoint serves, the preferred one first: anthropic is the Messages API, openai the Responses API. They decide which harnesses can run its models.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "anthropic",
+                "openai"
+              ]
+            }
           },
           "baseUrl": {
-            "description": "BaseUrl is the provider's own origin URL. Null for the kind's official address.",
+            "description": "BaseUrl is the provider's own origin URL. Null for the official address of its only protocol.",
             "type": [
               "string",
               "null"
@@ -14936,7 +14949,7 @@
             }
           },
           "status": {
-            "description": "Status is whether the key worked when last seen. Routing ignores it.",
+            "description": "Status is whether the provider worked when last seen. Routing ignores it.",
             "type": "string",
             "enum": [
               "ok",
@@ -15192,6 +15205,34 @@
           }
         }
       },
+      "ProtocolTest": {
+        "description": "ProtocolTest is the outcome of trying one protocol of a model provider.",
+        "type": "object",
+        "required": [
+          "protocol",
+          "ok",
+          "error"
+        ],
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "enum": [
+              "anthropic",
+              "openai"
+            ]
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "error": {
+            "description": "Error is the step that failed and why, in the provider's own words if it answered. Null when ok.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "ProviderModel": {
         "description": "ProviderModel is one model of a model provider. A config names it as provider/id.",
         "type": "object",
@@ -15206,19 +15247,20 @@
         }
       },
       "ProviderTest": {
-        "description": "ProviderTest is the outcome of a verification of a provider's key.",
+        "description": "ProviderTest is the outcome of trying a model provider: in each of its protocols a short conversation with a tool.",
         "type": "object",
         "required": [
           "ok",
           "models",
-          "error"
+          "protocols"
         ],
         "properties": {
           "ok": {
+            "description": "Ok is whether every protocol works.",
             "type": "boolean"
           },
           "models": {
-            "description": "Models are the ids the provider lists, [] when it lists none. Null when the key was checked without a list, as for a gemini provider or a provider whose own base URL serves no model list, and when the check failed.",
+            "description": "Models are the ids that the provider lists. Null when it serves no list.",
             "type": [
               "array",
               "null"
@@ -15227,12 +15269,12 @@
               "type": "string"
             }
           },
-          "error": {
-            "description": "Error is what the provider answered, when not ok.",
-            "type": [
-              "string",
-              "null"
-            ]
+          "protocols": {
+            "description": "Protocols has the outcome of each protocol, in the provider's order.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProtocolTest"
+            }
           }
         }
       },
@@ -20552,7 +20594,7 @@
         }
       },
       "TestProviderRequest": {
-        "description": "TestProviderRequest verifies a stored key.",
+        "description": "TestProviderRequest tries a stored provider.",
         "type": "object",
         "properties": {
           "testModel": {
@@ -22050,7 +22092,7 @@
         }
       },
       "UpdateModelProviderRequest": {
-        "description": "UpdateModelProviderRequest changes a model provider. An unset field keeps its value.",
+        "description": "UpdateModelProviderRequest changes a model provider. An unset field keeps its value. A new key, base URL or list of protocols is tried first.",
         "type": "object",
         "properties": {
           "baseUrl": {
@@ -22068,6 +22110,17 @@
           },
           "testModel": {
             "type": "string"
+          },
+          "protocols": {
+            "description": "Protocols is the whole list. Dropping a protocol that a template version or an agent needs for a model it names is 409 conflict.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "anthropic",
+                "openai"
+              ]
+            }
           }
         }
       },

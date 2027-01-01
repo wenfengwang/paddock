@@ -3,7 +3,7 @@ title: "List models"
 description: "List the models that your agents can use, with their context window, effort levels and speeds, to fill a model picker or set an agent's config."
 ---
 
-List the models to fill a model picker, or to find the name to put in an agent's [config](/guides/configuration). Every model runs on every harness. [Models](/guides/models) explains where they come from.
+List the models to fill a model picker, or to find the name to put in an agent's [config](/guides/configuration). [Models](/guides/models) explains where they come from and which harness runs which.
 
 ## Example
 
@@ -13,7 +13,7 @@ import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
 for await (const m of paddock.project("prj_01h455vb4pex5vsknk084sn02q").models.list()) {
-  console.log(m.name, m.contextWindow, m.efforts, m.speeds);
+  console.log(m.name, m.harnesses, m.efforts, m.speeds);
 }
 for await (const m of paddock.agent("agt_01h455vb4pex5vsknk084sn02q").models()) console.log(m.name);
 ```
@@ -39,7 +39,7 @@ func main() {
 		if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Println(m.Name, m.Efforts, m.Speeds)
+		fmt.Println(m.Name, m.Harnesses, m.Efforts, m.Speeds)
 	}
 	for m, err := range client.Agent("agt_01h455vb4pex5vsknk084sn02q").Models.List(ctx, paddock.ListOptions{}) {
 		if err != nil {
@@ -59,6 +59,7 @@ An agent has the same models as its project. Use the agent's list in a browser, 
 | --- | --- |
 | `name` | The name to set as `model`. A project provider's model is `provider/model` |
 | `provider`, `scope` | Its [model provider](/server-sdk/models/providers), and whether that is the `deployment`'s or the `project`'s |
+| `harnesses` | The harnesses that can run it: `claude-code`, `codex`, `pi` or `native`. Offer a model only for one of them |
 | `contextWindow` | The context window in tokens |
 | `maxInputTokens`, `maxOutputTokens` | The vendor's own limits on input and output, in tokens |
 | `efforts`, `defaultEffort` | The effort levels it has, lowest first, and the one the vendor uses by default |

@@ -40,7 +40,7 @@ Always set `model`. Without it, Codex asks for its own default model, and the tu
 
 ## Models
 
-Codex runs every [model](/guides/models) of your project. OpenAI models run as they are, and Paddock translates the requests for Claude and Gemini models. Codex does not know those models, so it runs them with its default settings for unknown models, and only at `standard` speed.
+Codex runs the [models](/guides/models) of providers with the `openai` protocol: OpenAI models with an OpenAI key, and the models of a [relay or gateway](/guides/models#a-relay-or-a-gateway) that has OpenAI's Responses API. It runs a model that it does not know with its default settings for unknown models.
 
 ## Config
 

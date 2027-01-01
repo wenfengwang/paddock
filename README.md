@@ -90,7 +90,7 @@ You need macOS or Linux, Node.js 22.19 or later, Git 2.38 or later, `jq`, and an
 
 ```bash
 paddock model-providers create anthropic --local \
-  --kind anthropic --models claude-sonnet-5-5 --api-key-env ANTHROPIC_API_KEY
+  --protocols anthropic --models claude-sonnet-5-5 --api-key-env ANTHROPIC_API_KEY
 ```
 
 **3. Create an agent** from the [basic template](examples/basic), or from any directory on GitHub with a `paddock.yaml`:
@@ -145,7 +145,7 @@ What the agent learns about people and projects goes into its [memory](https://d
 - **[Long-running sessions](https://docs.paddockai.dev/guides/agents-and-sessions).** Steer a running turn or queue the next message at any time.
 - **[Webhooks and schedules](https://docs.paddockai.dev/guides/inbox).** A small TypeScript function turns an event into a message for the right session.
 - **[Memory](https://docs.paddockai.dev/patterns/memory).** What one session learns, every later session knows.
-- **Your choice of agent.** [Claude Code](https://docs.paddockai.dev/harnesses/claude-code), [Codex](https://docs.paddockai.dev/harnesses/codex) and [Pi](https://docs.paddockai.dev/harnesses/pi), unmodified, with [models](https://docs.paddockai.dev/guides/models) from Anthropic, OpenAI, Gemini or any compatible API.
+- **Your choice of agent.** [Claude Code](https://docs.paddockai.dev/harnesses/claude-code), [Codex](https://docs.paddockai.dev/harnesses/codex) and [Pi](https://docs.paddockai.dev/harnesses/pi), unmodified, with [models](https://docs.paddockai.dev/guides/models) from Anthropic, OpenAI or any endpoint with one of their APIs.
 - **[Your choice of sandbox](https://docs.paddockai.dev/guides/sandbox-providers).** E2B, InstaBox, or your own machine over SSH.
 - **[Live UI](https://docs.paddockai.dev/frontend-sdk/overview).** Stream sessions to the browser with a client SDK and React hooks.
 
