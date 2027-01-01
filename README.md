@@ -28,7 +28,7 @@ curl -fsSL https://paddockai.dev/install | sh
 paddock server start
 ```
 
-**2. Add your model key.** It stays in the server and is never given to an agent:
+**2. Add your model key.** It is stored on the server:
 
 ```bash
 paddock model-providers create anthropic --local \
