@@ -1,8 +1,8 @@
 {
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
-  "name": "paddock",
-  "description": "Paddock is an open-source platform for building always-on agents that improve themselves, on your infrastructure.",
+  "name": "Paddock",
+  "description": "Paddock is an open-source platform for building self-improving, always-on agents at scale. It runs Claude Code, Codex and Pi, unmodified, with a sandbox and git history for each agent.",
   "colors": {
     "primary": "#002FA7",
     "light": "#4A70FF",
@@ -21,13 +21,34 @@
   "favicon": "/favicon.svg",
   "seo": {
     "metatags": {
-      "canonical": "https://docs.paddockai.dev"
+      "canonical": "https://docs.paddockai.dev",
+      "keywords": "Paddock, self-improving agents, always-on agents, AI agent platform, Claude Code, Codex, Pi, agent sandbox, webhooks, agent SDK, open source"
+    },
+    "indexing": "navigable",
+    "organization": {
+      "name": "Paddock",
+      "url": "https://paddockai.dev",
+      "sameAs": [
+        "https://github.com/wenfengwang/paddock"
+      ]
     }
   },
   "navbar": {
+    "links": [
+      {
+        "label": "Website",
+        "href": "https://paddockai.dev"
+      }
+    ],
     "primary": {
       "type": "github",
       "href": "https://github.com/wenfengwang/paddock"
+    }
+  },
+  "footer": {
+    "socials": {
+      "github": "https://github.com/wenfengwang/paddock",
+      "website": "https://paddockai.dev"
     }
   },
   "navigation": {
@@ -40,7 +61,8 @@
             "pages": [
               "index",
               "quickstart",
-              "concepts"
+              "concepts",
+              "faq"
             ]
           },
           {

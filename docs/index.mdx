@@ -1,13 +1,14 @@
 ---
-title: "Introduction"
-description: "Paddock is an open-source platform for building always-on agents that improve themselves, on your infrastructure."
+title: "Build self-improving, always-on agents at scale"
+sidebarTitle: "Introduction"
+description: "Paddock is an open-source platform for building self-improving, always-on agents at scale, running Claude Code, Codex or Pi with a sandbox and git history each."
 ---
 
-Paddock is an open-source platform for building always-on agents that improve themselves, on your infrastructure. It runs Claude Code, Codex or Pi as a long-lived agent with its own sandbox, memory and git history.
+Paddock is an open-source platform for building self-improving, always-on agents at scale. It runs Claude Code, Codex or Pi, unmodified, as long-lived agents, each with its own sandbox, memory and git history.
 
-- **Wakes on any event.** A GitHub webhook, a Slack message, an alert, a cron schedule or your own backend: anything that can send an HTTP request can wake it.
-- **Works for days.** It sleeps when idle, picks up where it left off, and recovers from crashes without losing a message.
-- **Improves itself.** An agent is a git repository, its `.paddock` folder. It edits its own instructions, skills, tools and triggers there, and commits.
+- **Improves itself.** An agent is a git repository, its `.paddock` folder. It edits its own instructions, skills, tools and triggers there, and commits. Paddock checks each commit, applies it, and takes back a version that does not start.
+- **Always on.** A GitHub webhook, a Slack message, an alert, a cron schedule or your own backend wakes it. It sleeps when idle, works for days, and recovers from crashes without losing a message.
+- **At scale.** Create many agents from versioned templates, drive them from your backend with the SDKs or the HTTP API, and stream their sessions to your own UI.
 
 <Columns cols={2}>
   <Card title="Quickstart" icon="rocket" href="/quickstart">
@@ -57,6 +58,18 @@ for await (const update of paddock.session(session.id).watch()) {
 ```
 
 A browser shows the same session live with the [client SDK and React hooks](/frontend-sdk/overview).
+
+## When to use Paddock
+
+Use Paddock when an agent has to keep working without you at the keyboard, or when your product runs agents for many users.
+
+| Instead of | Paddock gives you |
+| --- | --- |
+| Claude Code or Codex in a terminal on your laptop | The same CLI as a long-lived agent on a server, woken by webhooks and schedules, asleep when idle, and reachable from your app. See [what works differently](/harnesses/claude-code#what-works-differently). |
+| Your own queue, sandboxes and session store around a harness | Messages that queue while the agent works and are safe to retry, a [sandbox provider](/guides/sandbox-providers) of your choice, sessions that survive crashes, and a [live view](/guides/streaming) of each one. |
+| An agent framework that replaces the harness | Claude Code, Codex and Pi as they are, each with its own tools, skills and plugins. Each agent picks its [harness](/harnesses/claude-code) and [model](/guides/models). |
+
+Common questions are answered in the [FAQ](/faq).
 
 ## Where to go next
 
