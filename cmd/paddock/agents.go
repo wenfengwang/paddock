@@ -15,9 +15,11 @@ import (
 )
 
 var agentCommands = []command{
-	cmd("agents create [--template NAME[@N]] [--id agt_...] [--metadata K=V]... [--secret NAME=VALUE]... [--secret-from-env NAME[=VAR]]... "+
+	cmd("agents create [--template NAME[@N] | --url URL] [--id agt_...] [--metadata K=V]... [--secret NAME=VALUE]... [--secret-from-env NAME[=VAR]]... "+
 		"[--secret-host NAME=HOST[:HEADER[:AUTH[:USERNAME]]]]... [--sandbox-provider ID] [--idle-sleep SECONDS] [--self-edit true|false] [--project PROJECT] [--json]",
-		"NAME is created at its latest version; without --template the agent is bare.\n"+
+		"NAME is created at its latest version; without --template or --url the agent is bare.\n"+
+			"URL is a template's directory on GitHub, https://github.com/OWNER/REPO/tree/REF/DIR. It is published to the project\n"+
+			"first, as templates create does, and the agent is made from that version.\n"+
 			"The agent needs a value of every secret its template version lists; a missing one is refused, naming them.\n"+
 			"A secret is a plain environment variable; with --secret-host it is bound to those hosts.\n"+
 			"With --self-edit false the agent cannot change itself: its own commits are refused, and yours take effect.", createAgent, showAgent),
@@ -87,6 +89,9 @@ var agentCommands = []command{
 }
 
 func createAgent(c *call) (*paddock.Agent, error) {
+	if c.has("template") && c.has("url") {
+		return nil, usageError("give --template or --url, not both")
+	}
 	req := paddock.CreateAgentRequest{Template: optional(c.value("template")), ID: optional(c.value("id")), SandboxProvider: c.given("sandbox-provider")}
 	var err error
 	if req.Secrets, err = c.secrets(); err != nil {
@@ -100,6 +105,13 @@ func createAgent(c *call) (*paddock.Agent, error) {
 	}
 	if c.has("self-edit") {
 		req.SelfEdit = paddock.Ptr(c.on("self-edit"))
+	}
+	if c.has("url") {
+		template, err := c.publishURL(c.value("url"))
+		if err != nil {
+			return nil, err
+		}
+		req.Template = &template
 	}
 	return c.in.Agents.Create(c.ctx, req)
 }

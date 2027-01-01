@@ -1,0 +1,6 @@
+name: basic
+description: A general agent to start from
+harness: claude-code
+instructions: AGENTS.md
+config:
+  model: anthropic/claude-sonnet-5-5

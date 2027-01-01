@@ -90,5 +90,6 @@ var flagHelp = map[string]string{
 	"turns":                             "how many of the main thread's latest turns to print: 1 to 50; default 20",
 	"types":                             "only these event types, comma-separated",
 	"url":                               "the deployment's login URL, which serves /device/code and /device/token; default PADDOCK_LOGIN_URL",
+	"agents create --url":               "a template's directory on GitHub, https://github.com/OWNER/REPO/tree/REF/DIR, in place of --template",
 	"yes":                               "stop without asking",
 }

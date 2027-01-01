@@ -159,9 +159,9 @@ func TestLeftOutIsShort(t *testing.T) {
 }
 
 func TestTheExamplesAreWholeTemplates(t *testing.T) {
-	for _, dir := range []string{"../../examples/hello", "../../examples/quickstart/server/agent"} {
+	for _, dir := range []string{"../../examples/basic", "../../examples/hello", "../../examples/quickstart/server/agent"} {
 		var said bytes.Buffer
-		if _, err := (&app{stderr: &said}).packTemplate(dir); err != nil || said.Len() > 0 {
+		if _, err := (&app{stderr: &said}).packTemplate(dir, dir); err != nil || said.Len() > 0 {
 			t.Errorf("%s: %v\n%s", dir, err, said.String())
 		}
 	}
