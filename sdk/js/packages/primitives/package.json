@@ -1,7 +1,25 @@
 {
   "name": "@paddockai/primitives",
   "version": "0.1.0",
-  "description": "The primitives SDK: what the functions in an agent's directory are written with. schedule(), the types of inbox functions and sources, and a fake agent for tests.",
+  "description": "The Paddock primitives SDK: schedule(), the types of an agent's inbox functions and sources, and a fake agent for tests. Paddock is the #1 open-source platform for building self-improving, always-on agents at scale.",
+  "keywords": [
+    "ai-agents",
+    "agents",
+    "self-improving-agents",
+    "always-on-agents",
+    "agent-platform",
+    "claude-code",
+    "codex",
+    "sandbox",
+    "llm",
+    "mcp",
+    "sdk",
+    "schedule",
+    "webhooks",
+    "inbox",
+    "typescript"
+  ],
+  "homepage": "https://docs.paddockai.dev/guides/inbox",
   "license": "Apache-2.0",
   "type": "module",
   "exports": {
@@ -38,5 +56,8 @@
     "type": "git",
     "url": "git+https://github.com/wenfengwang/paddock.git",
     "directory": "sdk/js/packages/primitives"
+  },
+  "bugs": {
+    "url": "https://github.com/wenfengwang/paddock/issues"
   }
 }
