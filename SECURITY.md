@@ -2,7 +2,7 @@
 
 ## Reporting a vulnerability
 
-Please report security vulnerabilities privately to **security@paddockai.dev**, or through GitHub's [private vulnerability reporting](https://github.com/wenfengwang/paddock/security/advisories/new). Do not open a public issue, discussion, or pull request for a vulnerability.
+Please report security vulnerabilities privately through GitHub's [private vulnerability reporting](https://github.com/wenfengwang/paddock/security/advisories/new). Do not open a public issue, discussion, or pull request for a vulnerability.
 
 Include:
 

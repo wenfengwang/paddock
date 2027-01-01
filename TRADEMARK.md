@@ -23,7 +23,3 @@ This policy lets the community talk about and build on Paddock while making sure
 
 - Using the Marks in a way that suggests sponsorship, endorsement, or certification by the Paddock project when there is none.
 - Using the Marks in a way that is misleading, disparaging, or that violates the law.
-
-## Contact
-
-To ask for permission, or to report misuse of the Marks, write to trademark@paddockai.dev.

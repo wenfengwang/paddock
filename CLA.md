@@ -11,7 +11,7 @@ Thank you for contributing to Paddock. This Contributor License Agreement ("Agre
   > I have read the CLA Document and I hereby sign the CLA
 
   The check records your GitHub username, the pull request, and the time, and covers every later contribution you make.
-- **Entities.** If you contribute as part of your work for an employer or another entity that may own your contributions, that entity must also accept Part B. An authorized representative sends cla@paddockai.dev the entity's legal name, address, the representative's name and title, and the GitHub usernames of its authorized contributors. Each of those contributors still signs Part A as above.
+- **Entities.** If you contribute as part of your work for an employer or another entity that may own your contributions, that entity must also accept Part B. An authorized representative opens an issue in this repository with the entity's legal name, address, the representative's name and title, and the GitHub usernames of its authorized contributors. Each of those contributors still signs Part A as above.
 
 ## Part A: Individual Contributor License Agreement
 
@@ -49,6 +49,6 @@ The entity named in its acceptance ("Corporation") accepts and agrees to the fol
 
 4. **Original work and third-party work.** You represent that each Contribution is an original creation of your Authorized Contributors (see Part A section 8 for submissions on behalf of others), and that the representations of Part A sections 6 and 7 hold for your Contributions.
 
-5. **Managing Authorized Contributors.** You are responsible for notifying us at cla@paddockai.dev when any change is required to the list of Authorized Contributors. A contributor removed from the list remains covered for Contributions made while listed.
+5. **Managing Authorized Contributors.** You are responsible for notifying us, in an issue in this repository, when any change is required to the list of Authorized Contributors. A contributor removed from the list remains covered for Contributions made while listed.
 
 6. **Notice of changes.** You agree to notify us of any facts or circumstances of which you become aware that would make these representations inaccurate in any respect.
