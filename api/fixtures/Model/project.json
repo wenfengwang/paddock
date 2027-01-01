@@ -1,1 +1,1 @@
-{"name":"acme/acme-large","provider":"acme","scope":"project","contextWindow":null,"maxInputTokens":null,"maxOutputTokens":null,"efforts":null,"defaultEffort":null,"speeds":null}
+{"name":"acme/acme-large","provider":"acme","scope":"project","contextWindow":null,"maxInputTokens":null,"maxOutputTokens":null,"efforts":null,"defaultEffort":null,"speeds":null,"harnesses":["codex","pi","native"]}

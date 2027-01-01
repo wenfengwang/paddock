@@ -5,7 +5,6 @@ package modelcatalog
 import (
 	_ "embed"
 	"encoding/json"
-	"reflect"
 	"slices"
 	"strings"
 
@@ -51,25 +50,42 @@ func (m Metadata) NonStreamingOutputLimit() int64 {
 	return m.MaxOutputTokens
 }
 
-var kindProtocol = map[string]string{
-	"anthropic": "anthropic",
-	"openai":    "openai",
-	"gemini":    "gemini",
+// harnesses is which protocols each harness speaks.
+var harnesses = []struct {
+	name   string
+	speaks []string
+}{
+	{"claude-code", []string{config.ProtocolAnthropic}},
+	{"codex", []string{config.ProtocolOpenAI}},
+	{"pi", []string{config.ProtocolAnthropic, config.ProtocolOpenAI}},
+	{"native", []string{config.ProtocolOpenAI}},
 }
 
-func KindProtocol(kind string) string { return kindProtocol[kind] }
-
-func PiProtocol(kind string) string {
-	if p := KindProtocol(kind); p != "gemini" {
-		return p
+// Protocol is the one of a provider's protocols that a harness uses, "" for none.
+func Protocol(harness string, served []string) string {
+	for _, h := range harnesses {
+		if i := slices.IndexFunc(served, func(p string) bool { return slices.Contains(h.speaks, p) }); h.name == harness && i >= 0 {
+			return served[i]
+		}
 	}
-	return "openai"
+	return ""
+}
+
+// Harnesses are those that can use a provider with these protocols.
+func Harnesses(served []string) []string {
+	out := []string{}
+	for _, h := range harnesses {
+		if Protocol(h.name, served) != "" {
+			out = append(out, h.name)
+		}
+	}
+	return out
 }
 
 type Provider struct {
-	Name   string
-	Kind   string
-	Models []string
+	Name      string
+	Protocols []string
+	Models    []string
 }
 
 type Deployment struct {
@@ -90,7 +106,7 @@ func FromFile(models config.Models) Deployment {
 	for _, p := range models.Providers {
 		if ids := bound[p.Name]; len(ids) != 0 {
 			d.byName[p.Name] = len(d.providers)
-			d.providers = append(d.providers, Provider{Name: p.Name, Kind: string(p.Kind), Models: ids})
+			d.providers = append(d.providers, Provider{Name: p.Name, Protocols: slices.Clone(p.Protocols), Models: ids})
 		}
 	}
 	return d
@@ -98,14 +114,8 @@ func FromFile(models config.Models) Deployment {
 
 func (m Metadata) clone() Metadata {
 	m.Efforts, m.Speeds = slices.Clone(m.Efforts), slices.Clone(m.Speeds)
-	if m.Reasoning != nil {
-		v := *m.Reasoning
-		m.Reasoning = &v
-	}
 	return m
 }
-
-func (d Deployment) Equal(other Deployment) bool { return reflect.DeepEqual(d, other) }
 
 func (d Deployment) Lookup(id string) (Metadata, bool) {
 	m, ok := d.models[id]
@@ -115,16 +125,16 @@ func (d Deployment) Lookup(id string) (Metadata, bool) {
 func (d Deployment) Providers() []Provider {
 	ps := slices.Clone(d.providers)
 	for i := range ps {
-		ps[i].Models = slices.Clone(ps[i].Models)
+		ps[i].Protocols, ps[i].Models = slices.Clone(ps[i].Protocols), slices.Clone(ps[i].Models)
 	}
 	return ps
 }
 
-func (d Deployment) Route(model string) (name, kind string, ok bool) {
+// Route is the name of the provider that a model is bound to.
+func (d Deployment) Route(model string) (name string, ok bool) {
 	i, ok := d.byName[d.models[model].Provider]
 	if !ok {
-		return "", "", false
+		return "", false
 	}
-	p := d.providers[i]
-	return p.Name, p.Kind, true
+	return d.providers[i].Name, true
 }

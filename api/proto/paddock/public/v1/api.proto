@@ -248,15 +248,17 @@ service Templates {
     option (google.api.http) = {delete: "/v1/projects/{project_id}/templates/{name}/versions/{version}"};
   }
   // ListModels lists the models of the deployment's model providers and of
-  // the project's, which every harness runs. It needs a deployment
-  // credential; a client token reads the same catalog through an agent.
+  // the project's, each with the harnesses that can run it. It needs a
+  // deployment credential; a client token reads the same catalog through an
+  // agent.
   rpc ListModels(ListModelsRequest) returns (ModelPage) {
     option (paddock.route) = {action: "providers.read", sdk: "project.models.list"};
     option (google.api.http) = {get: "/v1/projects/{project_id}/models"};
   }
   // ListAgentModels lists the model catalog of the agent's project: the
-  // models of the deployment's model providers and of the project's, which
-  // every harness runs. Any token that reaches the agent reads it.
+  // models of the deployment's model providers and of the project's, each
+  // with the harnesses that can run it. Any token that reaches the agent
+  // reads it.
   rpc ListAgentModels(ListAgentModelsRequest) returns (ModelPage) {
     option (paddock.route) = {action: "agents.read", grant: "*", sdk: "agent.models.list"};
     option (google.api.http) = {get: "/v1/agents/{agent_id}/models"};
@@ -650,8 +652,9 @@ service ModelProviders {
     option (paddock.route) = {action: "providers.read", sdk: "project.modelProviders.list"};
     option (google.api.http) = {get: "/v1/projects/{project_id}/model-providers"};
   }
-  // CreateModelProvider verifies the key, then stores the provider. A name
-  // the project has is 409 conflict.
+  // CreateModelProvider tries each protocol of the provider with a short
+  // conversation, and stores the provider if all work. A name the project
+  // has is 409 conflict.
   rpc CreateModelProvider(CreateModelProviderProjectRequest) returns (ModelProvider) {
     option (paddock.route) = {action: "providers.write", sdk: "project.modelProviders.create"};
     option (google.api.http) = {
@@ -664,9 +667,10 @@ service ModelProviders {
     option (paddock.route) = {action: "providers.read", sdk: "project.modelProviders.get"};
     option (google.api.http) = {get: "/v1/projects/{project_id}/model-providers/{name}"};
   }
-  // UpdateModelProvider changes a model provider. A new key or base URL is
-  // verified first. Removing a model that a template version or an agent
-  // names is 409 conflict.
+  // UpdateModelProvider changes a model provider. A new key, base URL or
+  // list of protocols is tried first, as at the creation. Removing a model
+  // that a template version or an agent names, or a protocol that its
+  // harness needs, is 409 conflict.
   rpc UpdateModelProvider(UpdateModelProviderProjectRequest) returns (ModelProvider) {
     option (paddock.route) = {action: "providers.write", sdk: "project.modelProviders.update"};
     option (google.api.http) = {
@@ -680,8 +684,8 @@ service ModelProviders {
     option (paddock.route) = {action: "providers.write", sdk: "project.modelProviders.delete"};
     option (google.api.http) = {delete: "/v1/projects/{project_id}/model-providers/{name}"};
   }
-  // TestModelProvider verifies the stored key and records the outcome as
-  // the provider's status.
+  // TestModelProvider tries each protocol of the stored provider and
+  // records the outcome as its status.
   rpc TestModelProvider(TestModelProviderRequest) returns (ProviderTest) {
     option (paddock.route) = {optional_body: true, action: "providers.write", sdk: "project.modelProviders.test"};
     option (google.api.http) = {

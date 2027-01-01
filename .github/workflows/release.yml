@@ -36,6 +36,8 @@ jobs:
         run: scripts/e2e-harnesses.sh
       - name: make e2e-local
         env:
+          ANTHROPIC_API_KEY: ${{ secrets.E2E_ANTHROPIC_API_KEY }}
+          ANTHROPIC_BASE_URL: ${{ secrets.E2E_ANTHROPIC_BASE_URL }}
           OPENAI_API_KEY: ${{ secrets.E2E_OPENAI_API_KEY }}
           OPENAI_BASE_URL: ${{ secrets.E2E_OPENAI_BASE_URL }}
           PADDOCK_E2E_KEEP: ${{ runner.temp }}/e2e-local-evidence
@@ -57,10 +59,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: false
-      - name: Prepare Go dependencies for offline fidelity
-        run: CGO_ENABLED=0 go list -deps -test ./internal/models >/dev/null
-      - name: Offline translation fidelity
-        run: ./scripts/e2e-fidelity.sh
       - uses: actions/setup-node@v5
         with:
           node-version: 24
@@ -72,10 +70,9 @@ jobs:
           ANTHROPIC_BASE_URL: ${{ secrets.E2E_ANTHROPIC_BASE_URL }}
           OPENAI_API_KEY: ${{ secrets.E2E_OPENAI_API_KEY }}
           OPENAI_BASE_URL: ${{ secrets.E2E_OPENAI_BASE_URL }}
-          GEMINI_API_KEY: ${{ secrets.E2E_GEMINI_API_KEY }}
           PADDOCK_E2E_MATRIX_OUT: ${{ runner.temp }}/e2e-matrix-evidence
         run: >-
-          env -u GOFLAGS -u PADDOCK_E2E_MATRIX_ROWS -u PADDOCK_E2E_MATRIX_SWITCH_ROWS
+          env -u GOFLAGS -u PADDOCK_E2E_MATRIX_ROWS
           -u PADDOCK_E2E_MATRIX_CASES scripts/e2e-matrix.sh
       - if: always()
         continue-on-error: true

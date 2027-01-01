@@ -238,11 +238,11 @@ func TestModelOnEveryStart(t *testing.T) {
 		e.writeTranscript("sess-1", `{"type":"user","uuid":"u1","message":{"role":"user","content":"hi"}}`)
 		e.process(nil, fakeharness.Invocation{})
 		sess := "sess-1"
-		a := e.openWith(adapter.Launch{}, adapter.Options{Conversation: &sess}, &corev1.Config{Model: ptr("gemini-4-hydrogen")})
+		a := e.openWith(adapter.Launch{}, adapter.Options{Conversation: &sess}, &corev1.Config{Model: ptr("gpt-6.3-astra")})
 		a.runs()
 		args := e.state.Info(t, 1).Args
-		if flag(args, "--model") != "gemini-4-hydrogen" || flag(args, "--resume") != "sess-1" {
-			t.Errorf("args %q: want --model gemini-4-hydrogen --resume sess-1", args)
+		if flag(args, "--model") != "gpt-6.3-astra" || flag(args, "--resume") != "sess-1" {
+			t.Errorf("args %q: want --model gpt-6.3-astra --resume sess-1", args)
 		}
 	})
 }
@@ -1342,10 +1342,10 @@ func checkLaunchLimits(t *testing.T, e *env, process int, window, output string,
 func TestModelEndpointLimits(t *testing.T) {
 	e := newEnv(t)
 	changes := []struct{ model, window, output string }{
-		{"g/gemini-4-carbon", "1048576", "32768"},
+		{"g/gpt-large", "1048576", "32768"},
 		{"small", "64000", "4096"},
 		{"house", "", ""},
-		{"claude-opus-5-5", "", "128000"},
+		{"claude-opus-5-5", "700000", "128000"},
 		{"gpt-5.5", "1050000", "128000"},
 		{"unlisted", "", ""},
 	}
@@ -1356,12 +1356,12 @@ func TestModelEndpointLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := e.openWith(adapter.Launch{Model: &adapter.ModelEndpoint{BaseURL: "http://models.local", Token: "t", Models: map[string]adapter.ModelInfo{
-		"claude-opus-5-5":   {Protocol: "anthropic", ContextWindow: 1_000_000, MaxInputTokens: 700_000, MaxOutputTokens: 128_000},
-		"gpt-5.5":           {Protocol: "openai", ContextWindow: 1_050_000, MaxOutputTokens: 128_000},
-		"g/gemini-4-carbon": {Protocol: "gemini", ContextWindow: 1_048_576, MaxOutputTokens: 32_768},
-		"small":             {Protocol: "openai", ContextWindow: 64_000, MaxInputTokens: 90_000, MaxOutputTokens: 4_096},
-		"house":             {Protocol: "openai"},
-		"bad":               {Protocol: "gemini", ContextWindow: 1_048_576, MaxOutputTokens: 32_768},
+		"claude-opus-5-5": {Protocol: "anthropic", ContextWindow: 1_000_000, MaxInputTokens: 700_000, MaxOutputTokens: 128_000},
+		"gpt-5.5":         {Protocol: "anthropic", ContextWindow: 1_050_000, MaxOutputTokens: 128_000},
+		"g/gpt-large":     {Protocol: "anthropic", ContextWindow: 1_048_576, MaxOutputTokens: 32_768},
+		"small":           {Protocol: "anthropic", ContextWindow: 64_000, MaxInputTokens: 90_000, MaxOutputTokens: 4_096},
+		"house":           {Protocol: "anthropic"},
+		"bad":             {Protocol: "anthropic", ContextWindow: 1_048_576, MaxOutputTokens: 32_768},
 	}}}, adapter.Options{}, &corev1.Config{Model: ptr("unlisted")})
 	a.runs()
 	checkLaunchLimits(t, e, 1, "", "", false)
@@ -1382,7 +1382,7 @@ func TestModelEndpointLimits(t *testing.T) {
 	for _, r := range requests(received(t, e, 1), "set_model") {
 		models = append(models, r["model"].(string))
 	}
-	if want := []string{"g/gemini-4-carbon", "small", "house", "claude-opus-5-5", "gpt-5.5", "unlisted", "bad"}; !slices.Equal(models, want) {
+	if want := []string{"g/gpt-large", "small", "house", "claude-opus-5-5", "gpt-5.5", "unlisted", "bad"}; !slices.Equal(models, want) {
 		t.Errorf("the models set are %q, want %q", models, want)
 	}
 	var want map[string]any
@@ -1412,8 +1412,8 @@ func TestModelEndpointLimitsOnResumeAndRestart(t *testing.T) {
 	}
 	stale()
 	a := e.openWith(adapter.Launch{Model: &adapter.ModelEndpoint{BaseURL: "http://models.local", Token: "t", Models: map[string]adapter.ModelInfo{
-		"large": {Protocol: "gemini", ContextWindow: 1_048_576, MaxOutputTokens: 32_768},
-		"small": {Protocol: "openai", ContextWindow: 160_000, MaxInputTokens: 128_000, MaxOutputTokens: 8_192},
+		"large": {Protocol: "anthropic", ContextWindow: 1_048_576, MaxOutputTokens: 32_768},
+		"small": {Protocol: "anthropic", ContextWindow: 160_000, MaxInputTokens: 128_000, MaxOutputTokens: 8_192},
 	}}}, adapter.Options{Conversation: &sess}, &corev1.Config{Model: ptr("unlisted")})
 	p := a.runs()
 	checkLaunchLimits(t, e, 1, "", "", false)
@@ -1435,9 +1435,9 @@ func TestIndependentInputLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := e.openWith(adapter.Launch{Model: &adapter.ModelEndpoint{BaseURL: "http://models.local", Token: "private-token", Models: map[string]adapter.ModelInfo{
-		"A":   {Protocol: "openai", ContextWindow: 1_050_000, MaxInputTokens: 922_000, MaxOutputTokens: 128_000},
-		"B":   {Protocol: "openai", MaxInputTokens: 64_000, MaxOutputTokens: 4_096},
-		"bad": {Protocol: "openai", MaxInputTokens: 64_000, MaxOutputTokens: 4_096},
+		"A":   {Protocol: "anthropic", ContextWindow: 1_050_000, MaxInputTokens: 922_000, MaxOutputTokens: 128_000},
+		"B":   {Protocol: "anthropic", MaxInputTokens: 64_000, MaxOutputTokens: 4_096},
+		"bad": {Protocol: "anthropic", MaxInputTokens: 64_000, MaxOutputTokens: 4_096},
 	}}}, adapter.Options{Probe: true}, &corev1.Config{Model: ptr("A")})
 	a.runs()
 	checkLaunchLimits(t, e, 1, "922000", "128000", true)

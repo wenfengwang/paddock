@@ -5,9 +5,11 @@ package publicapi
 import (
 	"bytes"
 	"errors"
+	"io/fs"
 	"mime/multipart"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -33,6 +35,45 @@ func apiDB(t *testing.T) *pgxpool.Pool {
 	return pool
 }
 
+func TestProvidersGetProtocols(t *testing.T) {
+	ctx, pool := t.Context(), pgtest.Pool(t)
+	before := fstest.MapFS{}
+	files, err := fs.Glob(apimigrations.FS(), "*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range files {
+		if name < "0011" {
+			body, err := fs.ReadFile(apimigrations.FS(), name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			before[name] = &fstest.MapFile{Data: body}
+		}
+	}
+	if err := migrate.Apply(ctx, pool, apimigrations.Service, before); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO api_projects (id, name, created_at) VALUES ('prj_1', 'p', now());
+INSERT INTO api_things (kind, project_id, id, doc) VALUES
+  ('model provider', 'prj_1', 'a', '{"name":"a","kind":"anthropic"}'),
+  ('model provider', 'prj_1', 'g', '{"name":"g","kind":"gemini"}'),
+  ('model provider', 'prj_1', 'o', '{"name":"o","kind":"openai"}'),
+  ('sandbox provider', 'prj_1', 's', '{"name":"s","kind":"gemini"}')`); err != nil {
+		t.Fatal(err)
+	}
+	if err := migrate.Apply(ctx, pool, apimigrations.Service, apimigrations.FS()); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(id || ' ' || coalesce(doc->>'protocols', doc->>'kind'), ', ' ORDER BY id) FROM api_things`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := `a ["anthropic"], o ["openai"], s gemini`; got != want {
+		t.Errorf("after the migration: %s, want %s", got, want)
+	}
+}
+
 func TestCheckModelsUnused(t *testing.T) {
 	ctx, pool := t.Context(), apiDB(t)
 	if _, err := pool.Exec(ctx, `INSERT INTO api_projects (id, name, created_at) VALUES ('prj_1', 'p', now())`); err != nil {
@@ -45,30 +86,35 @@ func TestCheckModelsUnused(t *testing.T) {
 	}
 
 	for _, tc := range []struct {
-		names    []string
+		gone     []string
+		kept     []string
+		lost     []string
 		inUse    string
 		template string
 	}{
-		{[]string{"big"}, "model big is in use by template ", "main@1"},
-		{[]string{"tiny"}, "model tiny is in use by template small@1", "small@1"},
-		{[]string{"other"}, "", ""},
+		{[]string{"big"}, nil, nil, "model big is in use by template ", "main@1"},
+		{[]string{"tiny"}, nil, nil, "model tiny is in use by template small@1", "small@1"},
+		{[]string{"other"}, nil, nil, "", ""},
+		{nil, []string{"other", "tiny"}, []string{"claude-code", "pi"}, "model tiny is in use by template small@1", "small@1"},
+		{nil, []string{"big", "tiny"}, []string{"codex"}, "", ""},
+		{nil, []string{"big"}, nil, "", ""},
 	} {
 		tx, err := pool.Begin(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		err = (&Service{}).checkModelsUnused(ctx, tx, "prj_1", tc.names)
+		err = (&Service{}).checkModelsUnused(ctx, tx, "prj_1", tc.gone, tc.kept, tc.lost)
 		tx.Rollback(ctx)
 		if tc.inUse == "" {
 			if err != nil {
-				t.Errorf("%v: %v, want nil", tc.names, err)
+				t.Errorf("%+v: %v, want nil", tc, err)
 			}
 			continue
 		}
 		var apiErr *apierror.Error
 		if !errors.As(err, &apiErr) || apiErr.Reason != "model_in_use" || !strings.HasPrefix(apiErr.Message, tc.inUse) ||
 			apiErr.Details.GetTemplate() != tc.template {
-			t.Errorf("%v: %v, want model_in_use %q", tc.names, err, tc.inUse)
+			t.Errorf("%+v: %v, want model_in_use %q", tc, err, tc.inUse)
 		}
 	}
 }
@@ -98,7 +144,7 @@ func (e *forkEnv) untilWaiting(n int) {
 func TestPublishingHoldsTheModelProviders(t *testing.T) {
 	e := newForkEnv(t)
 	now := corejson.FormatTime(time.Now())
-	acme := &publicv1.ModelProvider{Name: "acme", Kind: "openai", KeyPreview: "k", Models: []*publicv1.ProviderModel{{Id: "m1"}}, Status: "ok",
+	acme := &publicv1.ModelProvider{Name: "acme", Protocols: []string{"openai"}, KeyPreview: "k", Models: []*publicv1.ProviderModel{{Id: "m1"}}, Status: "ok",
 		StatusChangedAt: now, CreatedAt: now, UpdatedAt: now}
 	if err := modelproviders.Providers.Add(e.ctx, e.db, e.project, acme.Name, acme, []byte{0}); err != nil {
 		t.Fatal(err)

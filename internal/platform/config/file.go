@@ -89,13 +89,10 @@ type Models struct {
 	Catalog         []Model         `json:"catalog"`
 }
 
-// ModelProviderKind is the vendor protocol of a model provider (675 §5.2).
-type ModelProviderKind string
-
+// The protocols of model providers (675 §5.2).
 const (
-	ModelAnthropic ModelProviderKind = "anthropic"
-	ModelOpenAI    ModelProviderKind = "openai"
-	ModelGemini    ModelProviderKind = "gemini"
+	ProtocolAnthropic = "anthropic"
+	ProtocolOpenAI    = "openai"
 )
 
 type Model struct {
@@ -105,7 +102,6 @@ type Model struct {
 	MaxInputTokens              int64    `json:"max_input_tokens"`
 	MaxOutputTokens             int64    `json:"max_output_tokens"`
 	NonStreamingMaxOutputTokens int64    `json:"non_streaming_max_output_tokens"`
-	Reasoning                   *bool    `json:"reasoning"`
 	Efforts                     []string `json:"efforts"`
 	DefaultEffort               string   `json:"default_effort"`
 	Speeds                      []string `json:"speeds"`
@@ -113,12 +109,13 @@ type Model struct {
 
 type ModelProvider struct {
 	// Name is 1 to 32 of [a-z0-9-], unique within models.providers.
-	Name string            `json:"name"`
-	Kind ModelProviderKind `json:"kind"`
+	Name string `json:"name"`
+	// Protocols is what the endpoint serves, the preferred one first.
+	Protocols []string `json:"protocols"`
 	// APIKey is the vendor's API key.
 	APIKey Secret `json:"api_key"`
-	// BaseURL is the vendor's origin URL: the kind's official address
-	// unless the file sets one. It never ends in / or /v1.
+	// BaseURL is the vendor's origin URL: the official address of a single
+	// protocol unless the file sets one. It never ends in / or /v1.
 	BaseURL string `json:"base_url"`
 }
 

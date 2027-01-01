@@ -70,10 +70,10 @@ func check(value any, roles Role, ps *Problems) {
 		{server && url && has("database.embedded"), "database.embedded", "database.url and database.embedded are both set; set database.url for an external PostgreSQL or database.embedded for the embedded one, not both"},
 		{server && !url && !has("database.embedded.port"), "database.embedded.port", "required when database.url is not set"},
 		{server && !url && !has("database.embedded.password"), "database.embedded.password", "required when database.url is not set"},
-		{!server && has("server"), "server", "only paddock server reads it"},
-		{!server && has("database.embedded"), "database.embedded", "only paddock server reads it"},
+		{roles != 0 && !server && has("server"), "server", "only paddock server reads it"},
+		{roles != 0 && !server && has("database.embedded"), "database.embedded", "only paddock server reads it"},
 		{!server && roles != 0 && !url, "database.url", "required"},
-		{roles&RoleRuntime == 0 && has("sandbox"), "sandbox", "only the runtime reads it; list sandbox instances in the runtime's file"},
+		{roles != 0 && roles&RoleRuntime == 0 && has("sandbox"), "sandbox", "only the runtime reads it; list sandbox instances in the runtime's file"},
 	}
 	for _, r := range rules {
 		if r.broken {
@@ -92,12 +92,6 @@ func check(value any, roles Role, ps *Problems) {
 	}
 
 	models, _ := lookup(value, "models", "providers").([]any)
-	for i, p := range models {
-		base, _ := lookup(p, "base_url").(string)
-		if lookup(p, "kind") == string(ModelGemini) && strings.HasSuffix(strings.TrimRight(base, "/"), "/v1beta") {
-			ps.add(fmt.Sprintf("models.providers[%d].base_url", i), "must be the vendor's origin URL, without /v1beta, which paddock adds")
-		}
-	}
 	checkCatalog(lookup(value, "models", "catalog"), checkNames("models.providers", models, ps), ps)
 
 	sandboxes, _ := lookup(value, "sandbox", "providers").([]any)
@@ -105,7 +99,7 @@ func check(value any, roles Role, ps *Problems) {
 	isDefault := func(p any) bool { return lookup(p, "default") == true }
 	first := slices.IndexFunc(sandboxes, isDefault)
 	for i, p := range sandboxes {
-		if lookup(p, "kind") == string(SandboxLocal) && !server {
+		if lookup(p, "kind") == string(SandboxLocal) && roles != 0 && !server {
 			ps.add(fmt.Sprintf("sandbox.providers[%d].kind", i), "local is only run by paddock server")
 		}
 		if isDefault(p) && i != first {

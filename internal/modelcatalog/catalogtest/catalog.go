@@ -21,7 +21,7 @@ func Models(t testing.TB, providers ...modelcatalog.Provider) config.Models {
 	}
 	var out config.Models
 	for _, p := range providers {
-		out.Providers = append(out.Providers, config.ModelProvider{Name: p.Name, Kind: config.ModelProviderKind(p.Kind)})
+		out.Providers = append(out.Providers, config.ModelProvider{Name: p.Name, Protocols: p.Protocols})
 		for _, id := range p.Models {
 			m := facts[id]
 			m.ID, m.Provider = id, p.Name

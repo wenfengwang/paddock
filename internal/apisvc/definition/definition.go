@@ -16,26 +16,46 @@ import (
 
 const maxNamed = 20
 
-func Problems(ctx context.Context, q registry.Querier, deployment modelcatalog.Deployment, project string,
+// Problems says which of the models the harness cannot run, or, without a
+// harness, which no provider offers.
+func Problems(ctx context.Context, q registry.Querier, deployment modelcatalog.Deployment, project, harness string,
 	models []string) ([]string, error) {
-	catalog, err := available(ctx, q, deployment, project)
+	served, err := available(ctx, q, deployment, project)
 	if err != nil {
 		return nil, err
 	}
+	var usable []string
+	for _, m := range served {
+		if harness == "" || modelcatalog.Protocol(harness, m.protocols) != "" {
+			usable = append(usable, m.name)
+		}
+	}
 	var problems []string
-	for i, m := range models {
-		if !slices.Contains(catalog, m) && !slices.Contains(models[:i], m) {
-			problems = append(problems, unavailable(m, catalog))
+	for i, name := range models {
+		if slices.Contains(usable, name) || slices.Contains(models[:i], name) {
+			continue
+		}
+		if at := slices.IndexFunc(served, func(m model) bool { return m.name == name }); at >= 0 {
+			problems = append(problems, fmt.Sprintf("%s cannot run on %s: its provider serves only %s", name, harness, strings.Join(served[at].protocols, ", ")))
+		} else {
+			problems = append(problems, unavailable(name, usable))
 		}
 	}
 	return problems, nil
 }
 
+type model struct {
+	name      string
+	protocols []string
+}
+
 func available(ctx context.Context, q registry.Querier, deployment modelcatalog.Deployment,
-	project string) ([]string, error) {
-	var names []string
+	project string) ([]model, error) {
+	var served []model
 	for _, p := range deployment.Providers() {
-		names = append(names, p.Models...)
+		for _, id := range p.Models {
+			served = append(served, model{id, p.Protocols})
+		}
 	}
 	providers, _, err := modelproviders.Providers.List(ctx, q, project, "", 0)
 	if err != nil {
@@ -43,10 +63,10 @@ func available(ctx context.Context, q registry.Querier, deployment modelcatalog.
 	}
 	for _, p := range providers {
 		for _, m := range p.GetModels() {
-			names = append(names, modelproviders.Qualified(p.GetName(), m.GetId()))
+			served = append(served, model{modelproviders.Qualified(p.GetName(), m.GetId()), p.GetProtocols()})
 		}
 	}
-	return names, nil
+	return served, nil
 }
 
 func unavailable(model string, catalog []string) string {

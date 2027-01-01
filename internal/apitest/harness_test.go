@@ -307,8 +307,8 @@ func newCatalogEnv(t *testing.T, catalog modelcatalog.Deployment) *env {
 
 func deploymentModels(t *testing.T) modelcatalog.Deployment {
 	return modelcatalog.FromFile(catalogtest.Models(t,
-		modelcatalog.Provider{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}},
-		modelcatalog.Provider{Name: "openai", Kind: "openai", Models: []string{"gpt-5.5"}},
+		modelcatalog.Provider{Name: "anthropic", Protocols: []string{"anthropic"}, Models: []string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}},
+		modelcatalog.Provider{Name: "openai", Protocols: []string{"openai"}, Models: []string{"gpt-5.5"}},
 	))
 }
 

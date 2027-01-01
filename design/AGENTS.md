@@ -16,7 +16,6 @@
 | Projects and the auth plugin | [spec/371-projects-and-auth-plugin.md](spec/371-projects-and-auth-plugin.md) |
 | Sandbox providers | [spec/395-sandbox.md](spec/395-sandbox.md) |
 | The deployment configuration file, deployment providers and the model endpoint | [spec/675-deployment-config.md](spec/675-deployment-config.md) |
-| Any harness on any vendor's models: passthrough, translation and its guarantees | [spec/811-cross-protocol-models.md](spec/811-cross-protocol-models.md) |
 
 Read 261 first; every other spec builds on its model. A spec names another by its number and section, such as "264 section 3.8" or "264 §3.8", never with a `#`, which GitHub links to an issue.
 

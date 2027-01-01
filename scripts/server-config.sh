@@ -8,10 +8,9 @@
 # default. The file has two model providers: anthropic, with ANTHROPIC_API_KEY
 # and ANTHROPIC_BASE_URL, offering PADDOCK_ANTHROPIC_MODELS; and openai, with
 # OPENAI_API_KEY and OPENAI_BASE_URL, offering PADDOCK_OPENAI_MODELS. A key that
-# is not set is a placeholder, which the fake harness never sends. With
-# GEMINI_API_KEY set it has a third, gemini, with GEMINI_BASE_URL, offering
-# PADDOCK_GEMINI_MODELS. PADDOCK_MODELS_PUBLIC_URL replaces the model
-# endpoint's public URL, the server's own /models.
+# is not set is a placeholder, which the fake harness never sends.
+# PADDOCK_MODELS_PUBLIC_URL replaces the model endpoint's public URL, the
+# server's own /models.
 
 set -euo pipefail
 
@@ -21,9 +20,6 @@ secret() { key | tr '+/' '-_' | tr -d '='; }
 mkdir -p "$(dirname "$file")"
 umask 077
 models=(anthropic "${PADDOCK_ANTHROPIC_MODELS:-claude-opus-5-5, claude-sonnet-5-5, claude-haiku-5-5}" openai "${PADDOCK_OPENAI_MODELS:-gpt-5.5}")
-if [[ -n "${GEMINI_API_KEY:-}" ]]; then
-  models+=(gemini "${PADDOCK_GEMINI_MODELS:-gemini-4-hydrogen, gemini-4-carbon}")
-fi
 catalog="$(python3 -I - "$(dirname "$0")/../internal/modelcatalog/paddock-models.yaml" "${models[@]}" <<'PYTHON'
 import json, sys
 with open(sys.argv[1]) as draft:
@@ -50,17 +46,11 @@ PYTHON
   echo "  catalog: $catalog"
   echo "  providers:"
   echo "    - name: anthropic"
-  echo "      kind: anthropic"
+  echo "      protocols: [anthropic]"
   echo "      api_key: \"${ANTHROPIC_API_KEY:-unused}\""
   if [[ -n "${ANTHROPIC_BASE_URL:-}" ]]; then echo "      base_url: \"$ANTHROPIC_BASE_URL\""; fi
   echo "    - name: openai"
-  echo "      kind: openai"
+  echo "      protocols: [openai]"
   echo "      api_key: \"${OPENAI_API_KEY:-unused}\""
   if [[ -n "${OPENAI_BASE_URL:-}" ]]; then echo "      base_url: \"$OPENAI_BASE_URL\""; fi
-  if [[ -n "${GEMINI_API_KEY:-}" ]]; then
-    echo "    - name: gemini"
-    echo "      kind: gemini"
-    echo "      api_key: \"$GEMINI_API_KEY\""
-    if [[ -n "${GEMINI_BASE_URL:-}" ]]; then echo "      base_url: \"$GEMINI_BASE_URL\""; fi
-  fi
 } >"$file"

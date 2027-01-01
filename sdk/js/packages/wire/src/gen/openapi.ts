@@ -1514,14 +1514,14 @@ interface components {
     /** @description CreateModelProviderRequest creates a model provider. */
     CreateModelProviderRequest: {
       name: string;
-      /** @enum {string} */
-      kind: "anthropic" | "openai" | "gemini";
-      /** @description BaseUrl is the vendor's https origin URL, without query or fragment and not ending in /v1; left out, the kind's official address. */
+      /** @description Protocols are the APIs that the endpoint serves, the preferred one first, each at most once. */
+      protocols: ("anthropic" | "openai")[];
+      /** @description BaseUrl is the provider's https origin URL, without query or fragment and not ending in /v1. Left out, it is the protocol's official address; required with two protocols. */
       baseUrl?: string | null;
       apiKey: string;
       /** @description Models are the provider's model ids. */
       models: string[];
-      /** @description TestModel is the model of a one-token request, when the provider lists no models or is a gemini provider; default the first of models. */
+      /** @description TestModel is the model that the provider is tried with; default the first of models. */
       testModel?: string | null;
     };
     /** @description CreateProjectRequest creates a project. */
@@ -2656,7 +2656,7 @@ interface components {
       turnId: string;
       messageId: string;
     };
-    /** @description Model is a model the project can use, from the deployment's model provider or from one of the project's. Limits, efforts and speeds are vendor facts, not config choices, harness support or account access. Unknown facts are null; an empty list means no such choices. */
+    /** @description Model is a model the project can use, from the deployment's model provider or from one of the project's. Limits, efforts and speeds are vendor facts, not config choices or account access. Unknown facts are null; an empty list means no such choices. */
     Model: {
       /** @description Name is what a Config's model names. */
       name: string;
@@ -2688,6 +2688,8 @@ interface components {
       defaultEffort: string | null;
       /** @description Speeds lists the vendor's speed modes, such as standard and fast. */
       speeds: string[] | null;
+      /** @description Harnesses are those that can run the model, because its provider serves a protocol they speak: claude-code, codex, pi, native, or a harness added later. */
+      harnesses: string[];
     };
     /** @description ModelPage is a page of models. */
     ModelPage: {
@@ -2698,18 +2700,15 @@ interface components {
     ModelProvider: {
       /** @description Name is unique in the project and fixed at creation: 1 to 32 of [a-z0-9-]. */
       name: string;
-      /**
-       * @description Kind is the provider's API: anthropic is the Messages API, openai the Responses API, gemini the Gemini API. Every harness runs every kind's models.
-       * @enum {string}
-       */
-      kind: "anthropic" | "openai" | "gemini";
-      /** @description BaseUrl is the provider's own origin URL. Null for the kind's official address. */
+      /** @description Protocols are the APIs that the provider's endpoint serves, the preferred one first: anthropic is the Messages API, openai the Responses API. They decide which harnesses can run its models. */
+      protocols: ("anthropic" | "openai")[];
+      /** @description BaseUrl is the provider's own origin URL. Null for the official address of its only protocol. */
       baseUrl: string | null;
       /** @description KeyPreview is the key's first 4 and last 4 characters. */
       keyPreview: string;
       models: components["schemas"]["ProviderModel"][];
       /**
-       * @description Status is whether the key worked when last seen. Routing ignores it.
+       * @description Status is whether the provider worked when last seen. Routing ignores it.
        * @enum {string}
        */
       status: "ok" | "failing";
@@ -2786,18 +2785,27 @@ interface components {
       data: components["schemas"]["Project"][];
       nextCursor: components["schemas"]["Cursor"] | null;
     };
+    /** @description ProtocolTest is the outcome of trying one protocol of a model provider. */
+    ProtocolTest: {
+      /** @enum {string} */
+      protocol: "anthropic" | "openai";
+      ok: boolean;
+      /** @description Error is the step that failed and why, in the provider's own words if it answered. Null when ok. */
+      error: string | null;
+    };
     /** @description ProviderModel is one model of a model provider. A config names it as provider/id. */
     ProviderModel: {
       /** @description Id is the provider's model id, sent upstream as it is. */
       id: string;
     };
-    /** @description ProviderTest is the outcome of a verification of a provider's key. */
+    /** @description ProviderTest is the outcome of trying a model provider: in each of its protocols a short conversation with a tool. */
     ProviderTest: {
+      /** @description Ok is whether every protocol works. */
       ok: boolean;
-      /** @description Models are the ids the provider lists, [] when it lists none. Null when the key was checked without a list, as for a gemini provider or a provider whose own base URL serves no model list, and when the check failed. */
+      /** @description Models are the ids that the provider lists. Null when it serves no list. */
       models: string[] | null;
-      /** @description Error is what the provider answered, when not ok. */
-      error: string | null;
+      /** @description Protocols has the outcome of each protocol, in the provider's order. */
+      protocols: components["schemas"]["ProtocolTest"][];
     };
     /** @description Question is one question a harness asks a person. id is unique within its request; the answers are keyed by it. */
     Question: {
@@ -4651,7 +4659,7 @@ interface components {
       /** Format: int32 */
       rows: number;
     };
-    /** @description TestProviderRequest verifies a stored key. */
+    /** @description TestProviderRequest tries a stored provider. */
     TestProviderRequest: {
       testModel?: string | null;
     };
@@ -5055,13 +5063,15 @@ interface components {
         [key: string]: unknown;
       };
     };
-    /** @description UpdateModelProviderRequest changes a model provider. An unset field keeps its value. */
+    /** @description UpdateModelProviderRequest changes a model provider. An unset field keeps its value. A new key, base URL or list of protocols is tried first. */
     UpdateModelProviderRequest: {
       baseUrl?: string;
       apiKey?: string;
       /** @description Models is the whole list. */
       models?: string[];
       testModel?: string;
+      /** @description Protocols is the whole list. Dropping a protocol that a template version or an agent needs for a model it names is 409 conflict. */
+      protocols?: ("anthropic" | "openai")[];
     };
     /** @description UpdateProjectRequest renames a project. */
     UpdateProjectRequest: {
@@ -5457,6 +5467,7 @@ export type PluginInput = components["schemas"]["PluginInput"];
 export type Position = components["schemas"]["Position"];
 export type Project = components["schemas"]["Project"];
 export type ProjectPage = components["schemas"]["ProjectPage"];
+export type ProtocolTest = components["schemas"]["ProtocolTest"];
 export type ProviderModel = components["schemas"]["ProviderModel"];
 export type ProviderTest = components["schemas"]["ProviderTest"];
 export type Question = components["schemas"]["Question"];

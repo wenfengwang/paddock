@@ -39,10 +39,7 @@ config:
 
 ## Models
 
-Claude Code runs every [model](/guides/models) of your project. Claude models run as they are, and Paddock translates the requests for OpenAI and Gemini models. On a translated model:
-
-- `fast` speed is not available.
-- `auto` permission mode blocks each action that needs its safety check, because only Anthropic's API has that check. Use `bypass` or `workspace`.
+Claude Code runs the [models](/guides/models) of providers with the `anthropic` protocol: Claude models with an Anthropic key, and the models of a [relay or gateway](/guides/models#a-relay-or-a-gateway) that has Anthropic's API. On a model that is not Claude, `auto` permission mode blocks each action that needs its safety check. Use `bypass` or `workspace`.
 
 `small_model` sets the model for small background work. Without it, Claude Code uses its own default.
 

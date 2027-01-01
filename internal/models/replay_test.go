@@ -73,9 +73,9 @@ func TestReplayRecordedHarnessRequests(t *testing.T) {
 		}
 	}
 	e := newEnv(t)
-	e.projects.put(vendors.Provider{Project: projectID, Name: "acme", Kind: vendors.Anthropic, BaseURL: e.anthropic.srv.URL,
+	e.projects.put(vendors.Provider{Project: projectID, Name: "acme", Protocols: []string{vendors.Anthropic}, BaseURL: e.anthropic.srv.URL,
 		APIKey: "sk-ant-project", Models: []string{"claude-haiku-5-5"}, Status: statusOK})
-	e.projects.put(vendors.Provider{Project: projectID, Name: "oai", Kind: vendors.OpenAI, BaseURL: e.openai.srv.URL,
+	e.projects.put(vendors.Provider{Project: projectID, Name: "oai", Protocols: []string{vendors.OpenAI}, BaseURL: e.openai.srv.URL,
 		APIKey: "sk-openai-project", Models: []string{"gpt-5.5"}, Status: statusOK})
 	for _, r := range all {
 		for _, scope := range []string{usage.ScopeDeployment, usage.ScopeProject} {
@@ -175,5 +175,14 @@ func TestReplayErrorStatusPassesThrough(t *testing.T) {
 	calls := e.waitCalls(1)
 	if len(calls) != 1 || calls[0].OK {
 		t.Fatalf("calls %+v, want one call that is not ok", calls)
+	}
+}
+
+func TestANativeRequestIsNotChanged(t *testing.T) {
+	e := newEnv(t)
+	body := []byte(`{"model":"gpt-6.3-astra","input":[{"role":"system","content":[{"type":"input_text","text":"preserve native","prompt_cache_breakpoint":{"mode":"explicit"}}]}],"reasoning":{"effort":"none","type":"between_tools","max_tokens":2048}}`)
+	e.do(http.MethodPost, "/v1/responses", nil, body)
+	if string(e.openai.last(t).Body) != string(body) {
+		t.Fatal("native request changed")
 	}
 }

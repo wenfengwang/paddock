@@ -78,7 +78,7 @@ server: { listen: { http: "%[1]s", grpc: "%[2]s" } }
 gateway: { public_addr: "gateway.example.com:443" }
 models:
   public_url: "http://%[1]s/models"
-  providers: [{ name: anthropic, kind: anthropic, api_key: unused }]
+  providers: [{ name: anthropic, protocols: [anthropic], api_key: unused }]
   catalog:
     claude-opus-5-5: {provider: anthropic}
     claude-sonnet-5-5: {provider: anthropic}

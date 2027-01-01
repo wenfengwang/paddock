@@ -9,7 +9,7 @@ import (
 )
 
 func TestModelCatalog(t *testing.T) {
-	const providers = "models:\n  providers: [{name: one, kind: gemini, api_key: private-test-value}]\n  catalog: "
+	const providers = "models:\n  providers: [{name: one, protocols: [openai], api_key: private-test-value}]\n  catalog: "
 	for _, tc := range []struct{ input, field string }{
 		{`{m: {provider: missing}}`, "m.provider"},
 		{`{m: {}, m: {}}`, "m: appears more than once"},
@@ -23,8 +23,6 @@ func TestModelCatalog(t *testing.T) {
 		{`{m: {non_streaming_max_output_tokens: 1001, max_output_tokens: 1.0e3}}`, "m.non_streaming_max_output_tokens: exceeds"},
 		{`{m: {efforts: [low, high], default_effort: medium}}`, "m.default_effort"},
 		{`{m: {efforts: [high, low]}}`, "m.efforts"},
-		{`{m: {reasoning: false, efforts: [high]}}`, "m.reasoning"},
-		{`{m: {reasoning: false, default_effort: high}}`, "m.reasoning"},
 		{`{m: {speeds: [fast, fast]}}`, "m.speeds"},
 		{`{m: {base_url: private-test-value}}`, "m.base_url"},
 		{`{m: {context_window: private-test-value}}`, "m.context_window"},

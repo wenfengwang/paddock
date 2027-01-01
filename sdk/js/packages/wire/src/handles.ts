@@ -34,7 +34,7 @@ export class AgentHandle<A extends object = object> extends AgentRoutes<A> {
     return watchAgent(this.transport, this.path, w);
   }
 
-  /** The model catalog of the agent's project: the models of the deployment's model providers and of the project's, which every harness runs. */
+  /** The model catalog of the agent's project: the models of the deployment's model providers and of the project's. */
   models(p?: ListParams, o?: RequestOptions): List<Model> {
     return list<Model>(this.transport, this.at("models"), { ...p }, o);
   }

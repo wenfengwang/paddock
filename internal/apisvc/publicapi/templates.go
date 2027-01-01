@@ -127,7 +127,7 @@ ON CONFLICT (project_id, name) DO UPDATE SET last_version = api_template_numbers
 	if err := modelproviders.Hold(ctx, tx, project); err != nil {
 		return nil, err
 	}
-	if err := s.checkModels(ctx, tx, project, namedModel{"config.model", v.model},
+	if err := s.checkModels(ctx, tx, project, v.harness, namedModel{"config.model", v.model},
 		namedModel{"config.small_model", v.smallModel}); err != nil {
 		return nil, err
 	}

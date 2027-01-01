@@ -96,7 +96,7 @@ func TestNativeTemplateHasNoImplicitModelOrPermissions(t *testing.T) {
 	if version["harness"] != "native" || version["model"] != nil {
 		t.Fatalf("native template: %s", v.body)
 	}
-	agent := e.createAgent(map[string]any{"template": "helper@1", "config": map[string]any{"model": "claude-sonnet-5-5"}})
+	agent := e.createAgent(map[string]any{"template": "helper@1", "config": map[string]any{"model": "gpt-5.5"}})
 	for _, mode := range []any{nil, "bypass"} {
 		body := map[string]any{}
 		if mode != nil {
@@ -106,7 +106,7 @@ func TestNativeTemplateHasNoImplicitModelOrPermissions(t *testing.T) {
 		e.want(r, 200, "")
 		session := r.json(t)["session"].(map[string]any)
 		config := session["config"].(map[string]any)
-		if session["harness"] != "native" || config["model"] != "claude-sonnet-5-5" || config["permissionMode"] != mode {
+		if session["harness"] != "native" || config["model"] != "gpt-5.5" || config["permissionMode"] != mode {
 			t.Fatalf("native session: %s", r.body)
 		}
 	}

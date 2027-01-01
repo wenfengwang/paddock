@@ -4,13 +4,14 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
-const modelProviderJSON = `{"name":"acme","kind":"anthropic","baseUrl":"https://llm.acme.dev","keyPreview":"sk-a…wxyz",` +
+const modelProviderJSON = `{"name":"acme","protocols":["openai","anthropic"],"baseUrl":"https://llm.acme.dev","keyPreview":"sk-a…wxyz",` +
 	`"models":[{"id":"m-large"},{"id":"m-small"}],"status":"ok","lastError":null,"statusChangedAt":"2026-12-01T08:00:00Z",` +
 	`"createdAt":"2026-12-01T08:00:00Z","updatedAt":"2026-12-01T08:00:00Z"}`
 
@@ -36,18 +37,18 @@ func TestModelProvidersCreate(t *testing.T) {
 	f.on("POST /v1/projects/prj_test/model-providers", 200, modelProviderJSON)
 	t.Setenv("ACME_KEY", "sk-acme-secret")
 
-	r := run(t, "model-providers", "create", "acme", "--kind", "anthropic", "--models", "m-large, m-small",
+	r := run(t, "model-providers", "create", "acme", "--protocols", "openai, anthropic", "--models", "m-large, m-small",
 		"--base-url", "https://llm.acme.dev", "--api-key-env", "ACME_KEY")
 	if r.code != 0 || !strings.Contains(r.stdout, "m-large,m-small") || !strings.Contains(r.stdout, "sk-a…wxyz") || strings.Contains(r.stdout, "sk-acme-secret") {
 		t.Fatalf("create: %+v", r)
 	}
 	got := reqBody(t, f.requests()[0])
-	if got["name"] != "acme" || got["kind"] != "anthropic" || got["apiKey"] != "sk-acme-secret" || got["baseUrl"] != "https://llm.acme.dev" ||
+	if got["name"] != "acme" || fmt.Sprint(got["protocols"]) != "[openai anthropic]" || got["apiKey"] != "sk-acme-secret" || got["baseUrl"] != "https://llm.acme.dev" ||
 		got["testModel"] != nil || len(got["models"].([]any)) != 2 || got["models"].([]any)[1] != "m-small" {
 		t.Fatalf("body %v", got)
 	}
 
-	r = runWith(t, runOpts{stdin: "sk-from-stdin\n"}, "model-providers", "create", "acme", "--kind", "anthropic", "--models", "m", "--api-key-stdin", "--test-model", "m", "--json")
+	r = runWith(t, runOpts{stdin: "sk-from-stdin\n"}, "model-providers", "create", "acme", "--protocols", "anthropic", "--models", "m", "--api-key-stdin", "--test-model", "m", "--json")
 	if got := reqBody(t, f.requests()[1]); r.code != 0 || got["apiKey"] != "sk-from-stdin" || got["testModel"] != "m" || got["baseUrl"] != nil {
 		t.Fatalf("stdin: %+v %v", r, got)
 	}
@@ -63,12 +64,12 @@ func TestModelProvidersCreate(t *testing.T) {
 		code int
 		want string
 	}{
-		{args: []string{"--kind", "anthropic", "--models", "m"}, code: 2, want: "--api-key-env VAR or --api-key-stdin"},
-		{args: []string{"--kind", "anthropic", "--models", "m", "--api-key-env", "ACME_KEY", "--api-key-stdin"}, code: 2, want: "one of --api-key-env and --api-key-stdin"},
-		{args: []string{"--models", "m", "--api-key-env", "ACME_KEY"}, code: 2, want: "--kind and --models are required"},
-		{args: []string{"--kind", "anthropic", "--models", " , ", "--api-key-env", "ACME_KEY"}, code: 2, want: "--kind and --models are required"},
-		{args: []string{"--kind", "anthropic", "--models", "m", "--api-key-env", "NO_SUCH_KEY"}, code: 1, want: "NO_SUCH_KEY, which --api-key-env names, is empty or unset"},
-		{opts: runOpts{terminal: true}, args: []string{"--kind", "anthropic", "--models", "m", "--api-key-stdin"}, code: 2, want: "standard input, which is a terminal"},
+		{args: []string{"--protocols", "anthropic", "--models", "m"}, code: 2, want: "--api-key-env VAR or --api-key-stdin"},
+		{args: []string{"--protocols", "anthropic", "--models", "m", "--api-key-env", "ACME_KEY", "--api-key-stdin"}, code: 2, want: "one of --api-key-env and --api-key-stdin"},
+		{args: []string{"--models", "m", "--api-key-env", "ACME_KEY"}, code: 2, want: "--protocols and --models are required"},
+		{args: []string{"--protocols", "anthropic", "--models", " , ", "--api-key-env", "ACME_KEY"}, code: 2, want: "--protocols and --models are required"},
+		{args: []string{"--protocols", "anthropic", "--models", "m", "--api-key-env", "NO_SUCH_KEY"}, code: 1, want: "NO_SUCH_KEY, which --api-key-env names, is empty or unset"},
+		{opts: runOpts{terminal: true}, args: []string{"--protocols", "anthropic", "--models", "m", "--api-key-stdin"}, code: 2, want: "standard input, which is a terminal"},
 	} {
 		r := runWith(t, c.opts, append([]string{"model-providers", "create", "acme"}, c.args...)...)
 		if r.code != c.code || !strings.Contains(r.stderr, c.want) {
@@ -101,10 +102,13 @@ func TestModelProvidersUpdate(t *testing.T) {
 	if r := run(t, "model-providers", "update", "acme"); r.code != 2 || !strings.Contains(r.stderr, "nothing to change") {
 		t.Fatalf("no flags: %+v", r)
 	}
-	if r := run(t, "model-providers", "update", "acme", "--kind", "openai"); r.code != 2 || !strings.Contains(r.stderr, "unknown flag --kind") {
-		t.Fatalf("kind: %+v", r)
+	if r := run(t, "model-providers", "update", "acme", "--protocols", "openai,anthropic"); r.code != 0 {
+		t.Fatalf("protocols: %+v", r)
 	}
-	if len(f.requests()) != 2 {
+	if got := f.requests()[2].body; got != `{"protocols":["openai","anthropic"]}` {
+		t.Fatalf("protocols: %s", got)
+	}
+	if len(f.requests()) != 3 {
 		t.Fatalf("requests %+v", f.requests())
 	}
 }
@@ -119,8 +123,8 @@ func TestModelProvidersListGetDelete(t *testing.T) {
 
 	r := run(t, "model-providers", "list", "--project", "prj_other")
 	lines := strings.Split(strings.TrimSpace(r.stdout), "\n")
-	if r.code != 0 || len(lines) != 2 || strings.Join(strings.Fields(lines[0]), " ") != "NAME KIND MODELS STATUS CREATED" ||
-		strings.Join(strings.Fields(lines[1])[:4], " ") != "acme anthropic m-large,m-small ok" {
+	if r.code != 0 || len(lines) != 2 || strings.Join(strings.Fields(lines[0]), " ") != "NAME PROTOCOLS MODELS STATUS CREATED" ||
+		strings.Join(strings.Fields(lines[1])[:4], " ") != "acme openai,anthropic m-large,m-small ok" {
 		t.Fatalf("list: %+v", r)
 	}
 	if r := run(t, "model-providers", "list"); r.code != 0 || r.stdout != "No model providers.\n" {

@@ -5,6 +5,7 @@ package models
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"testing"
 	"time"
 
@@ -12,7 +13,6 @@ import (
 
 	apimigrations "github.com/wenfengwang/paddock/internal/apisvc/migrations"
 	"github.com/wenfengwang/paddock/internal/apisvc/modelproviders"
-	"github.com/wenfengwang/paddock/internal/models/vendors"
 	"github.com/wenfengwang/paddock/internal/platform/migrate"
 	"github.com/wenfengwang/paddock/internal/platform/pgtest"
 	"github.com/wenfengwang/paddock/internal/platform/secretbox"
@@ -43,7 +43,7 @@ func TestStore(t *testing.T) {
 	}
 	exec(`INSERT INTO api_projects (id, name, created_at) VALUES ($1, 'test', now())`, projectID)
 	const then = "2026-01-01T00:00:00.000Z"
-	acme := &publicv1.ModelProvider{Name: "acme", Kind: "openai", BaseUrl: proto.String("https://llm.example.com"), KeyPreview: "sk-…ject",
+	acme := &publicv1.ModelProvider{Name: "acme", Protocols: []string{"openai", "anthropic"}, BaseUrl: proto.String("https://llm.example.com"), KeyPreview: "sk-…ject",
 		Models: []*publicv1.ProviderModel{{Id: "m1"}, {Id: "m2"}}, Status: statusOK, StatusChangedAt: then, CreatedAt: then, UpdatedAt: then}
 	if err := modelproviders.Providers.Add(ctx, pool, projectID, acme.Name, acme, sealed); err != nil {
 		t.Fatal(err)
@@ -56,7 +56,7 @@ VALUES ('agt_live', $1, 't', 'e2b', 'evt_1', 'active', now()), ('agt_gone', $1, 
 	if err != nil || p == nil {
 		t.Fatalf("Provider = %v, %v", p, err)
 	}
-	if p.APIKey != "sk-project" || p.Kind != vendors.OpenAI || p.BaseURL != "https://llm.example.com" ||
+	if p.APIKey != "sk-project" || !slices.Equal(p.Protocols, acme.Protocols) || p.BaseURL != "https://llm.example.com" ||
 		len(p.Models) != 2 || p.Status != statusOK {
 		t.Fatalf("provider %+v", p)
 	}

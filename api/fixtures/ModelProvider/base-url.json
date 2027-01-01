@@ -1,1 +1,1 @@
-{"name":"acme","kind":"openai","baseUrl":"https://llm.acme.example","keyPreview":"sk-a…9xQz","models":[{"id":"acme-large"}],"status":"ok","lastError":null,"statusChangedAt":"2026-12-03T10:00:00.120Z","createdAt":"2026-12-03T10:00:00.120Z","updatedAt":"2026-12-04T08:30:00.000Z"}
+{"name":"acme","protocols":["openai","anthropic"],"baseUrl":"https://llm.acme.example","keyPreview":"sk-a…9xQz","models":[{"id":"acme-large"}],"status":"ok","lastError":null,"statusChangedAt":"2026-12-03T10:00:00.120Z","createdAt":"2026-12-03T10:00:00.120Z","updatedAt":"2026-12-04T08:30:00.000Z"}

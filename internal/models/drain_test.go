@@ -164,7 +164,7 @@ keys: { runtime_public: [%s], encryption: %s }
 api: { internal_addr: %q }
 models:
   shutdown_seconds: %.0f
-  providers: [{ name: fake, kind: openai, api_key: fake, base_url: %q }]
+  providers: [{ name: fake, protocols: [openai], api_key: fake, base_url: %q }]
   catalog: { gpt-5.5: { provider: fake } }
 `, dsn, keys.PublicKey(), base64.StdEncoding.EncodeToString(make([]byte, 32)), ln.Addr(), budget.Seconds(), vendor)
 	check(os.WriteFile(path, []byte(file), 0o600))

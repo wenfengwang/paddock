@@ -14,21 +14,22 @@ import (
 var modelProviderCommands = []command{
 	cmd("model-providers list [--project PROJECT] [--json]", "", func(c *call) ([]paddock.ModelProvider, error) {
 		return collect(c.in.ModelProviders.List(c.ctx, paddock.ListOptions{}))
-	}, list("No model providers.", "NAME\tKIND\tMODELS\tSTATUS\tCREATED", func(c *call, p paddock.ModelProvider) []string {
-		return []string{p.Name, string(p.Kind), joined(p.Models, modelID), string(p.Status), c.time(p.CreatedAt)}
+	}, list("No model providers.", "NAME\tPROTOCOLS\tMODELS\tSTATUS\tCREATED", func(c *call, p paddock.ModelProvider) []string {
+		return []string{p.Name, joined(p.Protocols, protocolName), joined(p.Models, modelID), string(p.Status), c.time(p.CreatedAt)}
 	})),
 	cmd("model-providers get NAME [--project PROJECT] [--json]", "",
 		func(c *call) (*paddock.ModelProvider, error) { return c.in.ModelProviders.Get(c.ctx, c.args[0]) }, showModelProvider),
 	deletes("model-providers delete NAME [--project PROJECT] [--json]", "A provider whose models a template version or an agent names is refused.",
 		func(c *call) error { return c.in.ModelProviders.Delete(c.ctx, c.args[0]) }),
-	cmd("model-providers create NAME --kind KIND --models M1,M2 [--base-url URL] [--test-model M] (--api-key-env VAR|--api-key-stdin) [--project PROJECT] [--json]",
-		"KIND is anthropic, openai or gemini; --base-url names a vendor of the kind's API other than its official address.\n"+
+	cmd("model-providers create NAME --protocols P1,P2 --models M1,M2 [--base-url URL] [--test-model M] (--api-key-env VAR|--api-key-stdin) [--project PROJECT] [--json]",
+		"--protocols are the APIs that the provider's endpoint serves, the preferred one first: anthropic (Messages), openai\n"+
+			"(Responses) or both. --base-url is its address; only a provider of one protocol can leave it out, for the official one.\n"+
 			"The key comes from the environment variable --api-key-env names, or from standard input with --api-key-stdin,\n"+
-			"never from the command line. The server verifies the key before it stores the provider.",
+			"never from the command line. The server tries each protocol with a short conversation before it stores the provider.",
 		func(c *call) (*paddock.ModelProvider, error) {
-			kind, models := c.value("kind"), commaList[string](c.value("models"))
-			if kind == "" || len(models) == 0 {
-				return nil, usageError("--kind and --models are required")
+			protocols, models := commaList[paddock.Protocol](c.value("protocols")), commaList[string](c.value("models"))
+			if len(protocols) == 0 || len(models) == 0 {
+				return nil, usageError("--protocols and --models are required")
 			}
 			key, err := c.apiKey()
 			if err != nil {
@@ -37,12 +38,13 @@ var modelProviderCommands = []command{
 			if key == nil {
 				return nil, usageError("pass the key with --api-key-env VAR or --api-key-stdin")
 			}
-			return c.in.ModelProviders.Create(c.ctx, paddock.CreateModelProviderRequest{Name: c.args[0], Kind: paddock.CreateModelProviderRequestKind(kind),
+			return c.in.ModelProviders.Create(c.ctx, paddock.CreateModelProviderRequest{Name: c.args[0], Protocols: protocols,
 				BaseURL: c.given("base-url"), APIKey: *key, Models: models, TestModel: c.given("test-model")})
 		}, showModelProvider),
-	cmd("model-providers update NAME [--models M1,M2] [--base-url URL] [--test-model M] [--api-key-env VAR|--api-key-stdin] [--project PROJECT] [--json]",
-		"Each flag given replaces the stored value; --models replaces the whole list, and a key left out is kept.\n"+
-			"A new key or base URL is verified first. Removing a model a template version or an agent names is refused.",
+	cmd("model-providers update NAME [--protocols P1,P2] [--models M1,M2] [--base-url URL] [--test-model M] [--api-key-env VAR|--api-key-stdin] [--project PROJECT] [--json]",
+		"Each flag given replaces the stored value, --protocols and --models the whole list, and a key left out is kept.\n"+
+			"A new key, base URL or list of protocols is tried first. Removing a model that a template version or an agent\n"+
+			"names, or a protocol that its harness needs, is refused.",
 		func(c *call) (*paddock.ModelProvider, error) {
 			key, err := c.apiKey()
 			if err != nil {
@@ -52,8 +54,11 @@ var modelProviderCommands = []command{
 			if c.has("models") {
 				req.Models = paddock.Ptr(commaList[string](c.value("models")))
 			}
+			if c.has("protocols") {
+				req.Protocols = paddock.Ptr(commaList[paddock.Protocol](c.value("protocols")))
+			}
 			if req == (paddock.UpdateModelProviderRequest{}) {
-				return nil, usageError("nothing to change: pass --models, --base-url, --test-model, --api-key-env or --api-key-stdin")
+				return nil, usageError("nothing to change: pass --protocols, --models, --base-url, --test-model, --api-key-env or --api-key-stdin")
 			}
 			return c.in.ModelProviders.Update(c.ctx, c.args[0], req)
 		}, showModelProvider),
@@ -76,10 +81,12 @@ func (c *call) apiKey() (*string, error) {
 	return nil, nil
 }
 
+func protocolName(p paddock.Protocol) string { return string(p) }
+
 func modelID(m paddock.ProviderModel) string { return m.ID }
 
 var showModelProvider = card(func(c *call, p *paddock.ModelProvider) [][2]string {
-	return [][2]string{{"name", p.Name}, {"kind", string(p.Kind)}, {"base url", orDash(p.BaseURL)}, {"key", p.KeyPreview},
+	return [][2]string{{"name", p.Name}, {"protocols", joined(p.Protocols, protocolName)}, {"base url", orDash(p.BaseURL)}, {"key", p.KeyPreview},
 		{"models", joined(p.Models, modelID)}, {"status", string(p.Status)}, {"last error", orDash(p.LastError)}, {"status changed", c.time(p.StatusChangedAt)},
 		{"created", c.time(p.CreatedAt)}, {"updated", c.time(p.UpdatedAt)}}
 })

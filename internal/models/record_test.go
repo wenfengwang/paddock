@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/tidwall/gjson"
-	"github.com/tidwall/sjson"
 
 	"github.com/wenfengwang/paddock/internal/apisvc/usage"
 	"github.com/wenfengwang/paddock/internal/models/vendors"
@@ -28,7 +27,7 @@ type streamShape struct {
 	path    string
 	headers map[string]string
 	body    []byte
-	vendor  vendors.Kind
+	vendor  string
 	ctype   string
 	events  []string
 	cut     int
@@ -51,39 +50,21 @@ func splitEvents(stream string) []string {
 
 func streamShapes(t *testing.T) []streamShape {
 	t.Helper()
-	ts := loadTranslations(t)
 	var shapes []streamShape
-	for _, s := range []struct {
-		name string
-		cut  int
-	}{
-		{"codex-gemini", 3},
-		{"claude-code-gemini-tools", 2},
-		{"codex-anthropic", 10},
-		{"claude-code-openai-text", 20},
-	} {
-		c := ts[s.name]
-		body, err := sjson.SetBytes([]byte(c.Body), "model", targetModel[c.Target])
-		if err != nil {
-			t.Fatal(err)
-		}
-		shapes = append(shapes, streamShape{name: "translated/" + s.name, path: c.Path, headers: c.Headers, body: body,
-			vendor: c.Target, ctype: c.ContentType, events: splitEvents(c.Response), cut: s.cut})
-	}
 	rs := map[string]recorded{}
 	for _, r := range loadReplay(t) {
 		rs[r.Name] = r
 	}
 	for _, s := range []struct {
 		name   string
-		vendor vendors.Kind
+		vendor string
 		cut    int
 	}{
 		{"claude-code-1", vendors.Anthropic, 8},
 		{"codex-1", vendors.OpenAI, 12},
 	} {
 		r := rs[s.name]
-		shapes = append(shapes, streamShape{name: "passthrough/" + s.name, path: r.Path, headers: r.Headers, body: []byte(r.Body),
+		shapes = append(shapes, streamShape{name: s.name, path: r.Path, headers: r.Headers, body: []byte(r.Body),
 			vendor: s.vendor, ctype: r.ContentType, events: splitEvents(r.Response), cut: s.cut})
 	}
 	return shapes
@@ -139,80 +120,6 @@ func (e *env) cancelWhenQuiet(path string, headers map[string]string, body []byt
 	}
 }
 
-func TestGeminiStreamReports(t *testing.T) {
-	x := newEnv(t)
-	cs := loadTranslations(t)
-	for _, tc := range []struct {
-		name    string
-		frames  int
-		want    usage.Tokens
-		failure string
-	}{
-		{"codex-gemini", 3, usage.Tokens{Input: 9569, Output: 679}, "response.failed"},
-		{"claude-code-gemini-tools", 2, usage.Tokens{Input: 19232, Output: 366}, "error"},
-	} {
-		c := cs[tc.name]
-		events := splitEvents(c.Response)[:tc.frames]
-		prefix := strings.Join(events, "") + events[len(events)-1]
-		for _, code := range []int{429, 503} {
-			status := map[int]string{429: "RESOURCE_EXHAUSTED", 503: "UNAVAILABLE"}[code]
-			fail := fmt.Sprintf(`data: {"error":{"code":%d,"status":%q,"message":"try later"}}`+"\n\n", code, status)
-			for _, n := range []int{1, len(prefix) + len(fail)} {
-				x.gemini.mu.Lock()
-				x.gemini.chunk = n
-				x.gemini.mu.Unlock()
-				c.Response = prefix + fail
-				before := len(x.waitCalls(0))
-				resp, got, _ := x.send(t, c, nil)
-				out := sseEvents(got)
-				if resp.StatusCode != 200 || len(out) == 0 || out[len(out)-1].name != tc.failure || !strings.Contains(string(out[len(out)-1].data), "try later") {
-					t.Fatalf("%s/%d: status %d, want a terminal %s with the vendor message", tc.name, code, resp.StatusCode, tc.failure)
-				}
-				calls := x.waitCalls(before + 1)
-				if len(calls) != before+1 || calls[before].OK || calls[before].Usage != tc.want || calls[before].ReportKind != "partial" {
-					t.Errorf("%s/%d/%d: got %+v, want one failure with %+v", tc.name, code, n, calls[before:], tc.want)
-				}
-			}
-			c.Response = fail
-			before := len(x.waitCalls(0))
-			resp, got, _ := x.send(t, c, nil)
-			if resp.StatusCode != code || gjson.GetBytes(got, "error.message").String() != "try later" {
-				t.Fatalf("%s first error: %d %s", tc.name, resp.StatusCode, got)
-			}
-			calls := x.waitCalls(before + 1)
-			if len(calls) != before+1 || calls[before].OK || calls[before].Usage != (usage.Tokens{}) || calls[before].ReportKind != "missing" {
-				t.Errorf("%s/%d: first error: %+v", tc.name, code, calls[before:])
-			}
-		}
-	}
-}
-
-func TestGeminiReportEvidence(t *testing.T) {
-	x := newEnv(t)
-	c := loadTranslations(t)["codex-gemini"]
-	for _, tc := range []struct {
-		name, metadata, finish, kind string
-		ok                           bool
-		want                         usage.Tokens
-	}{
-		{"absent", "", "STOP", "missing", true, usage.Tokens{}},
-		{"explicit zero", `,"usageMetadata":{"promptTokenCount":0,"candidatesTokenCount":0,"totalTokenCount":0}`, "STOP", "final", true, usage.Tokens{}},
-		{"limit", `,"usageMetadata":{"promptTokenCount":24,"cachedContentTokenCount":10,"candidatesTokenCount":6,"thoughtsTokenCount":9,"totalTokenCount":39}`, "MAX_TOKENS", "final", true, usage.Tokens{Input: 14, Output: 15, CacheRead: 10}},
-		{"failure", `,"usageMetadata":{"promptTokenCount":24,"cachedContentTokenCount":10,"candidatesTokenCount":6,"thoughtsTokenCount":9,"totalTokenCount":39}`, "", "partial", false, usage.Tokens{Input: 14, Output: 15, CacheRead: 10}},
-	} {
-		before := len(x.waitCalls(0))
-		c.Response = fmt.Sprintf(`data: {"candidates":[{"content":{"parts":[{"text":"a"}],"role":"model"},"index":0,"finishReason":%q}]%s}`+"\n\n", tc.finish, tc.metadata)
-		if !tc.ok {
-			c.Response += `data: {"error":{"code":503,"status":"UNAVAILABLE","message":"try later"}}` + "\n\n"
-		}
-		x.send(t, c, nil)
-		calls := x.waitCalls(before + 1)
-		if len(calls) != before+1 || calls[before].OK != tc.ok || calls[before].Usage != tc.want || calls[before].ReportKind != tc.kind {
-			t.Errorf("%s: %+v, want %s %+v", tc.name, calls[before:], tc.kind, tc.want)
-		}
-	}
-}
-
 func TestNativeSpeedReports(t *testing.T) {
 	x := newEnv(t)
 	const openAIUsage = `"usage":{"input_tokens":12,"output_tokens":3,"total_tokens":15}`
@@ -221,7 +128,7 @@ func TestNativeSpeedReports(t *testing.T) {
 	const stop = `data: {"type":"message_stop"}` + "\n\n"
 	for _, tc := range []struct {
 		name                              string
-		vendor                            vendors.Kind
+		vendor                            string
 		request, reply, mode, speed, kind string
 	}{
 		{"alias", vendors.OpenAI, `"service_tier":"fast"`, `{"service_tier":"priority",` + openAIUsage + `}`, "fast", "fast", "final"},
@@ -338,7 +245,7 @@ func TestAnAnswerThatBreaksOffHasFailed(t *testing.T) {
 		panic(http.ErrAbortHandler)
 	}))
 	defer vendor.Close()
-	x.projects.put(vendors.Provider{Project: projectID, Name: "acme", Kind: vendors.Anthropic, BaseURL: vendor.URL, APIKey: "sk", Models: []string{"m"}, Status: statusOK})
+	x.projects.put(vendors.Provider{Project: projectID, Name: "acme", Protocols: []string{vendors.Anthropic}, BaseURL: vendor.URL, APIKey: "sk", Models: []string{"m"}, Status: statusOK})
 	resp, _ := x.do(http.MethodPost, "/v1/messages", nil, []byte(`{"model":"acme/m"}`))
 	if resp.StatusCode != http.StatusBadGateway {
 		t.Errorf("a whole answer that breaks off reached the harness with %d", resp.StatusCode)
@@ -398,7 +305,7 @@ func TestSpeedAuthorization(t *testing.T) {
 	if asked := x.askedDetails(); len(asked) != 2 || asked[0]["mode"] != "fast" || asked[1]["mode"] != "fast" || x.openai.count()+x.anthropic.count() != 0 || len(x.waitCalls(0)) != 0 {
 		t.Fatalf("rejected call reached the vendor, was counted or asked for the wrong mode: %v", asked)
 	}
-	x.projects.put(vendors.Provider{Project: projectID, Name: "openai", Kind: vendors.OpenAI, BaseURL: x.openai.srv.URL, APIKey: "project-test", Models: []string{"gpt-5.5"}, Status: statusOK})
+	x.projects.put(vendors.Provider{Project: projectID, Name: "openai", Protocols: []string{vendors.OpenAI}, BaseURL: x.openai.srv.URL, APIKey: "project-test", Models: []string{"gpt-5.5"}, Status: statusOK})
 	x.mu.Lock()
 	x.allowErr = errors.New("offline")
 	x.mu.Unlock()
@@ -451,10 +358,10 @@ func TestStreamRecordsTheVendorsLastReportedUsage(t *testing.T) {
 	for _, s := range streamShapes(t) {
 		whole := strings.Join(s.events, "")
 		prefix := strings.Join(s.events[:s.cut], "")
-		if u := vendorUsage(s.vendor, s.ctype, []byte(whole)); u.Output == 0 {
+		if u := vendorUsage(s.vendor, whole); u.Output == 0 {
 			t.Fatalf("%s: the recording reports no output: %+v", s.name, u)
 		}
-		if u := vendorUsage(s.vendor, s.ctype, []byte(prefix)); s.vendor != vendors.OpenAI && u.Output == 0 {
+		if u := vendorUsage(s.vendor, prefix); s.vendor != vendors.OpenAI && u.Output == 0 {
 			t.Fatalf("%s: the vendor reports no usage before the cut: %+v", s.name, u)
 		}
 		for _, c := range []struct {
@@ -481,7 +388,7 @@ func TestStreamRecordsTheVendorsLastReportedUsage(t *testing.T) {
 			}},
 		} {
 			t.Run(s.name+"/"+c.name, func(t *testing.T) {
-				want := vendorUsage(s.vendor, s.ctype, []byte(c.stream))
+				want := vendorUsage(s.vendor, c.stream)
 				for pause := 500 * time.Millisecond; ; pause *= 2 {
 					before := len(e.waitCalls(0))
 					if code := c.send(pause); code != http.StatusOK {
@@ -513,11 +420,9 @@ func TestAReportThatCannotBeWrittenIsTriedAgainAndThenLogged(t *testing.T) {
 			attempts = append(attempts, c)
 			return errors.New("no receipt")
 		}}, life: t.Context()}
-		c := &call{ModelCall: usage.ModelCall{ID: "mcall_1", Mode: "fast"}, ctx: t.Context(), start: time.Now(), protocol: vendors.Anthropic, provider: &vendors.Provider{Kind: vendors.Anthropic}}
-		c.meter.kind = vendors.Anthropic
-		c.meter.begin()
-		c.meter.answered(&http.Response{StatusCode: http.StatusOK})
-		c.meter.whole([]byte(`{"type":"message","usage":{"input_tokens":5,"output_tokens":1,"speed":"standard"}}`))
+		c := &call{ModelCall: usage.ModelCall{ID: "mcall_1", Mode: "fast"}, ctx: t.Context(), start: time.Now(), status: http.StatusOK, provider: &vendors.Provider{},
+			answer: vendors.Answer{Protocol: vendors.Anthropic}}
+		c.answer.Whole([]byte(`{"type":"message","usage":{"input_tokens":5,"output_tokens":1,"speed":"standard"}}`))
 		h.finish(httptest.NewRecorder(), c)
 		if len(attempts) != 5 || !strings.Contains(log.String(), "usage not recorded") || !strings.Contains(log.String(), "mcall_1") {
 			t.Fatalf("%d writes, log %q", len(attempts), log.String())
@@ -528,4 +433,29 @@ func TestAReportThatCannotBeWrittenIsTriedAgainAndThenLogged(t *testing.T) {
 			}
 		}
 	})
+}
+
+// vendorUsage is the last counts of a stream, each as its event has it.
+func vendorUsage(vendor, stream string) usage.Tokens {
+	var u usage.Tokens
+	for line := range strings.Lines(stream) {
+		data, _ := strings.CutPrefix(line, "data:")
+		at, read := "response.usage", "input_tokens_details.cached_tokens"
+		if vendor == vendors.Anthropic {
+			if at, read = "usage", "cache_read_input_tokens"; gjson.Get(data, "message").Exists() {
+				at = "message.usage"
+			}
+		}
+		counts := gjson.Get(data, at)
+		if in := counts.Get("input_tokens"); in.Exists() {
+			u.Input, u.CacheRead, u.CacheWrite = in.Int(), counts.Get(read).Int(), counts.Get("cache_creation_input_tokens").Int()
+			if vendor == vendors.OpenAI {
+				u.Input -= u.CacheRead
+			}
+		}
+		if out := counts.Get("output_tokens"); out.Exists() {
+			u.Output = out.Int()
+		}
+	}
+	return u
 }

@@ -55,6 +55,9 @@ func question(d *linkv1.Definition) *svcv1.CheckDefinitionRequest {
 			r.Models = append(r.Models, *m)
 		}
 	}
+	if len(r.Models) > 0 {
+		r.Harness = d.Harness
+	}
 	for _, s := range d.Secrets {
 		r.Secrets = append(r.Secrets, s.Name)
 	}

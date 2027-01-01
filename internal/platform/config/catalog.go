@@ -66,9 +66,6 @@ func checkCatalog(catalog any, providers map[string]int, ps *Problems) {
 		if known && def != "" && !slices.Contains(levels, any(def)) {
 			ps.add(at+"default_effort", "not in efforts")
 		}
-		if lookup(m, "reasoning") == false && (len(levels) > 0 || def != "") {
-			ps.add(at+"reasoning", "cannot be false with reasoning levels")
-		}
 		most, _ := lookup(m, "max_output_tokens").(int)
 		if whole, _ := lookup(m, "non_streaming_max_output_tokens").(int); most > 0 && whole > most {
 			ps.add(at+"non_streaming_max_output_tokens", "exceeds max_output_tokens")

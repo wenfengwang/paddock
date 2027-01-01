@@ -1153,12 +1153,12 @@ func TestEffortAndSpeed(t *testing.T) {
 	}
 }
 
-// A model Codex does not list, such as one the model endpoint translates,
-// takes the efforts paddock's metadata lists for it.
+// A model Codex does not list, such as one behind a gateway, takes the
+// efforts paddock's metadata lists for it.
 func TestEffortOfAModelCodexDoesNotList(t *testing.T) {
 	state := newScript().use(t)
 	a := open(t, models(testLaunch(t), map[string]adapter.ModelInfo{
-		"claude-opus-5-5": {Protocol: "anthropic", Efforts: []types.Effort{types.EffortLow, types.EffortHigh}}}))
+		"claude-opus-5-5": {Protocol: "openai", Efforts: []types.Effort{types.EffortLow, types.EffortHigh}}}))
 	if err := a.SetModel("claude-opus-5-5"); err != nil {
 		t.Fatal(err)
 	}
@@ -1169,7 +1169,7 @@ func TestEffortOfAModelCodexDoesNotList(t *testing.T) {
 		t.Error("SetEffort(xhigh) on a model whose metadata lacks it = nil")
 	}
 	if err := a.SetSpeed(types.SpeedFast); err == nil {
-		t.Error("SetSpeed(fast) on a translated model = nil")
+		t.Error("SetSpeed(fast) on a model without it = nil")
 	}
 	if e := a.Live().GetEffort(); e != "high" {
 		t.Errorf("Effort = %q; want high", e)
@@ -1198,8 +1198,8 @@ func TestSetModelDoesNotSendNullEffort(t *testing.T) {
 func TestFastNeedsTheRoute(t *testing.T) {
 	newScript().use(t)
 	a := open(t, models(testLaunch(t), map[string]adapter.ModelInfo{
-		"gpt-test":   {Protocol: "openai", Efforts: []types.Effort{types.EffortLow}, Fast: true},
-		"translated": {Protocol: "anthropic", Efforts: []types.Effort{types.EffortLow}},
+		"gpt-test": {Protocol: "openai", Efforts: []types.Effort{types.EffortLow}, Fast: true},
+		"standard": {Protocol: "openai", Efforts: []types.Effort{types.EffortLow}},
 	}))
 	if err := a.SetEffort(types.EffortLow); err != nil {
 		t.Fatal(err)
@@ -1207,11 +1207,11 @@ func TestFastNeedsTheRoute(t *testing.T) {
 	if err := a.SetSpeed(types.SpeedFast); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.SetModel("translated"); err != nil {
+	if err := a.SetModel("standard"); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.SetSpeed(types.SpeedFast); err == nil {
-		t.Fatal("fast accepted on translated route")
+		t.Fatal("fast accepted on a model without it")
 	}
 	if e := a.Live().GetEffort(); e != "low" {
 		t.Fatalf("an offered effort was lost: %q", e)

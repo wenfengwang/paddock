@@ -258,7 +258,6 @@
         "max_input_tokens": { "$ref": "#/$defs/token_limit" },
         "max_output_tokens": { "$ref": "#/$defs/token_limit" },
         "non_streaming_max_output_tokens": { "$ref": "#/$defs/token_limit" },
-        "reasoning": { "type": "boolean" },
         "efforts": { "type": ["array", "null"], "uniqueItems": true, "items": { "$ref": "#/$defs/effort" } },
         "default_effort": { "$ref": "#/$defs/effort" },
         "speeds": { "type": ["array", "null"], "uniqueItems": true, "items": { "enum": ["standard", "fast", "ultrafast"] } }
@@ -268,25 +267,25 @@
     "model_provider": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["name", "kind", "api_key"],
+      "required": ["name", "protocols", "api_key"],
       "properties": {
         "name": { "$ref": "#/$defs/name" },
-        "kind": { "enum": ["anthropic", "openai", "gemini"] },
+        "protocols": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "enum": ["anthropic", "openai"] } },
         "api_key": { "type": "string", "minLength": 1 },
         "base_url": { "$ref": "#/$defs/origin_url" }
       },
       "allOf": [
         {
-          "if": { "required": ["kind"], "properties": { "kind": { "const": "anthropic" } } },
+          "if": { "required": ["protocols"], "properties": { "protocols": { "const": ["anthropic"] } } },
           "then": { "properties": { "base_url": { "default": "https://api.anthropic.com" } } }
         },
         {
-          "if": { "required": ["kind"], "properties": { "kind": { "const": "openai" } } },
+          "if": { "required": ["protocols"], "properties": { "protocols": { "const": ["openai"] } } },
           "then": { "properties": { "base_url": { "default": "https://api.openai.com" } } }
         },
         {
-          "if": { "required": ["kind"], "properties": { "kind": { "const": "gemini" } } },
-          "then": { "properties": { "base_url": { "default": "https://generativelanguage.googleapis.com" } } }
+          "if": { "required": ["protocols"], "properties": { "protocols": { "type": "array", "minItems": 2 } } },
+          "then": { "required": ["base_url"] }
         }
       ]
     },

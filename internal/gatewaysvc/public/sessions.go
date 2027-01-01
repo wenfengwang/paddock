@@ -124,6 +124,9 @@ func (s *Server) CreateSession(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
+	if err := s.checkNewSession(ctx, b); err != nil {
+		return nil, err
+	}
 	if b.Message != nil {
 		return s.createAndSend(ctx, b, config)
 	}
@@ -206,6 +209,13 @@ func (s *Server) UpdateSessionConfig(ctx context.Context,
 	in *publicv1.UpdateSessionConfigRequest) (*publicv1.ConfigLayers, error) {
 	c := route.Of(ctx)
 	changes, err := configapi.Patch(in.GetBody())
+	if err != nil {
+		return nil, err
+	}
+	sess, err := projection.ReadSession(ctx, c.Tx, c.Session)
+	if err == nil && sess != nil {
+		err = s.checkModels(ctx, sess.Harness, namedModel{"model", in.GetBody().GetModel()}, namedModel{"smallModel", in.GetBody().GetSmallModel()})
+	}
 	if err == nil {
 		by := control.Requester{Actor: c.Actor}
 		_, err = s.Control.In(c.Tx).UpdateSessionConfig(ctx, c.Agent, c.Session, c.NewID("evt"), changes, by)

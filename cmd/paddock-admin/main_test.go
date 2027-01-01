@@ -36,9 +36,9 @@ func read(t *testing.T, path string) []byte {
 const source = `{
   "other":{"models":{"ignored":{"modalities":{"input":["text"],"output":["text"]}}}},
   "vendor":{"id":"vendor","api_key":"private-test-value","models":{
-    "beta":{"id":"beta","reasoning":true,"reasoning_options":[{"type":"toggle"},{"type":"effort","values":["low","medium","high"]}],"experimental":{"modes":{"flex":{},"ultrafast":{"cost":{}},"fast":{"body":{"value":"private-test-value"}}}},"limit":{"context":400,"input":300,"output":50},"modalities":{"input":["text","image"],"output":["text"]},"cost":{"input":1}},
-    "alpha":{"id":"alpha","reasoning":false,"limit":{"context":500,"output":10},"modalities":{"input":["text"],"output":["text"]}},
-    "new":{"id":"new","reasoning":true,"reasoning_options":[{"type":"budget_tokens"},{"type":"effort","values":["minimal","low","medium","high","xhigh"]}],"experimental":{"modes":{"fast":{}}},"modalities":{"input":["text"],"output":["text"]}},
+    "beta":{"id":"beta","reasoning_options":[{"type":"toggle"},{"type":"effort","values":["low","medium","high"]}],"experimental":{"modes":{"flex":{},"ultrafast":{"cost":{}},"fast":{"body":{"value":"private-test-value"}}}},"limit":{"context":400,"input":300,"output":50},"modalities":{"input":["text","image"],"output":["text"]},"cost":{"input":1}},
+    "alpha":{"id":"alpha","limit":{"context":500,"output":10},"modalities":{"input":["text"],"output":["text"]}},
+    "new":{"id":"new","reasoning_options":[{"type":"budget_tokens"},{"type":"effort","values":["minimal","low","medium","high","xhigh"]}],"experimental":{"modes":{"fast":{}}},"modalities":{"input":["text"],"output":["text"]}},
     "retired":{"status":"deprecated","modalities":{"input":["text"],"output":["text"]}},
     "image":{"modalities":{"input":["text"],"output":["image"]}},
     "embedding":{"tool_call":false,"modalities":{"input":["text"],"output":["text"]}},
@@ -78,7 +78,7 @@ speeds: []`)
 	if !json.Valid(got) || bytes.Contains(got, []byte("private-test-value")) || bytes.Contains(got, []byte("cost")) {
 		t.Fatal("not a secret-free catalog")
 	}
-	file := "models:\n  providers: [{name: primary, kind: openai, api_key: unused}, {name: unused, kind: gemini, api_key: unused}]\n  catalog: " + string(got)
+	file := "models:\n  providers: [{name: primary, protocols: [openai], api_key: unused}, {name: unused, protocols: [openai], api_key: unused}]\n  catalog: " + string(got)
 	f, ps := config.Parse([]byte(file), 0)
 	if len(ps) > 0 {
 		t.Fatal(ps)
@@ -93,8 +93,8 @@ speeds: []`)
 	if m, _ := d.Lookup("beta"); !slices.Equal(m.Speeds, []string{"standard", "fast", "ultrafast"}) || m.ContextWindow != 400 || m.MaxInputTokens != 300 || m.MaxOutputTokens != 60 || m.DefaultEffort != "high" || !slices.Equal(m.Efforts, []string{"minimal", "high"}) {
 		t.Fatalf("partial override: %+v", m)
 	}
-	if m, _ := d.Lookup("alpha"); m.MaxInputTokens != 0 || m.Reasoning == nil || *m.Reasoning {
-		t.Fatalf("invented input limit or lost reasoning fact: %+v", m)
+	if m, _ := d.Lookup("alpha"); m.MaxInputTokens != 0 {
+		t.Fatalf("invented input limit: %+v", m)
 	}
 	if m, _ := d.Lookup("custom"); m.Efforts == nil || m.Speeds != nil {
 		t.Fatalf("lost empty/unknown distinction: %+v", m)
@@ -107,7 +107,7 @@ speeds: []`)
 func TestBuildLocalAndEmptyCatalog(t *testing.T) {
 	dir := t.TempDir()
 	out := filepath.Join(dir, "catalog.json")
-	for _, in := range []string{"{}", "local: {only: {context_window: 101}}", "local: {budget: {reasoning: true, efforts: []}}"} {
+	for _, in := range []string{"{}", "local: {only: {context_window: 101}}", "local: {budget: {efforts: []}}"} {
 		draft := write(t, filepath.Join(dir, "models.yaml"), in)
 		if err := run([]string{"models", "build", "--file", draft, "--out", out}); err != nil {
 			t.Fatal(err)
@@ -141,12 +141,11 @@ func TestBuildFailuresKeepPreviousCatalog(t *testing.T) {
 		{"local: {x: {}, x: {}}", "", `"x" already defined`},
 		{"sources: {a: vendor, a: second}", source, `"a" already defined`},
 		{"local: {x: {context_window: 0}}", "", "x.context_window"},
-		{"local: {x: {reasoning: false, efforts: [high]}}", "", "x.reasoning"},
 		{"local: {x: {efforts: [], default_effort: low}}", "", "x.default_effort"},
 		{"local: {x: {api_key: private-test-value}}", "", "x.api_key"},
 		{"local: {x: {base_url: private-test-value}}", "", "x.base_url"},
 		{"local: {x: {max_output_tokens: private-test-value}}", "", "x.max_output_tokens"},
-		{"local: {x: {provider: a, kind: gemini}}", "", "x.kind"},
+		{"local: {x: {provider: a, kind: openai}}", "", "x.kind"},
 		{"local: {x: {efforts: [low, low]}}", "", "x.efforts"},
 		{"providers: [{api_key: private-test-value}]", "", "providers"},
 	} {
@@ -222,7 +221,7 @@ func TestBuildFromDistributedDraft(t *testing.T) {
 	if err := run([]string{"models", "build", "--file", draft, "--provider", "primary", "--out", out}); err != nil {
 		t.Fatal(err)
 	}
-	f, ps := config.Parse([]byte("models:\n  providers: [{name: primary, kind: openai, api_key: synthetic}]\n  catalog: "+string(read(t, out))), 0)
+	f, ps := config.Parse([]byte("models:\n  providers: [{name: primary, protocols: [openai], api_key: synthetic}]\n  catalog: "+string(read(t, out))), 0)
 	if len(ps) != 0 {
 		t.Fatal(ps)
 	}

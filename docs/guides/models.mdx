@@ -1,6 +1,6 @@
 ---
 title: "Models and providers"
-description: "List the models an agent can run, choose one for an agent or a session, and add your own Anthropic, OpenAI or Gemini key."
+description: "List the models an agent can run, choose one for an agent or a session, and add your own Anthropic or OpenAI key, a relay or a gateway."
 ---
 
 An agent runs a model that a **model provider** serves. A provider is a vendor's API with a key for it. Paddock keeps the key outside the sandbox: a harness calls Paddock's model endpoint, which adds the key and forwards the call.
@@ -51,30 +51,45 @@ func main() {
 ```
 </CodeGroup>
 
-`scope` is `deployment` or `project`. Each entry also has the vendor's context window, output limit, effort levels and speeds; see [List models](/server-sdk/models/list). With no provider in either place, the catalog is empty and an agent cannot answer.
+`scope` is `deployment` or `project`, and `harnesses` names the harnesses that can run the model. Each entry also has the vendor's context window, output limit, effort levels and speeds; see [List models](/server-sdk/models/list). With no provider in either place, the catalog is empty and an agent cannot answer.
 
-A browser lists the same models with `client.agent(id).models()`, so a user of your app can pick one.
+A browser lists the same models with `client.agent(id).models()`, so a user of your app can pick one. Show only the models whose `harnesses` has the harness of the session.
 
 ## Add your own provider
 
-Give the provider a name, its API, the key and the models you want from it. The CLI reads the key from an environment variable, or from standard input with `--api-key-stdin`:
+Give the provider a name, the API that it has, the key and the models you want from it. The CLI reads the key from an environment variable, or from standard input with `--api-key-stdin`:
 
 ```bash
-paddock model-providers create acme --kind anthropic \
+paddock model-providers create acme --protocols anthropic \
   --models claude-sonnet-5-5 --api-key-env ANTHROPIC_API_KEY
 ```
 
 Its model is then `acme/claude-sonnet-5-5`, at once and for every agent of the project. Your backend can do the same with [`modelProviders`](/server-sdk/models/providers).
 
-| Kind | API | Default base URL |
+| Protocol | API | Official address |
 | --- | --- | --- |
 | `anthropic` | Anthropic Messages | `https://api.anthropic.com` |
 | `openai` | OpenAI Responses | `https://api.openai.com` |
-| `gemini` | Gemini API | `https://generativelanguage.googleapis.com` |
 
-For another vendor with a compatible API, set `baseUrl` to its public `https` address, without `/v1` or `/v1beta`. Paddock refuses private addresses.
+### A relay or a gateway
 
-Paddock checks the key with the vendor when you create a provider and when you change its key or base URL. After that, `status` follows the real calls: a `401` or `403` makes it `failing`, with `lastError`, and the next successful call makes it `ok`. A `failing` provider still gets calls.
+For any other endpoint, also set its base URL: a public `https` address, without `/v1`. Name each protocol that it has. When it has both, every harness can run its models:
+
+```bash
+paddock model-providers create relay --protocols openai,anthropic \
+  --base-url https://llm.example.com --models gpt-6.3-astra --api-key-env RELAY_API_KEY
+```
+
+- **The protocols hold for all its models.** If the endpoint has some models only on one API, add it twice, under two names.
+- **The first protocol is preferred.** Pi, which speaks both, uses that one.
+- **OpenAI's API here is Responses.** An endpoint that has only Chat Completions does not work.
+- **Your project cannot use a private address.** Whoever runs the Paddock server can: see [A gateway in your network](/platform/server-configuration#a-gateway-in-your-network).
+
+### The check
+
+When you create a provider, and when you change its key, base URL or protocols, Paddock tries each protocol with a short conversation that calls a tool. It uses `testModel`, or the first model, and costs a few tokens. If a step fails, nothing is stored, and the error says which protocol and step failed and what the provider answered. This finds a relay that lists a model but cannot run an agent with it.
+
+After that, `status` follows the real calls: a `401` or `403` makes it `failing`, with `lastError`, and the next successful call makes it `ok`. A `failing` provider still gets calls. To check again, use [`test`](/server-sdk/models/providers).
 
 ## Choose a model
 
@@ -87,23 +102,24 @@ config:
 
 To change it from your code, or for one session only, see [Configuration](/guides/configuration). When neither the agent nor the session names a model, Claude Code, Codex and Pi use their own default, which your providers must serve. [Paddock Harness](/harnesses/native) needs a named model.
 
-Paddock checks before each turn that the harness runs the model you set. If it does not, the turn ends `failed` with reason `model_unavailable`, and the harness does not see the message. Correct the model and send again.
+Paddock refuses a model that the harness cannot run when you set it: in `paddock.yaml`, in a config or in a new session. If a model stops being available later, the next turn ends `failed` with reason `model_unavailable`, and the harness does not see the message. Correct the model and send again.
 
-## Use a model of another vendor
+## Which harness runs which model
 
-Every harness can run every model of the catalog. When the harness and the provider use different APIs, the model endpoint translates: Claude Code can run a GPT model, and Codex can run Claude. Some things differ on a translated call:
+Paddock forwards model calls as they are and does not translate between APIs. So a harness runs the models of the providers that have its API:
 
-- **Speed.** `speed: fast` is not available.
-- **Permissions.** Claude Code's `auto` mode needs a Claude model. With another one, use `workspace` or `bypass`; see [Permission modes](/guides/permission-modes).
-- **Reasoning.** In Codex, a translated model's reasoning is shown but is not sent back with the next request.
-- **Effort.** An older Claude model thinks only within a token budget. In Codex it thinks only when you set an effort.
-- **Vendor features** without a counterpart in the other API are left out.
+| Harness | The provider needs | With official keys |
+| --- | --- | --- |
+| Claude Code | `anthropic` | Claude models |
+| Codex | `openai` | OpenAI models |
+| Pi | Either | Both |
+| Paddock Harness | `openai` | OpenAI models |
 
-For a relay of your own in front of OpenAI, accept `developer` messages and `prompt_cache_breakpoint`, which Claude Code's translated calls can contain.
+To run another model, such as an OpenAI model in Claude Code, add a [relay or a gateway](#a-relay-or-a-gateway) that has the harness's API for that model. What works then depends on that endpoint: how well it translates, and whether it keeps features such as prompt caching, images and reasoning. Claude Code's `auto` permission mode needs a safety check that only Anthropic's API has; use `workspace` or `bypass`, see [Permission modes](/guides/permission-modes).
 
 ## Remove a model or a provider
 
-Paddock refuses to remove a model that a template version or an agent's `paddock.yaml` names: `409 conflict(model_in_use)`, with the template or agent in `details`. Change that model first.
+Paddock refuses to remove a model that a template version or an agent's `paddock.yaml` names: `409 conflict(model_in_use)`, with the template or agent in `details`. Change that model first. The same holds for a protocol that the agent's harness needs.
 
 A model that only a session's own config names can be removed. That session's next turn then fails with `model_unavailable` until you give it another model.
 

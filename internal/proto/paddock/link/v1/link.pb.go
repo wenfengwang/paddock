@@ -2645,8 +2645,8 @@ type ModelEndpoint struct {
 	state             protoimpl.MessageState `protogen:"open.v1"`
 	BaseUrl           string                 `protobuf:"bytes,1,opt,name=base_url,json=baseUrl,proto3" json:"base_url,omitempty"`                                                                                                         // the model endpoint of the host set the sandbox woke with
 	ProviderProtocols map[string]string      `protobuf:"bytes,2,rep,name=provider_protocols,json=providerProtocols,proto3" json:"provider_protocols,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // Pi only: the protocol Pi calls each of the project's model providers with, by name, "anthropic" | "openai"
-	Models            map[string]*ModelInfo  `protobuf:"bytes,3,rep,name=models,proto3" json:"models,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`                                                // what each model of the catalog offers, by the id the harness names it; protocol always set, the rest empty for a model paddock has no metadata for
-	ProviderModels    []string               `protobuf:"bytes,4,rep,name=provider_models,json=providerModels,proto3" json:"provider_models,omitempty"`                                                                                    // the whole model catalog, the same for every harness: a deployment provider's model by its bare id, a project provider's as provider/model
+	Models            map[string]*ModelInfo  `protobuf:"bytes,3,rep,name=models,proto3" json:"models,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`                                                // what each model that the harness can run offers, by the id the harness names it; protocol always set, the rest empty for a model paddock has no metadata for
+	ProviderModels    []string               `protobuf:"bytes,4,rep,name=provider_models,json=providerModels,proto3" json:"provider_models,omitempty"`                                                                                    // the models that the harness can run: a deployment provider's model by its bare id, a project provider's as provider/model
 	unknownFields     protoimpl.UnknownFields
 	sizeCache         protoimpl.SizeCache
 }
@@ -2715,7 +2715,7 @@ type ModelInfo struct {
 	Fast            bool                   `protobuf:"varint,2,opt,name=fast,proto3" json:"fast,omitempty"`                                                // the model offers the fast speed to this harness
 	ContextWindow   int64                  `protobuf:"varint,3,opt,name=context_window,json=contextWindow,proto3" json:"context_window,omitempty"`         // the model's context window in tokens
 	MaxOutputTokens int64                  `protobuf:"varint,4,opt,name=max_output_tokens,json=maxOutputTokens,proto3" json:"max_output_tokens,omitempty"` // the most tokens the model outputs in one response
-	Protocol        string                 `protobuf:"bytes,5,opt,name=protocol,proto3" json:"protocol,omitempty"`                                         // the protocol Pi calls the model with, "anthropic" | "openai"
+	Protocol        string                 `protobuf:"bytes,5,opt,name=protocol,proto3" json:"protocol,omitempty"`                                         // the protocol the harness calls the model with, "anthropic" | "openai"
 	MaxInputTokens  int64                  `protobuf:"varint,6,opt,name=max_input_tokens,json=maxInputTokens,proto3" json:"max_input_tokens,omitempty"`    // independent input limit, zero if unknown
 	unknownFields   protoimpl.UnknownFields
 	sizeCache       protoimpl.SizeCache

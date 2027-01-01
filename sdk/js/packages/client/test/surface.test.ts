@@ -122,6 +122,7 @@ describe("an agent's model catalog", () => {
       efforts: [],
       defaultEffort: null,
       speeds: null,
+      harnesses: ["claude-code"],
     };
     fake.on("GET", "/agents/{agentId}/models", () => ({ body: { data: [model], nextCursor: null } }));
     const token = vi.fn(async (scope: TokenScope) => ({ token: JSON.stringify(scope) }) as ClientToken);

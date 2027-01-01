@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/wenfengwang/paddock/internal/apisvc/usage"
-	"github.com/wenfengwang/paddock/internal/modelcatalog"
 	"github.com/wenfengwang/paddock/internal/platform/authz"
 	"github.com/wenfengwang/paddock/internal/platform/config"
 	"github.com/wenfengwang/paddock/internal/platform/host"
@@ -20,11 +19,7 @@ import (
 const Name = "models"
 
 func Start(ctx context.Context, c Config) (*Handler, error) {
-	catalog, err := bindCatalog(modelcatalog.FromFile(c.Models))
-	if err != nil {
-		return nil, err
-	}
-	return newHandler(ctx, c, catalog)
+	return newHandler(ctx, c)
 }
 
 func FileConfig(d host.Deps) Config {

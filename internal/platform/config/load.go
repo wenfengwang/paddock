@@ -16,6 +16,7 @@ import (
 // (675 §4.1). A binary passes every role it runs; RoleServer stands for all of
 // them in paddock server's form of the file. RoleDefaultAuthPlugin is
 // the api with the default auth plugin, which requires keys.deployment_secret.
+// With no role, a file of either form is read for what it says.
 type Role uint8
 
 const (

@@ -36,7 +36,7 @@ Pi needs a `model`. Without one, each turn fails with `model_unavailable`.
 
 ## Models
 
-Pi runs every [model](/guides/models) of your project. It talks to Claude models through Anthropic's API and to all others through OpenAI's Responses API, which Paddock translates for Gemini.
+Pi runs every [model](/guides/models) of your project. It speaks both Anthropic's API and OpenAI's Responses API. When a provider has both, Pi uses the one that the provider names first.
 
 `effort` works when Paddock knows the model's levels. For a model it does not know, leave `effort` out.
 

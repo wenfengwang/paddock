@@ -293,7 +293,7 @@ func TestModelMessageRuns(t *testing.T) {
 	checkModelTrace(t, a.All(), "+main1:text[0] =main1:text[0] run +main2:text[0] =main2:text[0] main2:end_turn run")
 }
 
-// The end of a stream has a message's whole usage, and is the only place that has any in a translated answer.
+// The end of a stream has a message's whole usage, and is the only place that has any in the answers of some gateways.
 func TestTheContextOfATurn(t *testing.T) {
 	const (
 		nothing = `{"input_tokens":0,"cache_read_input_tokens":0,"cache_creation_input_tokens":0,"output_tokens":0}`
@@ -304,9 +304,9 @@ func TestTheContextOfATurn(t *testing.T) {
 		line, delta, child string
 		want               int64
 	}{
-		"translated":                {line: nothing, delta: ended, want: 5647},
-		"translated, all cached":    {line: nothing, delta: `{"cache_read_input_tokens":5000,"output_tokens":40}`, want: 5040},
-		"translated, all written":   {line: nothing, delta: `{"cache_creation_input_tokens":600,"output_tokens":40}`, want: 640},
+		"only at the end":           {line: nothing, delta: ended, want: 5647},
+		"only there, all cached":    {line: nothing, delta: `{"cache_read_input_tokens":5000,"output_tokens":40}`, want: 5040},
+		"only there, all written":   {line: nothing, delta: `{"cache_creation_input_tokens":600,"output_tokens":40}`, want: 640},
 		"a delta with all of it":    {line: started, delta: ended, want: 5647},
 		"a delta with the output":   {line: started, delta: `{"output_tokens":40}`, want: 1204},
 		"a delta without any usage": {line: started, delta: `null`, want: 1204},

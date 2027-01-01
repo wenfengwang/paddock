@@ -50,6 +50,7 @@ Your own server has no login URL. Set its address and [credential](/platform/aut
 | `paddock server restart [--home DIR] [--config FILE] [--yes] [--json]` | Stops and starts the server, which applies a changed configuration file |
 | `paddock server status [--home DIR] [--config FILE] [--json]` | Shows whether the server and its database run, the harness versions, and warnings about the configuration |
 | `paddock models serve [--config FILE]` | Runs the model endpoint of a deployment with [separate services](/guides/self-hosting#separate-services) |
+| `paddock models check [--config FILE]` | Tries the [model providers](/platform/server-configuration#a-gateway-in-your-network) of a configuration file, by default `/etc/paddock/paddock-server.yaml` |
 
 `paddock server run` saves no credential for `--local`. Read it from `keys.deployment_secret` in the configuration file, and the project from `run/local-project` in the home.
 
@@ -190,7 +191,7 @@ $ paddock exec agt_01h455vb4pex5vsknk084sn02q -- git status --porcelain
 ## Providers
 
 ```bash
-paddock model-providers create anthropic --kind anthropic \
+paddock model-providers create anthropic --protocols anthropic \
   --models claude-sonnet-5-5 --api-key-env ANTHROPIC_API_KEY
 ```
 
@@ -198,8 +199,8 @@ paddock model-providers create anthropic --kind anthropic \
 | --- | --- |
 | `paddock model-providers list [--project PROJECT] [--json]` | Lists the project's [model providers](/guides/models) with their status |
 | `paddock model-providers get NAME [--project PROJECT] [--json]` | Shows a provider, with its last error |
-| `paddock model-providers create NAME --kind KIND --models M1,M2 [--base-url URL] [--test-model M] (--api-key-env VAR\|--api-key-stdin) [--project PROJECT] [--json]` | Checks the key and adds a provider. `--test-model` names the model for the check |
-| `paddock model-providers update NAME [--models M1,M2] [--base-url URL] [--test-model M] [--api-key-env VAR\|--api-key-stdin] [--project PROJECT] [--json]` | Changes the fields you give. `--models` replaces the whole list |
+| `paddock model-providers create NAME --protocols P1,P2 --models M1,M2 [--base-url URL] [--test-model M] (--api-key-env VAR\|--api-key-stdin) [--project PROJECT] [--json]` | Tries each [protocol](/guides/models#add-your-own-provider), `anthropic` or `openai`, and adds the provider. `--test-model` names the model to try |
+| `paddock model-providers update NAME [--protocols P1,P2] [--models M1,M2] [--base-url URL] [--test-model M] [--api-key-env VAR\|--api-key-stdin] [--project PROJECT] [--json]` | Changes the fields you give. `--protocols` and `--models` replace the whole list |
 | `paddock model-providers delete NAME [--project PROJECT] [--json]` | Deletes a provider that no template or agent uses |
 | `paddock sandbox-providers list [--project PROJECT] [--json]` | Lists the [sandbox providers](/guides/sandbox-providers) of the deployment and the project |
 | `paddock sandbox-providers get ID [--project PROJECT] [--json]` | Shows a provider without its key, and the sandboxes of deleted agents still on it |

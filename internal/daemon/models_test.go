@@ -173,7 +173,7 @@ func TestUnavailableModelEndsTheTurnAsTheSystem(t *testing.T) {
 	e.gw.OpenSession("ses_1", "")
 	e.gw.UserText("ses_1", "hi")
 	e.gw.WaitLog("ses_1", "session.turn.ended main failed model_unavailable summary=null")
-	if got := startError(t, e, findEvent(e, "session.turn.ended", "main"), "model_unavailable"); got != remedy.NoProvider("acme/gone") {
+	if got := startError(t, e, findEvent(e, "session.turn.ended", "main"), "model_unavailable"); got != remedy.NoProvider("acme/gone", "claude-code") {
 		t.Errorf("turn error %q", got)
 	}
 }
@@ -183,12 +183,12 @@ func TestModelOnlyAnotherHarnessRunsIsUnavailable(t *testing.T) {
 	e.gw.SetConfig(&corev1.Config{Model: proto.String("gpt-5.5")})
 	e.gw.SetModelEndpoints(map[string]*linkv1.ModelEndpoint{
 		"claude-code": {Models: map[string]*linkv1.ModelInfo{"claude-opus-5-5": {Protocol: "anthropic"}}, ProviderModels: []string{"claude-opus-5-5"}},
-		"pi":          {Models: map[string]*linkv1.ModelInfo{"gpt-5.5": {Protocol: "openai"}}, ProviderModels: []string{"claude-opus-5-5", "gpt-5.5"}},
+		"pi":          {Models: map[string]*linkv1.ModelInfo{"gpt-5.5": {Protocol: "openai"}}, ProviderModels: []string{"gpt-5.5"}},
 	})
 	e.gw.OpenSession("ses_1", "")
 	e.gw.UserText("ses_1", "hi")
 	e.gw.WaitLog("ses_1", "session.turn.ended main failed model_unavailable summary=null")
-	if got := startError(t, e, findEvent(e, "session.turn.ended", "main"), "model_unavailable"); !strings.HasPrefix(got, "no model provider offers gpt-5.5: ") {
+	if got := startError(t, e, findEvent(e, "session.turn.ended", "main"), "model_unavailable"); !strings.HasPrefix(got, "no model provider offers gpt-5.5 to claude-code: ") {
 		t.Errorf("turn error %q", got)
 	}
 }
@@ -199,19 +199,19 @@ func TestModelOnlyAnotherHarnessRunsIsUnavailable(t *testing.T) {
 // message tries again, and a refusal that only stands is not told again.
 func TestModelTheHarnessCannotTakeFailsTheTurn(t *testing.T) {
 	e := newEnvOnly(t, fakeadapter.AllCaps)
-	e.gw.SetConfig(&corev1.Config{Model: proto.String("gemini-4-hydrogen")})
+	e.gw.SetConfig(&corev1.Config{Model: proto.String("claude-opus-5-6")})
 	e.boot(linkv1.Start_START_FIRST_BOOT)
-	refused := errors.New(`claudeadapter: set_model: Couldn't confirm model "gemini-4-hydrogen" with the API, so the model was not changed.`)
+	refused := errors.New(`claudeadapter: set_model: Couldn't confirm model "claude-opus-5-6" with the API, so the model was not changed.`)
 	e.op.OnOpen = func(a *fakeadapter.Adapter) { a.Refuse("model", refused) }
 	e.gw.OpenSession("ses_1", "")
 	m := e.gw.UserText("ses_1", "hi")
 	a := e.op.Next(t)
-	if a.Now.GetModel() != "gemini-4-hydrogen" {
+	if a.Now.GetModel() != "claude-opus-5-6" {
 		t.Errorf("opened with model %q, want the session's", a.Now.GetModel())
 	}
 	e.gw.WaitLog("ses_1", "session.turn.ended main failed model_unavailable summary=null")
 	end := findEvent(e, "session.turn.ended", "main")
-	if got := startError(t, e, end, "model_unavailable"); !strings.Contains(got, "gemini-4-hydrogen") || !strings.Contains(got, refused.Error()) {
+	if got := startError(t, e, end, "model_unavailable"); !strings.Contains(got, "claude-opus-5-6") || !strings.Contains(got, refused.Error()) {
 		t.Errorf("turn error %q", got)
 	}
 	if acc := acceptedOf(e, m); acc == nil || acc.GetTurnId() != end.GetTurnId() {

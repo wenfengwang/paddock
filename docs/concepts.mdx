@@ -72,7 +72,7 @@ A **template** is a `.paddock` folder that you publish under a name, as numbered
 
 ## Harness
 
-A **harness** is the program that runs the model and its tools in a session. Paddock runs [Claude Code](/harnesses/claude-code), [Codex](/harnesses/codex) and [Pi](/harnesses/pi), unmodified. Every harness can use every [model](/guides/models) of your project.
+A **harness** is the program that runs the model and its tools in a session. Paddock runs [Claude Code](/harnesses/claude-code), [Codex](/harnesses/codex) and [Pi](/harnesses/pi), unmodified. A harness runs the [models](/guides/models) whose provider has the API that it speaks.
 
 The harness of a session is fixed when you create it, and sessions of one agent can use different ones. Your code reads the same turns, messages and events from all of them. What they can do differs:
 

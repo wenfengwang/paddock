@@ -1208,29 +1208,32 @@ func (m CreateCommitRequest) MarshalJSON() ([]byte, error) {
 	return marshal(plain(m))
 }
 
-// CreateModelProviderRequestKind is a value of CreateModelProviderRequest.Kind.
-type CreateModelProviderRequestKind string
+// Protocol is a value of CreateModelProviderRequest.Protocols.
+type Protocol string
 
 const (
-	CreateModelProviderRequestKindAnthropic CreateModelProviderRequestKind = "anthropic"
-	CreateModelProviderRequestKindOpenai    CreateModelProviderRequestKind = "openai"
-	CreateModelProviderRequestKindGemini    CreateModelProviderRequestKind = "gemini"
+	ProtocolAnthropic Protocol = "anthropic"
+	ProtocolOpenai    Protocol = "openai"
 )
 
 // CreateModelProviderRequest creates a model provider.
 type CreateModelProviderRequest struct {
-	Name string                         `json:"name"`
-	Kind CreateModelProviderRequestKind `json:"kind"`
-	// BaseUrl is the vendor's https origin URL, without query or fragment and not ending in /v1; left out, the kind's official address.
+	Name string `json:"name"`
+	// Protocols are the APIs that the endpoint serves, the preferred one first, each at most once.
+	Protocols []Protocol `json:"protocols"`
+	// BaseUrl is the provider's https origin URL, without query or fragment and not ending in /v1. Left out, it is the protocol's official address; required with two protocols.
 	BaseURL *string `json:"baseUrl"`
 	APIKey  string  `json:"apiKey"`
 	// Models are the provider's model ids.
 	Models []string `json:"models"`
-	// TestModel is the model of a one-token request, when the provider lists no models or is a gemini provider; default the first of models.
+	// TestModel is the model that the provider is tried with; default the first of models.
 	TestModel *string `json:"testModel"`
 }
 
 func (m CreateModelProviderRequest) MarshalJSON() ([]byte, error) {
+	if m.Protocols == nil {
+		m.Protocols = []Protocol{}
+	}
 	if m.Models == nil {
 		m.Models = []string{}
 	}
@@ -2673,7 +2676,7 @@ const (
 	ModelScopeProject    ModelScope = "project"
 )
 
-// Model is a model the project can use, from the deployment's model provider or from one of the project's. Limits, efforts and speeds are vendor facts, not config choices, harness support or account access. Unknown facts are null; an empty list means no such choices.
+// Model is a model the project can use, from the deployment's model provider or from one of the project's. Limits, efforts and speeds are vendor facts, not config choices or account access. Unknown facts are null; an empty list means no such choices.
 type Model struct {
 	// Name is what a Config's model names.
 	Name string `json:"name"`
@@ -2693,6 +2696,16 @@ type Model struct {
 	DefaultEffort *string `json:"defaultEffort"`
 	// Speeds lists the vendor's speed modes, such as standard and fast.
 	Speeds []string `json:"speeds"`
+	// Harnesses are those that can run the model, because its provider serves a protocol they speak: claude-code, codex, pi, native, or a harness added later.
+	Harnesses []string `json:"harnesses"`
+}
+
+func (m Model) MarshalJSON() ([]byte, error) {
+	if m.Harnesses == nil {
+		m.Harnesses = []string{}
+	}
+	type plain Model
+	return marshal(plain(m))
 }
 
 // ModelPage is a page of models.
@@ -2709,15 +2722,6 @@ func (m ModelPage) MarshalJSON() ([]byte, error) {
 	return marshal(plain(m))
 }
 
-// ModelProviderKind is a value of ModelProvider.Kind.
-type ModelProviderKind string
-
-const (
-	ModelProviderKindAnthropic ModelProviderKind = "anthropic"
-	ModelProviderKindOpenai    ModelProviderKind = "openai"
-	ModelProviderKindGemini    ModelProviderKind = "gemini"
-)
-
 // ModelProviderStatus is a value of ModelProvider.Status.
 type ModelProviderStatus string
 
@@ -2730,14 +2734,14 @@ const (
 type ModelProvider struct {
 	// Name is unique in the project and fixed at creation: 1 to 32 of [a-z0-9-].
 	Name string `json:"name"`
-	// Kind is the provider's API: anthropic is the Messages API, openai the Responses API, gemini the Gemini API. Every harness runs every kind's models.
-	Kind ModelProviderKind `json:"kind"`
-	// BaseUrl is the provider's own origin URL. Null for the kind's official address.
+	// Protocols are the APIs that the provider's endpoint serves, the preferred one first: anthropic is the Messages API, openai the Responses API. They decide which harnesses can run its models.
+	Protocols []Protocol `json:"protocols"`
+	// BaseUrl is the provider's own origin URL. Null for the official address of its only protocol.
 	BaseURL *string `json:"baseUrl"`
 	// KeyPreview is the key's first 4 and last 4 characters.
 	KeyPreview string          `json:"keyPreview"`
 	Models     []ProviderModel `json:"models"`
-	// Status is whether the key worked when last seen. Routing ignores it.
+	// Status is whether the provider worked when last seen. Routing ignores it.
 	Status ModelProviderStatus `json:"status"`
 	// LastError is what the provider answered, while failing.
 	LastError *string `json:"lastError"`
@@ -2748,6 +2752,9 @@ type ModelProvider struct {
 }
 
 func (m ModelProvider) MarshalJSON() ([]byte, error) {
+	if m.Protocols == nil {
+		m.Protocols = []Protocol{}
+	}
 	if m.Models == nil {
 		m.Models = []ProviderModel{}
 	}
@@ -2900,19 +2907,44 @@ func (m ProjectPage) MarshalJSON() ([]byte, error) {
 	return marshal(plain(m))
 }
 
+// ProtocolTestProtocol is a value of ProtocolTest.Protocol.
+type ProtocolTestProtocol string
+
+const (
+	ProtocolTestProtocolAnthropic ProtocolTestProtocol = "anthropic"
+	ProtocolTestProtocolOpenai    ProtocolTestProtocol = "openai"
+)
+
+// ProtocolTest is the outcome of trying one protocol of a model provider.
+type ProtocolTest struct {
+	Protocol ProtocolTestProtocol `json:"protocol"`
+	Ok       bool                 `json:"ok"`
+	// Error is the step that failed and why, in the provider's own words if it answered. Null when ok.
+	Error *string `json:"error"`
+}
+
 // ProviderModel is one model of a model provider. A config names it as provider/id.
 type ProviderModel struct {
 	// Id is the provider's model id, sent upstream as it is.
 	ID string `json:"id"`
 }
 
-// ProviderTest is the outcome of a verification of a provider's key.
+// ProviderTest is the outcome of trying a model provider: in each of its protocols a short conversation with a tool.
 type ProviderTest struct {
+	// Ok is whether every protocol works.
 	Ok bool `json:"ok"`
-	// Models are the ids the provider lists, [] when it lists none. Null when the key was checked without a list, as for a gemini provider or a provider whose own base URL serves no model list, and when the check failed.
+	// Models are the ids that the provider lists. Null when it serves no list.
 	Models []string `json:"models"`
-	// Error is what the provider answered, when not ok.
-	Error *string `json:"error"`
+	// Protocols has the outcome of each protocol, in the provider's order.
+	Protocols []ProtocolTest `json:"protocols"`
+}
+
+func (m ProviderTest) MarshalJSON() ([]byte, error) {
+	if m.Protocols == nil {
+		m.Protocols = []ProtocolTest{}
+	}
+	type plain ProviderTest
+	return marshal(plain(m))
 }
 
 // Question is one question a harness asks a person. id is unique within its request; the answers are keyed by it.
@@ -4326,7 +4358,7 @@ type TerminalResize struct {
 	Rows int32 `json:"rows"`
 }
 
-// TestProviderRequest verifies a stored key.
+// TestProviderRequest tries a stored provider.
 type TestProviderRequest struct {
 	TestModel *string `json:"testModel"`
 }
@@ -4710,13 +4742,15 @@ func (m UpdateMetadataRequest) MarshalJSON() ([]byte, error) {
 	return marshal(plain(m))
 }
 
-// UpdateModelProviderRequest changes a model provider. An unset field keeps its value.
+// UpdateModelProviderRequest changes a model provider. An unset field keeps its value. A new key, base URL or list of protocols is tried first.
 type UpdateModelProviderRequest struct {
 	BaseURL *string `json:"baseUrl,omitempty"`
 	APIKey  *string `json:"apiKey,omitempty"`
 	// Models is the whole list.
 	Models    *[]string `json:"models,omitempty"`
 	TestModel *string   `json:"testModel,omitempty"`
+	// Protocols is the whole list. Dropping a protocol that a template version or an agent needs for a model it names is 409 conflict.
+	Protocols *[]Protocol `json:"protocols,omitempty"`
 }
 
 // UpdateProjectRequest renames a project.

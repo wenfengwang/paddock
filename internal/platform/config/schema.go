@@ -126,6 +126,9 @@ func message(k jsonschema.ErrorKind) string {
 		}
 		return fmt.Sprintf("must be at least %d characters", k.Want)
 	case *kind.MinItems:
+		if k.Want == 1 {
+			return "must not be empty"
+		}
 		return fmt.Sprintf("must have at least %d entries", k.Want)
 	case *kind.UniqueItems:
 		return fmt.Sprintf("entries %d and %d are the same", k.Duplicates[0], k.Duplicates[1])

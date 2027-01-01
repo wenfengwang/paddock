@@ -4823,7 +4823,7 @@ func (x *AgentSecretInput) GetHosts() *SecretHostList {
 
 // Model is a model the project can use, from the deployment's model
 // provider or from one of the project's. Limits, efforts and speeds are
-// vendor facts, not config choices, harness support or account access.
+// vendor facts, not config choices or account access.
 // Unknown facts are null; an empty list means no such choices.
 type Model struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
@@ -4847,7 +4847,11 @@ type Model struct {
 	// DefaultEffort is the vendor's documented API default, not an override.
 	DefaultEffort *string `protobuf:"bytes,9,opt,name=default_effort,json=defaultEffort,proto3,oneof" json:"default_effort,omitempty"`
 	// Speeds lists the vendor's speed modes, such as standard and fast.
-	Speeds        *v1.StringList `protobuf:"bytes,10,opt,name=speeds,proto3,oneof" json:"speeds,omitempty"`
+	Speeds *v1.StringList `protobuf:"bytes,10,opt,name=speeds,proto3,oneof" json:"speeds,omitempty"`
+	// Harnesses are those that can run the model, because its provider
+	// serves a protocol they speak: claude-code, codex, pi, native, or a
+	// harness added later.
+	Harnesses     []string `protobuf:"bytes,11,rep,name=harnesses,proto3" json:"harnesses,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4941,6 +4945,13 @@ func (x *Model) GetDefaultEffort() string {
 func (x *Model) GetSpeeds() *v1.StringList {
 	if x != nil {
 		return x.Speeds
+	}
+	return nil
+}
+
+func (x *Model) GetHarnesses() []string {
+	if x != nil {
+		return x.Harnesses
 	}
 	return nil
 }
@@ -6735,17 +6746,18 @@ type ModelProvider struct {
 	// Name is unique in the project and fixed at creation: 1 to 32 of
 	// [a-z0-9-].
 	Name string `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	// Kind is the provider's API: anthropic is the Messages API, openai the
-	// Responses API, gemini the Gemini API. Every harness runs every kind's
-	// models.
-	Kind string `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
-	// BaseUrl is the provider's own origin URL. Null for the kind's official
-	// address.
+	// Protocols are the APIs that the provider's endpoint serves, the
+	// preferred one first: anthropic is the Messages API, openai the
+	// Responses API. They decide which harnesses can run its models.
+	Protocols []string `protobuf:"bytes,2,rep,name=protocols,proto3" json:"protocols,omitempty"`
+	// BaseUrl is the provider's own origin URL. Null for the official address
+	// of its only protocol.
 	BaseUrl *string `protobuf:"bytes,5,opt,name=base_url,json=baseUrl,proto3,oneof" json:"base_url,omitempty"`
 	// KeyPreview is the key's first 4 and last 4 characters.
 	KeyPreview string           `protobuf:"bytes,6,opt,name=key_preview,json=keyPreview,proto3" json:"key_preview,omitempty"`
 	Models     []*ProviderModel `protobuf:"bytes,7,rep,name=models,proto3" json:"models,omitempty"`
-	// Status is whether the key worked when last seen. Routing ignores it.
+	// Status is whether the provider worked when last seen. Routing ignores
+	// it.
 	Status string `protobuf:"bytes,8,opt,name=status,proto3" json:"status,omitempty"`
 	// LastError is what the provider answered, while failing.
 	LastError *string `protobuf:"bytes,9,opt,name=last_error,json=lastError,proto3,oneof" json:"last_error,omitempty"`
@@ -6795,11 +6807,11 @@ func (x *ModelProvider) GetName() string {
 	return ""
 }
 
-func (x *ModelProvider) GetKind() string {
+func (x *ModelProvider) GetProtocols() []string {
 	if x != nil {
-		return x.Kind
+		return x.Protocols
 	}
-	return ""
+	return nil
 }
 
 func (x *ModelProvider) GetBaseUrl() string {
@@ -6909,15 +6921,18 @@ func (x *ProviderModel) GetId() string {
 type CreateModelProviderRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Name  string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`
-	Kind  string                 `protobuf:"bytes,2,opt,name=kind,proto3" json:"kind,omitempty"`
-	// BaseUrl is the vendor's https origin URL, without query or fragment
-	// and not ending in /v1; left out, the kind's official address.
+	// Protocols are the APIs that the endpoint serves, the preferred one
+	// first, each at most once.
+	Protocols []string `protobuf:"bytes,2,rep,name=protocols,proto3" json:"protocols,omitempty"`
+	// BaseUrl is the provider's https origin URL, without query or fragment
+	// and not ending in /v1. Left out, it is the protocol's official address;
+	// required with two protocols.
 	BaseUrl *string `protobuf:"bytes,3,opt,name=base_url,json=baseUrl,proto3,oneof" json:"base_url,omitempty"`
 	ApiKey  string  `protobuf:"bytes,4,opt,name=api_key,json=apiKey,proto3" json:"api_key,omitempty"`
 	// Models are the provider's model ids.
 	Models []string `protobuf:"bytes,5,rep,name=models,proto3" json:"models,omitempty"`
-	// TestModel is the model of a one-token request, when the provider lists
-	// no models or is a gemini provider; default the first of models.
+	// TestModel is the model that the provider is tried with; default the
+	// first of models.
 	TestModel     *string `protobuf:"bytes,6,opt,name=test_model,json=testModel,proto3,oneof" json:"test_model,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6960,11 +6975,11 @@ func (x *CreateModelProviderRequest) GetName() string {
 	return ""
 }
 
-func (x *CreateModelProviderRequest) GetKind() string {
+func (x *CreateModelProviderRequest) GetProtocols() []string {
 	if x != nil {
-		return x.Kind
+		return x.Protocols
 	}
-	return ""
+	return nil
 }
 
 func (x *CreateModelProviderRequest) GetBaseUrl() string {
@@ -6996,14 +7011,17 @@ func (x *CreateModelProviderRequest) GetTestModel() string {
 }
 
 // UpdateModelProviderRequest changes a model provider. An unset field
-// keeps its value.
+// keeps its value. A new key, base URL or list of protocols is tried first.
 type UpdateModelProviderRequest struct {
 	state   protoimpl.MessageState `protogen:"open.v1"`
 	BaseUrl *string                `protobuf:"bytes,1,opt,name=base_url,json=baseUrl,proto3,oneof" json:"base_url,omitempty"`
 	ApiKey  *string                `protobuf:"bytes,2,opt,name=api_key,json=apiKey,proto3,oneof" json:"api_key,omitempty"`
 	// Models is the whole list.
-	Models        *v1.StringList `protobuf:"bytes,3,opt,name=models,proto3,oneof" json:"models,omitempty"`
-	TestModel     *string        `protobuf:"bytes,4,opt,name=test_model,json=testModel,proto3,oneof" json:"test_model,omitempty"`
+	Models    *v1.StringList `protobuf:"bytes,3,opt,name=models,proto3,oneof" json:"models,omitempty"`
+	TestModel *string        `protobuf:"bytes,4,opt,name=test_model,json=testModel,proto3,oneof" json:"test_model,omitempty"`
+	// Protocols is the whole list. Dropping a protocol that a template
+	// version or an agent needs for a model it names is 409 conflict.
+	Protocols     *ProtocolList `protobuf:"bytes,5,opt,name=protocols,proto3,oneof" json:"protocols,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -7066,7 +7084,59 @@ func (x *UpdateModelProviderRequest) GetTestModel() string {
 	return ""
 }
 
-// TestProviderRequest verifies a stored key.
+func (x *UpdateModelProviderRequest) GetProtocols() *ProtocolList {
+	if x != nil {
+		return x.Protocols
+	}
+	return nil
+}
+
+// ProtocolList is a list of the protocols of a model provider.
+type ProtocolList struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Values        []string               `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProtocolList) Reset() {
+	*x = ProtocolList{}
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[90]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProtocolList) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProtocolList) ProtoMessage() {}
+
+func (x *ProtocolList) ProtoReflect() protoreflect.Message {
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[90]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProtocolList.ProtoReflect.Descriptor instead.
+func (*ProtocolList) Descriptor() ([]byte, []int) {
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{90}
+}
+
+func (x *ProtocolList) GetValues() []string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
+// TestProviderRequest tries a stored provider.
 type TestProviderRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	TestModel     *string                `protobuf:"bytes,1,opt,name=test_model,json=testModel,proto3,oneof" json:"test_model,omitempty"`
@@ -7076,7 +7146,7 @@ type TestProviderRequest struct {
 
 func (x *TestProviderRequest) Reset() {
 	*x = TestProviderRequest{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[90]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7088,7 +7158,7 @@ func (x *TestProviderRequest) String() string {
 func (*TestProviderRequest) ProtoMessage() {}
 
 func (x *TestProviderRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[90]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7101,7 +7171,7 @@ func (x *TestProviderRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TestProviderRequest.ProtoReflect.Descriptor instead.
 func (*TestProviderRequest) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{90}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *TestProviderRequest) GetTestModel() string {
@@ -7111,24 +7181,24 @@ func (x *TestProviderRequest) GetTestModel() string {
 	return ""
 }
 
-// ProviderTest is the outcome of a verification of a provider's key.
+// ProviderTest is the outcome of trying a model provider: in each of its
+// protocols a short conversation with a tool.
 type ProviderTest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	Ok    bool                   `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
-	// Models are the ids the provider lists, [] when it lists none. Null
-	// when the key was checked without a list, as for a gemini provider or a
-	// provider whose own base URL serves no model list, and when the check
-	// failed.
+	// Ok is whether every protocol works.
+	Ok bool `protobuf:"varint,1,opt,name=ok,proto3" json:"ok,omitempty"`
+	// Models are the ids that the provider lists. Null when it serves no
+	// list.
 	Models *v1.StringList `protobuf:"bytes,3,opt,name=models,proto3,oneof" json:"models,omitempty"`
-	// Error is what the provider answered, when not ok.
-	Error         *string `protobuf:"bytes,4,opt,name=error,proto3,oneof" json:"error,omitempty"`
+	// Protocols has the outcome of each protocol, in the provider's order.
+	Protocols     []*ProtocolTest `protobuf:"bytes,5,rep,name=protocols,proto3" json:"protocols,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ProviderTest) Reset() {
 	*x = ProviderTest{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[91]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7140,7 +7210,7 @@ func (x *ProviderTest) String() string {
 func (*ProviderTest) ProtoMessage() {}
 
 func (x *ProviderTest) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[91]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7153,7 +7223,7 @@ func (x *ProviderTest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProviderTest.ProtoReflect.Descriptor instead.
 func (*ProviderTest) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{91}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *ProviderTest) GetOk() bool {
@@ -7170,7 +7240,70 @@ func (x *ProviderTest) GetModels() *v1.StringList {
 	return nil
 }
 
-func (x *ProviderTest) GetError() string {
+func (x *ProviderTest) GetProtocols() []*ProtocolTest {
+	if x != nil {
+		return x.Protocols
+	}
+	return nil
+}
+
+// ProtocolTest is the outcome of trying one protocol of a model provider.
+type ProtocolTest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	Protocol string                 `protobuf:"bytes,1,opt,name=protocol,proto3" json:"protocol,omitempty"`
+	Ok       bool                   `protobuf:"varint,2,opt,name=ok,proto3" json:"ok,omitempty"`
+	// Error is the step that failed and why, in the provider's own words if
+	// it answered. Null when ok.
+	Error         *string `protobuf:"bytes,3,opt,name=error,proto3,oneof" json:"error,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ProtocolTest) Reset() {
+	*x = ProtocolTest{}
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[93]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ProtocolTest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ProtocolTest) ProtoMessage() {}
+
+func (x *ProtocolTest) ProtoReflect() protoreflect.Message {
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[93]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ProtocolTest.ProtoReflect.Descriptor instead.
+func (*ProtocolTest) Descriptor() ([]byte, []int) {
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{93}
+}
+
+func (x *ProtocolTest) GetProtocol() string {
+	if x != nil {
+		return x.Protocol
+	}
+	return ""
+}
+
+func (x *ProtocolTest) GetOk() bool {
+	if x != nil {
+		return x.Ok
+	}
+	return false
+}
+
+func (x *ProtocolTest) GetError() string {
 	if x != nil && x.Error != nil {
 		return *x.Error
 	}
@@ -7192,7 +7325,7 @@ type Project struct {
 
 func (x *Project) Reset() {
 	*x = Project{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[92]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7204,7 +7337,7 @@ func (x *Project) String() string {
 func (*Project) ProtoMessage() {}
 
 func (x *Project) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[92]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7217,7 +7350,7 @@ func (x *Project) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Project.ProtoReflect.Descriptor instead.
 func (*Project) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{92}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *Project) GetId() string {
@@ -7259,7 +7392,7 @@ type CreateProjectRequest struct {
 
 func (x *CreateProjectRequest) Reset() {
 	*x = CreateProjectRequest{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[93]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7271,7 +7404,7 @@ func (x *CreateProjectRequest) String() string {
 func (*CreateProjectRequest) ProtoMessage() {}
 
 func (x *CreateProjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[93]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7284,7 +7417,7 @@ func (x *CreateProjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateProjectRequest.ProtoReflect.Descriptor instead.
 func (*CreateProjectRequest) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{93}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *CreateProjectRequest) GetName() string {
@@ -7305,7 +7438,7 @@ type UpdateProjectRequest struct {
 
 func (x *UpdateProjectRequest) Reset() {
 	*x = UpdateProjectRequest{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[94]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7317,7 +7450,7 @@ func (x *UpdateProjectRequest) String() string {
 func (*UpdateProjectRequest) ProtoMessage() {}
 
 func (x *UpdateProjectRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[94]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7330,7 +7463,7 @@ func (x *UpdateProjectRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateProjectRequest.ProtoReflect.Descriptor instead.
 func (*UpdateProjectRequest) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{94}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *UpdateProjectRequest) GetName() string {
@@ -7350,7 +7483,7 @@ type ErrorResponse struct {
 
 func (x *ErrorResponse) Reset() {
 	*x = ErrorResponse{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[95]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7362,7 +7495,7 @@ func (x *ErrorResponse) String() string {
 func (*ErrorResponse) ProtoMessage() {}
 
 func (x *ErrorResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[95]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7375,7 +7508,7 @@ func (x *ErrorResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ErrorResponse.ProtoReflect.Descriptor instead.
 func (*ErrorResponse) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{95}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *ErrorResponse) GetError() *Error {
@@ -7406,7 +7539,7 @@ type Error struct {
 
 func (x *Error) Reset() {
 	*x = Error{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[96]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7418,7 +7551,7 @@ func (x *Error) String() string {
 func (*Error) ProtoMessage() {}
 
 func (x *Error) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[96]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7431,7 +7564,7 @@ func (x *Error) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Error.ProtoReflect.Descriptor instead.
 func (*Error) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{96}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *Error) GetCode() string {
@@ -7501,7 +7634,7 @@ type ErrorDetails struct {
 
 func (x *ErrorDetails) Reset() {
 	*x = ErrorDetails{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[97]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7513,7 +7646,7 @@ func (x *ErrorDetails) String() string {
 func (*ErrorDetails) ProtoMessage() {}
 
 func (x *ErrorDetails) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[97]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7526,7 +7659,7 @@ func (x *ErrorDetails) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ErrorDetails.ProtoReflect.Descriptor instead.
 func (*ErrorDetails) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{97}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{99}
 }
 
 func (x *ErrorDetails) GetField() string {
@@ -7585,7 +7718,7 @@ type Cursor struct {
 
 func (x *Cursor) Reset() {
 	*x = Cursor{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[98]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7597,7 +7730,7 @@ func (x *Cursor) String() string {
 func (*Cursor) ProtoMessage() {}
 
 func (x *Cursor) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[98]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7610,7 +7743,7 @@ func (x *Cursor) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Cursor.ProtoReflect.Descriptor instead.
 func (*Cursor) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{98}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *Cursor) GetValue() string {
@@ -7632,7 +7765,7 @@ type AgentPage struct {
 
 func (x *AgentPage) Reset() {
 	*x = AgentPage{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[99]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[101]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7644,7 +7777,7 @@ func (x *AgentPage) String() string {
 func (*AgentPage) ProtoMessage() {}
 
 func (x *AgentPage) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[99]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[101]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7657,7 +7790,7 @@ func (x *AgentPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AgentPage.ProtoReflect.Descriptor instead.
 func (*AgentPage) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{99}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{101}
 }
 
 func (x *AgentPage) GetData() []*Agent {
@@ -7686,7 +7819,7 @@ type SessionPage struct {
 
 func (x *SessionPage) Reset() {
 	*x = SessionPage{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[100]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[102]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7698,7 +7831,7 @@ func (x *SessionPage) String() string {
 func (*SessionPage) ProtoMessage() {}
 
 func (x *SessionPage) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[100]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[102]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7711,7 +7844,7 @@ func (x *SessionPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SessionPage.ProtoReflect.Descriptor instead.
 func (*SessionPage) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{100}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{102}
 }
 
 func (x *SessionPage) GetData() []*Session {
@@ -7739,7 +7872,7 @@ type TemplatePage struct {
 
 func (x *TemplatePage) Reset() {
 	*x = TemplatePage{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[101]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[103]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7751,7 +7884,7 @@ func (x *TemplatePage) String() string {
 func (*TemplatePage) ProtoMessage() {}
 
 func (x *TemplatePage) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[101]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[103]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7764,7 +7897,7 @@ func (x *TemplatePage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TemplatePage.ProtoReflect.Descriptor instead.
 func (*TemplatePage) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{101}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{103}
 }
 
 func (x *TemplatePage) GetData() []*Template {
@@ -7792,7 +7925,7 @@ type TemplateVersionPage struct {
 
 func (x *TemplateVersionPage) Reset() {
 	*x = TemplateVersionPage{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[102]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[104]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7804,7 +7937,7 @@ func (x *TemplateVersionPage) String() string {
 func (*TemplateVersionPage) ProtoMessage() {}
 
 func (x *TemplateVersionPage) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[102]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[104]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7817,7 +7950,7 @@ func (x *TemplateVersionPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TemplateVersionPage.ProtoReflect.Descriptor instead.
 func (*TemplateVersionPage) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{102}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{104}
 }
 
 func (x *TemplateVersionPage) GetData() []*TemplateVersion {
@@ -7845,7 +7978,7 @@ type DefinitionFilePage struct {
 
 func (x *DefinitionFilePage) Reset() {
 	*x = DefinitionFilePage{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[103]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[105]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7857,7 +7990,7 @@ func (x *DefinitionFilePage) String() string {
 func (*DefinitionFilePage) ProtoMessage() {}
 
 func (x *DefinitionFilePage) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[103]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[105]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7870,7 +8003,7 @@ func (x *DefinitionFilePage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DefinitionFilePage.ProtoReflect.Descriptor instead.
 func (*DefinitionFilePage) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{103}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{105}
 }
 
 func (x *DefinitionFilePage) GetData() []*DefinitionFile {
@@ -7898,7 +8031,7 @@ type SecretInfoPage struct {
 
 func (x *SecretInfoPage) Reset() {
 	*x = SecretInfoPage{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[104]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[106]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7910,7 +8043,7 @@ func (x *SecretInfoPage) String() string {
 func (*SecretInfoPage) ProtoMessage() {}
 
 func (x *SecretInfoPage) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[104]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[106]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7923,7 +8056,7 @@ func (x *SecretInfoPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SecretInfoPage.ProtoReflect.Descriptor instead.
 func (*SecretInfoPage) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{104}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{106}
 }
 
 func (x *SecretInfoPage) GetData() []*SecretInfo {
@@ -7951,7 +8084,7 @@ type ModelPage struct {
 
 func (x *ModelPage) Reset() {
 	*x = ModelPage{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[105]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[107]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -7963,7 +8096,7 @@ func (x *ModelPage) String() string {
 func (*ModelPage) ProtoMessage() {}
 
 func (x *ModelPage) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[105]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[107]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -7976,7 +8109,7 @@ func (x *ModelPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelPage.ProtoReflect.Descriptor instead.
 func (*ModelPage) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{105}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{107}
 }
 
 func (x *ModelPage) GetData() []*Model {
@@ -8005,7 +8138,7 @@ type SandboxProviderPage struct {
 
 func (x *SandboxProviderPage) Reset() {
 	*x = SandboxProviderPage{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[106]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[108]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8017,7 +8150,7 @@ func (x *SandboxProviderPage) String() string {
 func (*SandboxProviderPage) ProtoMessage() {}
 
 func (x *SandboxProviderPage) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[106]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[108]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8030,7 +8163,7 @@ func (x *SandboxProviderPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SandboxProviderPage.ProtoReflect.Descriptor instead.
 func (*SandboxProviderPage) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{106}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{108}
 }
 
 func (x *SandboxProviderPage) GetData() []*SandboxProvider {
@@ -8058,7 +8191,7 @@ type ModelProviderPage struct {
 
 func (x *ModelProviderPage) Reset() {
 	*x = ModelProviderPage{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[107]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[109]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8070,7 +8203,7 @@ func (x *ModelProviderPage) String() string {
 func (*ModelProviderPage) ProtoMessage() {}
 
 func (x *ModelProviderPage) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[107]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[109]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8083,7 +8216,7 @@ func (x *ModelProviderPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ModelProviderPage.ProtoReflect.Descriptor instead.
 func (*ModelProviderPage) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{107}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{109}
 }
 
 func (x *ModelProviderPage) GetData() []*ModelProvider {
@@ -8111,7 +8244,7 @@ type ProjectPage struct {
 
 func (x *ProjectPage) Reset() {
 	*x = ProjectPage{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[108]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[110]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8123,7 +8256,7 @@ func (x *ProjectPage) String() string {
 func (*ProjectPage) ProtoMessage() {}
 
 func (x *ProjectPage) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[108]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[110]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8136,7 +8269,7 @@ func (x *ProjectPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ProjectPage.ProtoReflect.Descriptor instead.
 func (*ProjectPage) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{108}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{110}
 }
 
 func (x *ProjectPage) GetData() []*Project {
@@ -8164,7 +8297,7 @@ type FileEntryPage struct {
 
 func (x *FileEntryPage) Reset() {
 	*x = FileEntryPage{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[109]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[111]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8176,7 +8309,7 @@ func (x *FileEntryPage) String() string {
 func (*FileEntryPage) ProtoMessage() {}
 
 func (x *FileEntryPage) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[109]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[111]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8189,7 +8322,7 @@ func (x *FileEntryPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FileEntryPage.ProtoReflect.Descriptor instead.
 func (*FileEntryPage) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{109}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{111}
 }
 
 func (x *FileEntryPage) GetData() []*FileEntry {
@@ -8217,7 +8350,7 @@ type InboxEntryPage struct {
 
 func (x *InboxEntryPage) Reset() {
 	*x = InboxEntryPage{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[110]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[112]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8229,7 +8362,7 @@ func (x *InboxEntryPage) String() string {
 func (*InboxEntryPage) ProtoMessage() {}
 
 func (x *InboxEntryPage) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[110]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[112]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8242,7 +8375,7 @@ func (x *InboxEntryPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use InboxEntryPage.ProtoReflect.Descriptor instead.
 func (*InboxEntryPage) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{110}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{112}
 }
 
 func (x *InboxEntryPage) GetData() []*InboxEntry {
@@ -8275,7 +8408,7 @@ type EventPage struct {
 
 func (x *EventPage) Reset() {
 	*x = EventPage{}
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[111]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[113]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -8287,7 +8420,7 @@ func (x *EventPage) String() string {
 func (*EventPage) ProtoMessage() {}
 
 func (x *EventPage) ProtoReflect() protoreflect.Message {
-	mi := &file_paddock_public_v1_resources_proto_msgTypes[111]
+	mi := &file_paddock_public_v1_resources_proto_msgTypes[113]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -8300,7 +8433,7 @@ func (x *EventPage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use EventPage.ProtoReflect.Descriptor instead.
 func (*EventPage) Descriptor() ([]byte, []int) {
-	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{111}
+	return file_paddock_public_v1_resources_proto_rawDescGZIP(), []int{113}
 }
 
 func (x *EventPage) GetData() []*v1.Event {
@@ -8850,7 +8983,7 @@ const file_paddock_public_v1_resources_proto_rawDesc = "" +
 	"\t_username\"g\n" +
 	"\x10AgentSecretInput\x12\x14\n" +
 	"\x05value\x18\x01 \x01(\tR\x05value\x12=\n" +
-	"\x05hosts\x18\x02 \x01(\v2!.paddock.public.v1.SecretHostListB\x04\x98\xb5\x18\x01R\x05hosts\"\x81\x04\n" +
+	"\x05hosts\x18\x02 \x01(\v2!.paddock.public.v1.SecretHostListB\x04\x98\xb5\x18\x01R\x05hosts\"\x9f\x04\n" +
 	"\x05Model\x12\x12\n" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1a\n" +
 	"\bprovider\x18\x03 \x01(\tR\bprovider\x12,\n" +
@@ -8861,7 +8994,8 @@ const file_paddock_public_v1_resources_proto_rawDesc = "" +
 	"\aefforts\x18\b \x01(\v2\x1b.paddock.core.v1.StringListH\x03R\aefforts\x88\x01\x01\x12*\n" +
 	"\x0edefault_effort\x18\t \x01(\tH\x04R\rdefaultEffort\x88\x01\x01\x128\n" +
 	"\x06speeds\x18\n" +
-	" \x01(\v2\x1b.paddock.core.v1.StringListH\x05R\x06speeds\x88\x01\x01B\x11\n" +
+	" \x01(\v2\x1b.paddock.core.v1.StringListH\x05R\x06speeds\x88\x01\x01\x12\x1c\n" +
+	"\tharnesses\x18\v \x03(\tR\tharnessesB\x11\n" +
 	"\x0f_context_windowB\x13\n" +
 	"\x11_max_input_tokensB\x14\n" +
 	"\x12_max_output_tokensB\n" +
@@ -9031,10 +9165,10 @@ const file_paddock_public_v1_resources_proto_rawDesc = "" +
 	"\t_host_keyB\x0e\n" +
 	"\f_private_keyB\a\n" +
 	"\x05_portB\x15\n" +
-	"\x13_idle_sleep_seconds\"\xa1\x03\n" +
+	"\x13_idle_sleep_seconds\"\xa4\x03\n" +
 	"\rModelProvider\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12/\n" +
-	"\x04kind\x18\x02 \x01(\tB\x1b\x8a\xb5\x18\x17anthropic|openai|geminiR\x04kind\x12\x1e\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x122\n" +
+	"\tprotocols\x18\x02 \x03(\tB\x14\x8a\xb5\x18\x10anthropic|openaiR\tprotocols\x12\x1e\n" +
 	"\bbase_url\x18\x05 \x01(\tH\x00R\abaseUrl\x88\x01\x01\x12\x1f\n" +
 	"\vkey_preview\x18\x06 \x01(\tR\n" +
 	"keyPreview\x128\n" +
@@ -9052,37 +9186,46 @@ const file_paddock_public_v1_resources_proto_rawDesc = "" +
 	"\t_base_urlB\r\n" +
 	"\v_last_error\"\x1f\n" +
 	"\rProviderModel\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"\xf8\x01\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\"\xff\x01\n" +
 	"\x1aCreateModelProviderRequest\x12\x12\n" +
-	"\x04name\x18\x01 \x01(\tR\x04name\x12/\n" +
-	"\x04kind\x18\x02 \x01(\tB\x1b\x8a\xb5\x18\x17anthropic|openai|geminiR\x04kind\x12\x1e\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x126\n" +
+	"\tprotocols\x18\x02 \x03(\tB\x18\x8a\xb5\x18\x10anthropic|openai\x90\xb5\x18\x01R\tprotocols\x12\x1e\n" +
 	"\bbase_url\x18\x03 \x01(\tH\x00R\abaseUrl\x88\x01\x01\x12\x17\n" +
 	"\aapi_key\x18\x04 \x01(\tR\x06apiKey\x12\x1c\n" +
 	"\x06models\x18\x05 \x03(\tB\x04\x90\xb5\x18\x01R\x06models\x12\"\n" +
 	"\n" +
 	"test_model\x18\x06 \x01(\tH\x01R\ttestModel\x88\x01\x01B\v\n" +
 	"\t_base_urlB\r\n" +
-	"\v_test_model\"\x83\x02\n" +
+	"\v_test_model\"\xdb\x02\n" +
 	"\x1aUpdateModelProviderRequest\x12$\n" +
 	"\bbase_url\x18\x01 \x01(\tB\x04\x98\xb5\x18\x01H\x00R\abaseUrl\x88\x01\x01\x12\"\n" +
 	"\aapi_key\x18\x02 \x01(\tB\x04\x98\xb5\x18\x01H\x01R\x06apiKey\x88\x01\x01\x12>\n" +
 	"\x06models\x18\x03 \x01(\v2\x1b.paddock.core.v1.StringListB\x04\x98\xb5\x18\x01H\x02R\x06models\x88\x01\x01\x12(\n" +
 	"\n" +
-	"test_model\x18\x04 \x01(\tB\x04\x98\xb5\x18\x01H\x03R\ttestModel\x88\x01\x01B\v\n" +
+	"test_model\x18\x04 \x01(\tB\x04\x98\xb5\x18\x01H\x03R\ttestModel\x88\x01\x01\x12H\n" +
+	"\tprotocols\x18\x05 \x01(\v2\x1f.paddock.public.v1.ProtocolListB\x04\x98\xb5\x18\x01H\x04R\tprotocols\x88\x01\x01B\v\n" +
 	"\t_base_urlB\n" +
 	"\n" +
 	"\b_api_keyB\t\n" +
 	"\a_modelsB\r\n" +
-	"\v_test_model\"H\n" +
+	"\v_test_modelB\f\n" +
+	"\n" +
+	"_protocols\"<\n" +
+	"\fProtocolList\x12,\n" +
+	"\x06values\x18\x01 \x03(\tB\x14\x8a\xb5\x18\x10anthropic|openaiR\x06values\"H\n" +
 	"\x13TestProviderRequest\x12\"\n" +
 	"\n" +
 	"test_model\x18\x01 \x01(\tH\x00R\ttestModel\x88\x01\x01B\r\n" +
-	"\v_test_model\"\x88\x01\n" +
+	"\v_test_model\"\xa8\x01\n" +
 	"\fProviderTest\x12\x0e\n" +
 	"\x02ok\x18\x01 \x01(\bR\x02ok\x128\n" +
-	"\x06models\x18\x03 \x01(\v2\x1b.paddock.core.v1.StringListH\x00R\x06models\x88\x01\x01\x12\x19\n" +
-	"\x05error\x18\x04 \x01(\tH\x01R\x05error\x88\x01\x01B\t\n" +
-	"\a_modelsB\b\n" +
+	"\x06models\x18\x03 \x01(\v2\x1b.paddock.core.v1.StringListH\x00R\x06models\x88\x01\x01\x12=\n" +
+	"\tprotocols\x18\x05 \x03(\v2\x1f.paddock.public.v1.ProtocolTestR\tprotocolsB\t\n" +
+	"\a_modelsJ\x04\b\x04\x10\x05\"u\n" +
+	"\fProtocolTest\x120\n" +
+	"\bprotocol\x18\x01 \x01(\tB\x14\x8a\xb5\x18\x10anthropic|openaiR\bprotocol\x12\x0e\n" +
+	"\x02ok\x18\x02 \x01(\bR\x02ok\x12\x19\n" +
+	"\x05error\x18\x03 \x01(\tH\x00R\x05error\x88\x01\x01B\b\n" +
 	"\x06_error\"k\n" +
 	"\aProject\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\x12\x12\n" +
@@ -9198,7 +9341,7 @@ func file_paddock_public_v1_resources_proto_rawDescGZIP() []byte {
 	return file_paddock_public_v1_resources_proto_rawDescData
 }
 
-var file_paddock_public_v1_resources_proto_msgTypes = make([]protoimpl.MessageInfo, 124)
+var file_paddock_public_v1_resources_proto_msgTypes = make([]protoimpl.MessageInfo, 126)
 var file_paddock_public_v1_resources_proto_goTypes = []any{
 	(*Agent)(nil),                        // 0: paddock.public.v1.Agent
 	(*TemplateRef)(nil),                  // 1: paddock.public.v1.TemplateRef
@@ -9290,110 +9433,112 @@ var file_paddock_public_v1_resources_proto_goTypes = []any{
 	(*ProviderModel)(nil),                // 87: paddock.public.v1.ProviderModel
 	(*CreateModelProviderRequest)(nil),   // 88: paddock.public.v1.CreateModelProviderRequest
 	(*UpdateModelProviderRequest)(nil),   // 89: paddock.public.v1.UpdateModelProviderRequest
-	(*TestProviderRequest)(nil),          // 90: paddock.public.v1.TestProviderRequest
-	(*ProviderTest)(nil),                 // 91: paddock.public.v1.ProviderTest
-	(*Project)(nil),                      // 92: paddock.public.v1.Project
-	(*CreateProjectRequest)(nil),         // 93: paddock.public.v1.CreateProjectRequest
-	(*UpdateProjectRequest)(nil),         // 94: paddock.public.v1.UpdateProjectRequest
-	(*ErrorResponse)(nil),                // 95: paddock.public.v1.ErrorResponse
-	(*Error)(nil),                        // 96: paddock.public.v1.Error
-	(*ErrorDetails)(nil),                 // 97: paddock.public.v1.ErrorDetails
-	(*Cursor)(nil),                       // 98: paddock.public.v1.Cursor
-	(*AgentPage)(nil),                    // 99: paddock.public.v1.AgentPage
-	(*SessionPage)(nil),                  // 100: paddock.public.v1.SessionPage
-	(*TemplatePage)(nil),                 // 101: paddock.public.v1.TemplatePage
-	(*TemplateVersionPage)(nil),          // 102: paddock.public.v1.TemplateVersionPage
-	(*DefinitionFilePage)(nil),           // 103: paddock.public.v1.DefinitionFilePage
-	(*SecretInfoPage)(nil),               // 104: paddock.public.v1.SecretInfoPage
-	(*ModelPage)(nil),                    // 105: paddock.public.v1.ModelPage
-	(*SandboxProviderPage)(nil),          // 106: paddock.public.v1.SandboxProviderPage
-	(*ModelProviderPage)(nil),            // 107: paddock.public.v1.ModelProviderPage
-	(*ProjectPage)(nil),                  // 108: paddock.public.v1.ProjectPage
-	(*FileEntryPage)(nil),                // 109: paddock.public.v1.FileEntryPage
-	(*InboxEntryPage)(nil),               // 110: paddock.public.v1.InboxEntryPage
-	(*EventPage)(nil),                    // 111: paddock.public.v1.EventPage
-	nil,                                  // 112: paddock.public.v1.CreateAgentRequest.SecretsEntry
-	nil,                                  // 113: paddock.public.v1.CreateCommitRequest.FilesEntry
-	nil,                                  // 114: paddock.public.v1.ConfigPatch.McpServersEntry
-	nil,                                  // 115: paddock.public.v1.ConfigPatch.PluginsEntry
-	nil,                                  // 116: paddock.public.v1.ConfigPatch.MarketplacesEntry
-	nil,                                  // 117: paddock.public.v1.ConfigPatch.SkillsEntry
-	nil,                                  // 118: paddock.public.v1.SkillInput.FilesEntry
-	nil,                                  // 119: paddock.public.v1.LayerConfigInput.EnvEntry
-	nil,                                  // 120: paddock.public.v1.LayerConfigInput.McpServersEntry
-	nil,                                  // 121: paddock.public.v1.LayerConfigInput.PluginsEntry
-	nil,                                  // 122: paddock.public.v1.LayerConfigInput.MarketplacesEntry
-	nil,                                  // 123: paddock.public.v1.LayerConfigInput.SkillsEntry
-	(*structpb.Struct)(nil),              // 124: google.protobuf.Struct
-	(*v1.CommitAuthor)(nil),              // 125: paddock.core.v1.CommitAuthor
-	(*v1.Config)(nil),                    // 126: paddock.core.v1.Config
-	(*v1.LayerConfig)(nil),               // 127: paddock.core.v1.LayerConfig
-	(*v1.Rules)(nil),                     // 128: paddock.core.v1.Rules
-	(*v1.StringMap)(nil),                 // 129: paddock.core.v1.StringMap
-	(*v1.StringList)(nil),                // 130: paddock.core.v1.StringList
-	(*v1.LiveFacts)(nil),                 // 131: paddock.core.v1.LiveFacts
-	(*v1.CommandList)(nil),               // 132: paddock.core.v1.CommandList
-	(*v1.SubagentList)(nil),              // 133: paddock.core.v1.SubagentList
-	(*v1.Question)(nil),                  // 134: paddock.core.v1.Question
-	(*v1.QuestionAnswerMap)(nil),         // 135: paddock.core.v1.QuestionAnswerMap
-	(*v1.Actor)(nil),                     // 136: paddock.core.v1.Actor
-	(*v1.Usage)(nil),                     // 137: paddock.core.v1.Usage
-	(*v1.Event)(nil),                     // 138: paddock.core.v1.Event
-	(*v1.NullableString)(nil),            // 139: paddock.core.v1.NullableString
+	(*ProtocolList)(nil),                 // 90: paddock.public.v1.ProtocolList
+	(*TestProviderRequest)(nil),          // 91: paddock.public.v1.TestProviderRequest
+	(*ProviderTest)(nil),                 // 92: paddock.public.v1.ProviderTest
+	(*ProtocolTest)(nil),                 // 93: paddock.public.v1.ProtocolTest
+	(*Project)(nil),                      // 94: paddock.public.v1.Project
+	(*CreateProjectRequest)(nil),         // 95: paddock.public.v1.CreateProjectRequest
+	(*UpdateProjectRequest)(nil),         // 96: paddock.public.v1.UpdateProjectRequest
+	(*ErrorResponse)(nil),                // 97: paddock.public.v1.ErrorResponse
+	(*Error)(nil),                        // 98: paddock.public.v1.Error
+	(*ErrorDetails)(nil),                 // 99: paddock.public.v1.ErrorDetails
+	(*Cursor)(nil),                       // 100: paddock.public.v1.Cursor
+	(*AgentPage)(nil),                    // 101: paddock.public.v1.AgentPage
+	(*SessionPage)(nil),                  // 102: paddock.public.v1.SessionPage
+	(*TemplatePage)(nil),                 // 103: paddock.public.v1.TemplatePage
+	(*TemplateVersionPage)(nil),          // 104: paddock.public.v1.TemplateVersionPage
+	(*DefinitionFilePage)(nil),           // 105: paddock.public.v1.DefinitionFilePage
+	(*SecretInfoPage)(nil),               // 106: paddock.public.v1.SecretInfoPage
+	(*ModelPage)(nil),                    // 107: paddock.public.v1.ModelPage
+	(*SandboxProviderPage)(nil),          // 108: paddock.public.v1.SandboxProviderPage
+	(*ModelProviderPage)(nil),            // 109: paddock.public.v1.ModelProviderPage
+	(*ProjectPage)(nil),                  // 110: paddock.public.v1.ProjectPage
+	(*FileEntryPage)(nil),                // 111: paddock.public.v1.FileEntryPage
+	(*InboxEntryPage)(nil),               // 112: paddock.public.v1.InboxEntryPage
+	(*EventPage)(nil),                    // 113: paddock.public.v1.EventPage
+	nil,                                  // 114: paddock.public.v1.CreateAgentRequest.SecretsEntry
+	nil,                                  // 115: paddock.public.v1.CreateCommitRequest.FilesEntry
+	nil,                                  // 116: paddock.public.v1.ConfigPatch.McpServersEntry
+	nil,                                  // 117: paddock.public.v1.ConfigPatch.PluginsEntry
+	nil,                                  // 118: paddock.public.v1.ConfigPatch.MarketplacesEntry
+	nil,                                  // 119: paddock.public.v1.ConfigPatch.SkillsEntry
+	nil,                                  // 120: paddock.public.v1.SkillInput.FilesEntry
+	nil,                                  // 121: paddock.public.v1.LayerConfigInput.EnvEntry
+	nil,                                  // 122: paddock.public.v1.LayerConfigInput.McpServersEntry
+	nil,                                  // 123: paddock.public.v1.LayerConfigInput.PluginsEntry
+	nil,                                  // 124: paddock.public.v1.LayerConfigInput.MarketplacesEntry
+	nil,                                  // 125: paddock.public.v1.LayerConfigInput.SkillsEntry
+	(*structpb.Struct)(nil),              // 126: google.protobuf.Struct
+	(*v1.CommitAuthor)(nil),              // 127: paddock.core.v1.CommitAuthor
+	(*v1.Config)(nil),                    // 128: paddock.core.v1.Config
+	(*v1.LayerConfig)(nil),               // 129: paddock.core.v1.LayerConfig
+	(*v1.Rules)(nil),                     // 130: paddock.core.v1.Rules
+	(*v1.StringMap)(nil),                 // 131: paddock.core.v1.StringMap
+	(*v1.StringList)(nil),                // 132: paddock.core.v1.StringList
+	(*v1.LiveFacts)(nil),                 // 133: paddock.core.v1.LiveFacts
+	(*v1.CommandList)(nil),               // 134: paddock.core.v1.CommandList
+	(*v1.SubagentList)(nil),              // 135: paddock.core.v1.SubagentList
+	(*v1.Question)(nil),                  // 136: paddock.core.v1.Question
+	(*v1.QuestionAnswerMap)(nil),         // 137: paddock.core.v1.QuestionAnswerMap
+	(*v1.Actor)(nil),                     // 138: paddock.core.v1.Actor
+	(*v1.Usage)(nil),                     // 139: paddock.core.v1.Usage
+	(*v1.Event)(nil),                     // 140: paddock.core.v1.Event
+	(*v1.NullableString)(nil),            // 141: paddock.core.v1.NullableString
 }
 var file_paddock_public_v1_resources_proto_depIdxs = []int32{
 	1,   // 0: paddock.public.v1.Agent.template:type_name -> paddock.public.v1.TemplateRef
-	124, // 1: paddock.public.v1.Agent.metadata:type_name -> google.protobuf.Struct
+	126, // 1: paddock.public.v1.Agent.metadata:type_name -> google.protobuf.Struct
 	3,   // 2: paddock.public.v1.Agent.sandbox:type_name -> paddock.public.v1.AgentSandbox
 	4,   // 3: paddock.public.v1.AgentSandbox.holds:type_name -> paddock.public.v1.SandboxHoldList
-	124, // 4: paddock.public.v1.CreateAgentRequest.metadata:type_name -> google.protobuf.Struct
+	126, // 4: paddock.public.v1.CreateAgentRequest.metadata:type_name -> google.protobuf.Struct
 	34,  // 5: paddock.public.v1.CreateAgentRequest.config:type_name -> paddock.public.v1.LayerConfigInput
-	112, // 6: paddock.public.v1.CreateAgentRequest.secrets:type_name -> paddock.public.v1.CreateAgentRequest.SecretsEntry
-	124, // 7: paddock.public.v1.UpdateAgentRequest.metadata:type_name -> google.protobuf.Struct
-	124, // 8: paddock.public.v1.UpdateMetadataRequest.metadata:type_name -> google.protobuf.Struct
-	125, // 9: paddock.public.v1.AgentCommit.author:type_name -> paddock.core.v1.CommitAuthor
+	114, // 6: paddock.public.v1.CreateAgentRequest.secrets:type_name -> paddock.public.v1.CreateAgentRequest.SecretsEntry
+	126, // 7: paddock.public.v1.UpdateAgentRequest.metadata:type_name -> google.protobuf.Struct
+	126, // 8: paddock.public.v1.UpdateMetadataRequest.metadata:type_name -> google.protobuf.Struct
+	127, // 9: paddock.public.v1.AgentCommit.author:type_name -> paddock.core.v1.CommitAuthor
 	9,   // 10: paddock.public.v1.AgentCommitPage.data:type_name -> paddock.public.v1.AgentCommit
-	98,  // 11: paddock.public.v1.AgentCommitPage.next_cursor:type_name -> paddock.public.v1.Cursor
-	125, // 12: paddock.public.v1.AgentCommitDetail.author:type_name -> paddock.core.v1.CommitAuthor
-	113, // 13: paddock.public.v1.CreateCommitRequest.files:type_name -> paddock.public.v1.CreateCommitRequest.FilesEntry
-	126, // 14: paddock.public.v1.ConfigLayers.agent:type_name -> paddock.core.v1.Config
-	127, // 15: paddock.public.v1.ConfigLayers.session:type_name -> paddock.core.v1.LayerConfig
-	126, // 16: paddock.public.v1.ConfigLayers.merged:type_name -> paddock.core.v1.Config
-	128, // 17: paddock.public.v1.ConfigPatch.rules:type_name -> paddock.core.v1.Rules
-	129, // 18: paddock.public.v1.ConfigPatch.env:type_name -> paddock.core.v1.StringMap
-	114, // 19: paddock.public.v1.ConfigPatch.mcp_servers:type_name -> paddock.public.v1.ConfigPatch.McpServersEntry
-	115, // 20: paddock.public.v1.ConfigPatch.plugins:type_name -> paddock.public.v1.ConfigPatch.PluginsEntry
-	116, // 21: paddock.public.v1.ConfigPatch.marketplaces:type_name -> paddock.public.v1.ConfigPatch.MarketplacesEntry
-	117, // 22: paddock.public.v1.ConfigPatch.skills:type_name -> paddock.public.v1.ConfigPatch.SkillsEntry
+	100, // 11: paddock.public.v1.AgentCommitPage.next_cursor:type_name -> paddock.public.v1.Cursor
+	127, // 12: paddock.public.v1.AgentCommitDetail.author:type_name -> paddock.core.v1.CommitAuthor
+	115, // 13: paddock.public.v1.CreateCommitRequest.files:type_name -> paddock.public.v1.CreateCommitRequest.FilesEntry
+	128, // 14: paddock.public.v1.ConfigLayers.agent:type_name -> paddock.core.v1.Config
+	129, // 15: paddock.public.v1.ConfigLayers.session:type_name -> paddock.core.v1.LayerConfig
+	128, // 16: paddock.public.v1.ConfigLayers.merged:type_name -> paddock.core.v1.Config
+	130, // 17: paddock.public.v1.ConfigPatch.rules:type_name -> paddock.core.v1.Rules
+	131, // 18: paddock.public.v1.ConfigPatch.env:type_name -> paddock.core.v1.StringMap
+	116, // 19: paddock.public.v1.ConfigPatch.mcp_servers:type_name -> paddock.public.v1.ConfigPatch.McpServersEntry
+	117, // 20: paddock.public.v1.ConfigPatch.plugins:type_name -> paddock.public.v1.ConfigPatch.PluginsEntry
+	118, // 21: paddock.public.v1.ConfigPatch.marketplaces:type_name -> paddock.public.v1.ConfigPatch.MarketplacesEntry
+	119, // 22: paddock.public.v1.ConfigPatch.skills:type_name -> paddock.public.v1.ConfigPatch.SkillsEntry
 	35,  // 23: paddock.public.v1.MCPServerChange.value:type_name -> paddock.public.v1.MCPServerEntryInput
 	36,  // 24: paddock.public.v1.PluginChange.value:type_name -> paddock.public.v1.PluginEntryInput
 	25,  // 25: paddock.public.v1.MarketplaceChange.value:type_name -> paddock.public.v1.MarketplaceInput
 	37,  // 26: paddock.public.v1.SkillChange.value:type_name -> paddock.public.v1.SkillEntryInput
 	20,  // 27: paddock.public.v1.MCPServerInput.stdio:type_name -> paddock.public.v1.StdioMCPServerInput
 	21,  // 28: paddock.public.v1.MCPServerInput.http:type_name -> paddock.public.v1.HttpMCPServerInput
-	130, // 29: paddock.public.v1.StdioMCPServerInput.args:type_name -> paddock.core.v1.StringList
-	129, // 30: paddock.public.v1.StdioMCPServerInput.env:type_name -> paddock.core.v1.StringMap
-	129, // 31: paddock.public.v1.HttpMCPServerInput.headers:type_name -> paddock.core.v1.StringMap
-	118, // 32: paddock.public.v1.SkillInput.files:type_name -> paddock.public.v1.SkillInput.FilesEntry
-	131, // 33: paddock.public.v1.SessionLive.facts:type_name -> paddock.core.v1.LiveFacts
+	132, // 29: paddock.public.v1.StdioMCPServerInput.args:type_name -> paddock.core.v1.StringList
+	131, // 30: paddock.public.v1.StdioMCPServerInput.env:type_name -> paddock.core.v1.StringMap
+	131, // 31: paddock.public.v1.HttpMCPServerInput.headers:type_name -> paddock.core.v1.StringMap
+	120, // 32: paddock.public.v1.SkillInput.files:type_name -> paddock.public.v1.SkillInput.FilesEntry
+	133, // 33: paddock.public.v1.SessionLive.facts:type_name -> paddock.core.v1.LiveFacts
 	28,  // 34: paddock.public.v1.AgentHarnesses.harnesses:type_name -> paddock.public.v1.AgentHarness
-	132, // 35: paddock.public.v1.AgentHarness.commands:type_name -> paddock.core.v1.CommandList
-	133, // 36: paddock.public.v1.AgentHarness.subagents:type_name -> paddock.core.v1.SubagentList
-	124, // 37: paddock.public.v1.Session.metadata:type_name -> google.protobuf.Struct
-	126, // 38: paddock.public.v1.Session.config:type_name -> paddock.core.v1.Config
+	134, // 35: paddock.public.v1.AgentHarness.commands:type_name -> paddock.core.v1.CommandList
+	135, // 36: paddock.public.v1.AgentHarness.subagents:type_name -> paddock.core.v1.SubagentList
+	126, // 37: paddock.public.v1.Session.metadata:type_name -> google.protobuf.Struct
+	128, // 38: paddock.public.v1.Session.config:type_name -> paddock.core.v1.Config
 	30,  // 39: paddock.public.v1.Session.summary:type_name -> paddock.public.v1.SessionSummary
 	31,  // 40: paddock.public.v1.SessionSummary.last_turn:type_name -> paddock.public.v1.SessionLastTurn
 	33,  // 41: paddock.public.v1.SessionSummary.pending_questions:type_name -> paddock.public.v1.PendingQuestion
 	32,  // 42: paddock.public.v1.SessionSummary.background:type_name -> paddock.public.v1.BackgroundWork
 	2,   // 43: paddock.public.v1.SessionLastTurn.started_at:type_name -> paddock.public.v1.Stamp
 	2,   // 44: paddock.public.v1.SessionLastTurn.ended_at:type_name -> paddock.public.v1.Stamp
-	134, // 45: paddock.public.v1.PendingQuestion.questions:type_name -> paddock.core.v1.Question
-	128, // 46: paddock.public.v1.LayerConfigInput.rules:type_name -> paddock.core.v1.Rules
-	119, // 47: paddock.public.v1.LayerConfigInput.env:type_name -> paddock.public.v1.LayerConfigInput.EnvEntry
-	120, // 48: paddock.public.v1.LayerConfigInput.mcp_servers:type_name -> paddock.public.v1.LayerConfigInput.McpServersEntry
-	121, // 49: paddock.public.v1.LayerConfigInput.plugins:type_name -> paddock.public.v1.LayerConfigInput.PluginsEntry
-	122, // 50: paddock.public.v1.LayerConfigInput.marketplaces:type_name -> paddock.public.v1.LayerConfigInput.MarketplacesEntry
-	123, // 51: paddock.public.v1.LayerConfigInput.skills:type_name -> paddock.public.v1.LayerConfigInput.SkillsEntry
+	136, // 45: paddock.public.v1.PendingQuestion.questions:type_name -> paddock.core.v1.Question
+	130, // 46: paddock.public.v1.LayerConfigInput.rules:type_name -> paddock.core.v1.Rules
+	121, // 47: paddock.public.v1.LayerConfigInput.env:type_name -> paddock.public.v1.LayerConfigInput.EnvEntry
+	122, // 48: paddock.public.v1.LayerConfigInput.mcp_servers:type_name -> paddock.public.v1.LayerConfigInput.McpServersEntry
+	123, // 49: paddock.public.v1.LayerConfigInput.plugins:type_name -> paddock.public.v1.LayerConfigInput.PluginsEntry
+	124, // 50: paddock.public.v1.LayerConfigInput.marketplaces:type_name -> paddock.public.v1.LayerConfigInput.MarketplacesEntry
+	125, // 51: paddock.public.v1.LayerConfigInput.skills:type_name -> paddock.public.v1.LayerConfigInput.SkillsEntry
 	19,  // 52: paddock.public.v1.MCPServerEntryInput.server:type_name -> paddock.public.v1.MCPServerInput
 	24,  // 53: paddock.public.v1.MCPServerEntryInput.enabled_only:type_name -> paddock.public.v1.EnabledInput
 	22,  // 54: paddock.public.v1.PluginEntryInput.plugin:type_name -> paddock.public.v1.PluginInput
@@ -9401,30 +9546,30 @@ var file_paddock_public_v1_resources_proto_depIdxs = []int32{
 	23,  // 56: paddock.public.v1.SkillEntryInput.skill:type_name -> paddock.public.v1.SkillInput
 	24,  // 57: paddock.public.v1.SkillEntryInput.enabled_only:type_name -> paddock.public.v1.EnabledInput
 	34,  // 58: paddock.public.v1.CreateSessionRequest.config:type_name -> paddock.public.v1.LayerConfigInput
-	124, // 59: paddock.public.v1.CreateSessionRequest.metadata:type_name -> google.protobuf.Struct
+	126, // 59: paddock.public.v1.CreateSessionRequest.metadata:type_name -> google.protobuf.Struct
 	39,  // 60: paddock.public.v1.CreateSessionRequest.message:type_name -> paddock.public.v1.SessionMessage
-	124, // 61: paddock.public.v1.SessionMessage.metadata:type_name -> google.protobuf.Struct
+	126, // 61: paddock.public.v1.SessionMessage.metadata:type_name -> google.protobuf.Struct
 	40,  // 62: paddock.public.v1.SessionMessage.attachments:type_name -> paddock.public.v1.WrittenAttachment
 	29,  // 63: paddock.public.v1.CreateSessionResult.session:type_name -> paddock.public.v1.Session
 	39,  // 64: paddock.public.v1.SendRequest.message:type_name -> paddock.public.v1.SessionMessage
 	45,  // 65: paddock.public.v1.StopRequest.target:type_name -> paddock.public.v1.StopTarget
-	135, // 66: paddock.public.v1.AnswerRequest.answers:type_name -> paddock.core.v1.QuestionAnswerMap
+	137, // 66: paddock.public.v1.AnswerRequest.answers:type_name -> paddock.core.v1.QuestionAnswerMap
 	49,  // 67: paddock.public.v1.InboxEventPage.data:type_name -> paddock.public.v1.InboxEvent
-	98,  // 68: paddock.public.v1.InboxEventPage.next_cursor:type_name -> paddock.public.v1.Cursor
+	100, // 68: paddock.public.v1.InboxEventPage.next_cursor:type_name -> paddock.public.v1.Cursor
 	49,  // 69: paddock.public.v1.InboxEventList.data:type_name -> paddock.public.v1.InboxEvent
 	54,  // 70: paddock.public.v1.CreateClientTokenRequest.author:type_name -> paddock.public.v1.Author
-	136, // 71: paddock.public.v1.ClientToken.author:type_name -> paddock.core.v1.Actor
+	138, // 71: paddock.public.v1.ClientToken.author:type_name -> paddock.core.v1.Actor
 	58,  // 72: paddock.public.v1.TemplateVersion.secrets:type_name -> paddock.public.v1.TemplateSecret
 	57,  // 73: paddock.public.v1.CreateVersionResponse.version:type_name -> paddock.public.v1.TemplateVersion
 	62,  // 74: paddock.public.v1.SecretInfo.hosts:type_name -> paddock.public.v1.SecretHostList
 	63,  // 75: paddock.public.v1.SecretHostList.values:type_name -> paddock.public.v1.SecretHost
 	62,  // 76: paddock.public.v1.AgentSecretInput.hosts:type_name -> paddock.public.v1.SecretHostList
-	130, // 77: paddock.public.v1.Model.efforts:type_name -> paddock.core.v1.StringList
-	130, // 78: paddock.public.v1.Model.speeds:type_name -> paddock.core.v1.StringList
+	132, // 77: paddock.public.v1.Model.efforts:type_name -> paddock.core.v1.StringList
+	132, // 78: paddock.public.v1.Model.speeds:type_name -> paddock.core.v1.StringList
 	67,  // 79: paddock.public.v1.UsageRows.rows:type_name -> paddock.public.v1.UsageRow
-	137, // 80: paddock.public.v1.UsageRow.usage:type_name -> paddock.core.v1.Usage
-	138, // 81: paddock.public.v1.StreamFrame.event:type_name -> paddock.core.v1.Event
-	138, // 82: paddock.public.v1.StreamFrame.live:type_name -> paddock.core.v1.Event
+	139, // 80: paddock.public.v1.UsageRow.usage:type_name -> paddock.core.v1.Usage
+	140, // 81: paddock.public.v1.StreamFrame.event:type_name -> paddock.core.v1.Event
+	140, // 82: paddock.public.v1.StreamFrame.live:type_name -> paddock.core.v1.Event
 	69,  // 83: paddock.public.v1.StreamFrame.synced:type_name -> paddock.public.v1.StreamSynced
 	70,  // 84: paddock.public.v1.StreamFrame.end:type_name -> paddock.public.v1.StreamEnd
 	75,  // 85: paddock.public.v1.SandboxProvider.e2b:type_name -> paddock.public.v1.E2BProviderConfig
@@ -9439,51 +9584,53 @@ var file_paddock_public_v1_resources_proto_depIdxs = []int32{
 	84,  // 94: paddock.public.v1.UpdateSandboxProviderRequest.instabox:type_name -> paddock.public.v1.InstaboxProviderConfigUpdate
 	85,  // 95: paddock.public.v1.UpdateSandboxProviderRequest.ssh:type_name -> paddock.public.v1.SSHProviderConfigUpdate
 	87,  // 96: paddock.public.v1.ModelProvider.models:type_name -> paddock.public.v1.ProviderModel
-	130, // 97: paddock.public.v1.UpdateModelProviderRequest.models:type_name -> paddock.core.v1.StringList
-	130, // 98: paddock.public.v1.ProviderTest.models:type_name -> paddock.core.v1.StringList
-	96,  // 99: paddock.public.v1.ErrorResponse.error:type_name -> paddock.public.v1.Error
-	97,  // 100: paddock.public.v1.Error.details:type_name -> paddock.public.v1.ErrorDetails
-	0,   // 101: paddock.public.v1.AgentPage.data:type_name -> paddock.public.v1.Agent
-	98,  // 102: paddock.public.v1.AgentPage.next_cursor:type_name -> paddock.public.v1.Cursor
-	29,  // 103: paddock.public.v1.SessionPage.data:type_name -> paddock.public.v1.Session
-	98,  // 104: paddock.public.v1.SessionPage.next_cursor:type_name -> paddock.public.v1.Cursor
-	56,  // 105: paddock.public.v1.TemplatePage.data:type_name -> paddock.public.v1.Template
-	98,  // 106: paddock.public.v1.TemplatePage.next_cursor:type_name -> paddock.public.v1.Cursor
-	57,  // 107: paddock.public.v1.TemplateVersionPage.data:type_name -> paddock.public.v1.TemplateVersion
-	98,  // 108: paddock.public.v1.TemplateVersionPage.next_cursor:type_name -> paddock.public.v1.Cursor
-	59,  // 109: paddock.public.v1.DefinitionFilePage.data:type_name -> paddock.public.v1.DefinitionFile
-	98,  // 110: paddock.public.v1.DefinitionFilePage.next_cursor:type_name -> paddock.public.v1.Cursor
-	61,  // 111: paddock.public.v1.SecretInfoPage.data:type_name -> paddock.public.v1.SecretInfo
-	98,  // 112: paddock.public.v1.SecretInfoPage.next_cursor:type_name -> paddock.public.v1.Cursor
-	65,  // 113: paddock.public.v1.ModelPage.data:type_name -> paddock.public.v1.Model
-	98,  // 114: paddock.public.v1.ModelPage.next_cursor:type_name -> paddock.public.v1.Cursor
-	72,  // 115: paddock.public.v1.SandboxProviderPage.data:type_name -> paddock.public.v1.SandboxProvider
-	98,  // 116: paddock.public.v1.SandboxProviderPage.next_cursor:type_name -> paddock.public.v1.Cursor
-	86,  // 117: paddock.public.v1.ModelProviderPage.data:type_name -> paddock.public.v1.ModelProvider
-	98,  // 118: paddock.public.v1.ModelProviderPage.next_cursor:type_name -> paddock.public.v1.Cursor
-	92,  // 119: paddock.public.v1.ProjectPage.data:type_name -> paddock.public.v1.Project
-	98,  // 120: paddock.public.v1.ProjectPage.next_cursor:type_name -> paddock.public.v1.Cursor
-	68,  // 121: paddock.public.v1.FileEntryPage.data:type_name -> paddock.public.v1.FileEntry
-	98,  // 122: paddock.public.v1.FileEntryPage.next_cursor:type_name -> paddock.public.v1.Cursor
-	48,  // 123: paddock.public.v1.InboxEntryPage.data:type_name -> paddock.public.v1.InboxEntry
-	98,  // 124: paddock.public.v1.InboxEntryPage.next_cursor:type_name -> paddock.public.v1.Cursor
-	138, // 125: paddock.public.v1.EventPage.data:type_name -> paddock.core.v1.Event
-	98,  // 126: paddock.public.v1.EventPage.next_cursor:type_name -> paddock.public.v1.Cursor
-	64,  // 127: paddock.public.v1.CreateAgentRequest.SecretsEntry.value:type_name -> paddock.public.v1.AgentSecretInput
-	139, // 128: paddock.public.v1.CreateCommitRequest.FilesEntry.value:type_name -> paddock.core.v1.NullableString
-	15,  // 129: paddock.public.v1.ConfigPatch.McpServersEntry.value:type_name -> paddock.public.v1.MCPServerChange
-	16,  // 130: paddock.public.v1.ConfigPatch.PluginsEntry.value:type_name -> paddock.public.v1.PluginChange
-	17,  // 131: paddock.public.v1.ConfigPatch.MarketplacesEntry.value:type_name -> paddock.public.v1.MarketplaceChange
-	18,  // 132: paddock.public.v1.ConfigPatch.SkillsEntry.value:type_name -> paddock.public.v1.SkillChange
-	35,  // 133: paddock.public.v1.LayerConfigInput.McpServersEntry.value:type_name -> paddock.public.v1.MCPServerEntryInput
-	36,  // 134: paddock.public.v1.LayerConfigInput.PluginsEntry.value:type_name -> paddock.public.v1.PluginEntryInput
-	25,  // 135: paddock.public.v1.LayerConfigInput.MarketplacesEntry.value:type_name -> paddock.public.v1.MarketplaceInput
-	37,  // 136: paddock.public.v1.LayerConfigInput.SkillsEntry.value:type_name -> paddock.public.v1.SkillEntryInput
-	137, // [137:137] is the sub-list for method output_type
-	137, // [137:137] is the sub-list for method input_type
-	137, // [137:137] is the sub-list for extension type_name
-	137, // [137:137] is the sub-list for extension extendee
-	0,   // [0:137] is the sub-list for field type_name
+	132, // 97: paddock.public.v1.UpdateModelProviderRequest.models:type_name -> paddock.core.v1.StringList
+	90,  // 98: paddock.public.v1.UpdateModelProviderRequest.protocols:type_name -> paddock.public.v1.ProtocolList
+	132, // 99: paddock.public.v1.ProviderTest.models:type_name -> paddock.core.v1.StringList
+	93,  // 100: paddock.public.v1.ProviderTest.protocols:type_name -> paddock.public.v1.ProtocolTest
+	98,  // 101: paddock.public.v1.ErrorResponse.error:type_name -> paddock.public.v1.Error
+	99,  // 102: paddock.public.v1.Error.details:type_name -> paddock.public.v1.ErrorDetails
+	0,   // 103: paddock.public.v1.AgentPage.data:type_name -> paddock.public.v1.Agent
+	100, // 104: paddock.public.v1.AgentPage.next_cursor:type_name -> paddock.public.v1.Cursor
+	29,  // 105: paddock.public.v1.SessionPage.data:type_name -> paddock.public.v1.Session
+	100, // 106: paddock.public.v1.SessionPage.next_cursor:type_name -> paddock.public.v1.Cursor
+	56,  // 107: paddock.public.v1.TemplatePage.data:type_name -> paddock.public.v1.Template
+	100, // 108: paddock.public.v1.TemplatePage.next_cursor:type_name -> paddock.public.v1.Cursor
+	57,  // 109: paddock.public.v1.TemplateVersionPage.data:type_name -> paddock.public.v1.TemplateVersion
+	100, // 110: paddock.public.v1.TemplateVersionPage.next_cursor:type_name -> paddock.public.v1.Cursor
+	59,  // 111: paddock.public.v1.DefinitionFilePage.data:type_name -> paddock.public.v1.DefinitionFile
+	100, // 112: paddock.public.v1.DefinitionFilePage.next_cursor:type_name -> paddock.public.v1.Cursor
+	61,  // 113: paddock.public.v1.SecretInfoPage.data:type_name -> paddock.public.v1.SecretInfo
+	100, // 114: paddock.public.v1.SecretInfoPage.next_cursor:type_name -> paddock.public.v1.Cursor
+	65,  // 115: paddock.public.v1.ModelPage.data:type_name -> paddock.public.v1.Model
+	100, // 116: paddock.public.v1.ModelPage.next_cursor:type_name -> paddock.public.v1.Cursor
+	72,  // 117: paddock.public.v1.SandboxProviderPage.data:type_name -> paddock.public.v1.SandboxProvider
+	100, // 118: paddock.public.v1.SandboxProviderPage.next_cursor:type_name -> paddock.public.v1.Cursor
+	86,  // 119: paddock.public.v1.ModelProviderPage.data:type_name -> paddock.public.v1.ModelProvider
+	100, // 120: paddock.public.v1.ModelProviderPage.next_cursor:type_name -> paddock.public.v1.Cursor
+	94,  // 121: paddock.public.v1.ProjectPage.data:type_name -> paddock.public.v1.Project
+	100, // 122: paddock.public.v1.ProjectPage.next_cursor:type_name -> paddock.public.v1.Cursor
+	68,  // 123: paddock.public.v1.FileEntryPage.data:type_name -> paddock.public.v1.FileEntry
+	100, // 124: paddock.public.v1.FileEntryPage.next_cursor:type_name -> paddock.public.v1.Cursor
+	48,  // 125: paddock.public.v1.InboxEntryPage.data:type_name -> paddock.public.v1.InboxEntry
+	100, // 126: paddock.public.v1.InboxEntryPage.next_cursor:type_name -> paddock.public.v1.Cursor
+	140, // 127: paddock.public.v1.EventPage.data:type_name -> paddock.core.v1.Event
+	100, // 128: paddock.public.v1.EventPage.next_cursor:type_name -> paddock.public.v1.Cursor
+	64,  // 129: paddock.public.v1.CreateAgentRequest.SecretsEntry.value:type_name -> paddock.public.v1.AgentSecretInput
+	141, // 130: paddock.public.v1.CreateCommitRequest.FilesEntry.value:type_name -> paddock.core.v1.NullableString
+	15,  // 131: paddock.public.v1.ConfigPatch.McpServersEntry.value:type_name -> paddock.public.v1.MCPServerChange
+	16,  // 132: paddock.public.v1.ConfigPatch.PluginsEntry.value:type_name -> paddock.public.v1.PluginChange
+	17,  // 133: paddock.public.v1.ConfigPatch.MarketplacesEntry.value:type_name -> paddock.public.v1.MarketplaceChange
+	18,  // 134: paddock.public.v1.ConfigPatch.SkillsEntry.value:type_name -> paddock.public.v1.SkillChange
+	35,  // 135: paddock.public.v1.LayerConfigInput.McpServersEntry.value:type_name -> paddock.public.v1.MCPServerEntryInput
+	36,  // 136: paddock.public.v1.LayerConfigInput.PluginsEntry.value:type_name -> paddock.public.v1.PluginEntryInput
+	25,  // 137: paddock.public.v1.LayerConfigInput.MarketplacesEntry.value:type_name -> paddock.public.v1.MarketplaceInput
+	37,  // 138: paddock.public.v1.LayerConfigInput.SkillsEntry.value:type_name -> paddock.public.v1.SkillEntryInput
+	139, // [139:139] is the sub-list for method output_type
+	139, // [139:139] is the sub-list for method input_type
+	139, // [139:139] is the sub-list for extension type_name
+	139, // [139:139] is the sub-list for extension extendee
+	0,   // [0:139] is the sub-list for field type_name
 }
 
 func init() { file_paddock_public_v1_resources_proto_init() }
@@ -9585,12 +9732,11 @@ func file_paddock_public_v1_resources_proto_init() {
 	file_paddock_public_v1_resources_proto_msgTypes[86].OneofWrappers = []any{}
 	file_paddock_public_v1_resources_proto_msgTypes[88].OneofWrappers = []any{}
 	file_paddock_public_v1_resources_proto_msgTypes[89].OneofWrappers = []any{}
-	file_paddock_public_v1_resources_proto_msgTypes[90].OneofWrappers = []any{}
 	file_paddock_public_v1_resources_proto_msgTypes[91].OneofWrappers = []any{}
-	file_paddock_public_v1_resources_proto_msgTypes[96].OneofWrappers = []any{}
-	file_paddock_public_v1_resources_proto_msgTypes[97].OneofWrappers = []any{}
+	file_paddock_public_v1_resources_proto_msgTypes[92].OneofWrappers = []any{}
+	file_paddock_public_v1_resources_proto_msgTypes[93].OneofWrappers = []any{}
+	file_paddock_public_v1_resources_proto_msgTypes[98].OneofWrappers = []any{}
 	file_paddock_public_v1_resources_proto_msgTypes[99].OneofWrappers = []any{}
-	file_paddock_public_v1_resources_proto_msgTypes[100].OneofWrappers = []any{}
 	file_paddock_public_v1_resources_proto_msgTypes[101].OneofWrappers = []any{}
 	file_paddock_public_v1_resources_proto_msgTypes[102].OneofWrappers = []any{}
 	file_paddock_public_v1_resources_proto_msgTypes[103].OneofWrappers = []any{}
@@ -9602,13 +9748,15 @@ func file_paddock_public_v1_resources_proto_init() {
 	file_paddock_public_v1_resources_proto_msgTypes[109].OneofWrappers = []any{}
 	file_paddock_public_v1_resources_proto_msgTypes[110].OneofWrappers = []any{}
 	file_paddock_public_v1_resources_proto_msgTypes[111].OneofWrappers = []any{}
+	file_paddock_public_v1_resources_proto_msgTypes[112].OneofWrappers = []any{}
+	file_paddock_public_v1_resources_proto_msgTypes[113].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_paddock_public_v1_resources_proto_rawDesc), len(file_paddock_public_v1_resources_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   124,
+			NumMessages:   126,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

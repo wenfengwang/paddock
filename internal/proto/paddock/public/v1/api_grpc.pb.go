@@ -1062,12 +1062,14 @@ type TemplatesClient interface {
 	// deletes the template. The agents made from it keep their directories.
 	DeleteTemplateVersion(ctx context.Context, in *DeleteTemplateVersionRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
 	// ListModels lists the models of the deployment's model providers and of
-	// the project's, which every harness runs. It needs a deployment
-	// credential; a client token reads the same catalog through an agent.
+	// the project's, each with the harnesses that can run it. It needs a
+	// deployment credential; a client token reads the same catalog through an
+	// agent.
 	ListModels(ctx context.Context, in *ListModelsRequest, opts ...grpc.CallOption) (*ModelPage, error)
 	// ListAgentModels lists the model catalog of the agent's project: the
-	// models of the deployment's model providers and of the project's, which
-	// every harness runs. Any token that reaches the agent reads it.
+	// models of the deployment's model providers and of the project's, each
+	// with the harnesses that can run it. Any token that reaches the agent
+	// reads it.
 	ListAgentModels(ctx context.Context, in *ListAgentModelsRequest, opts ...grpc.CallOption) (*ModelPage, error)
 }
 
@@ -1220,12 +1222,14 @@ type TemplatesServer interface {
 	// deletes the template. The agents made from it keep their directories.
 	DeleteTemplateVersion(context.Context, *DeleteTemplateVersionRequest) (*emptypb.Empty, error)
 	// ListModels lists the models of the deployment's model providers and of
-	// the project's, which every harness runs. It needs a deployment
-	// credential; a client token reads the same catalog through an agent.
+	// the project's, each with the harnesses that can run it. It needs a
+	// deployment credential; a client token reads the same catalog through an
+	// agent.
 	ListModels(context.Context, *ListModelsRequest) (*ModelPage, error)
 	// ListAgentModels lists the model catalog of the agent's project: the
-	// models of the deployment's model providers and of the project's, which
-	// every harness runs. Any token that reaches the agent reads it.
+	// models of the deployment's model providers and of the project's, each
+	// with the harnesses that can run it. Any token that reaches the agent
+	// reads it.
 	ListAgentModels(context.Context, *ListAgentModelsRequest) (*ModelPage, error)
 }
 
@@ -3980,20 +3984,22 @@ const (
 type ModelProvidersClient interface {
 	// ListModelProviders lists the project's model providers by name.
 	ListModelProviders(ctx context.Context, in *ListModelProvidersRequest, opts ...grpc.CallOption) (*ModelProviderPage, error)
-	// CreateModelProvider verifies the key, then stores the provider. A name
-	// the project has is 409 conflict.
+	// CreateModelProvider tries each protocol of the provider with a short
+	// conversation, and stores the provider if all work. A name the project
+	// has is 409 conflict.
 	CreateModelProvider(ctx context.Context, in *CreateModelProviderProjectRequest, opts ...grpc.CallOption) (*ModelProvider, error)
 	// GetModelProvider reads a model provider.
 	GetModelProvider(ctx context.Context, in *GetModelProviderRequest, opts ...grpc.CallOption) (*ModelProvider, error)
-	// UpdateModelProvider changes a model provider. A new key or base URL is
-	// verified first. Removing a model that a template version or an agent
-	// names is 409 conflict.
+	// UpdateModelProvider changes a model provider. A new key, base URL or
+	// list of protocols is tried first, as at the creation. Removing a model
+	// that a template version or an agent names, or a protocol that its
+	// harness needs, is 409 conflict.
 	UpdateModelProvider(ctx context.Context, in *UpdateModelProviderProjectRequest, opts ...grpc.CallOption) (*ModelProvider, error)
 	// DeleteModelProvider deletes a model provider. While a template version or
 	// an agent names one of its models it is 409 conflict.
 	DeleteModelProvider(ctx context.Context, in *DeleteModelProviderRequest, opts ...grpc.CallOption) (*emptypb.Empty, error)
-	// TestModelProvider verifies the stored key and records the outcome as
-	// the provider's status.
+	// TestModelProvider tries each protocol of the stored provider and
+	// records the outcome as its status.
 	TestModelProvider(ctx context.Context, in *TestModelProviderRequest, opts ...grpc.CallOption) (*ProviderTest, error)
 }
 
@@ -4074,20 +4080,22 @@ func (c *modelProvidersClient) TestModelProvider(ctx context.Context, in *TestMo
 type ModelProvidersServer interface {
 	// ListModelProviders lists the project's model providers by name.
 	ListModelProviders(context.Context, *ListModelProvidersRequest) (*ModelProviderPage, error)
-	// CreateModelProvider verifies the key, then stores the provider. A name
-	// the project has is 409 conflict.
+	// CreateModelProvider tries each protocol of the provider with a short
+	// conversation, and stores the provider if all work. A name the project
+	// has is 409 conflict.
 	CreateModelProvider(context.Context, *CreateModelProviderProjectRequest) (*ModelProvider, error)
 	// GetModelProvider reads a model provider.
 	GetModelProvider(context.Context, *GetModelProviderRequest) (*ModelProvider, error)
-	// UpdateModelProvider changes a model provider. A new key or base URL is
-	// verified first. Removing a model that a template version or an agent
-	// names is 409 conflict.
+	// UpdateModelProvider changes a model provider. A new key, base URL or
+	// list of protocols is tried first, as at the creation. Removing a model
+	// that a template version or an agent names, or a protocol that its
+	// harness needs, is 409 conflict.
 	UpdateModelProvider(context.Context, *UpdateModelProviderProjectRequest) (*ModelProvider, error)
 	// DeleteModelProvider deletes a model provider. While a template version or
 	// an agent names one of its models it is 409 conflict.
 	DeleteModelProvider(context.Context, *DeleteModelProviderRequest) (*emptypb.Empty, error)
-	// TestModelProvider verifies the stored key and records the outcome as
-	// the provider's status.
+	// TestModelProvider tries each protocol of the stored provider and
+	// records the outcome as its status.
 	TestModelProvider(context.Context, *TestModelProviderRequest) (*ProviderTest, error)
 }
 

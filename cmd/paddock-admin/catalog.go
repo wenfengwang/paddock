@@ -143,7 +143,6 @@ type sourceModel struct {
 	ToolCall   *bool `json:"tool_call"`
 	Modalities struct{ Input, Output []string }
 	Limit      struct{ Context, Input, Output *int }
-	Reasoning  *bool
 	Options    []struct {
 		Type   string
 		Values []any
@@ -166,9 +165,6 @@ func (m sourceModel) facts() (map[string]any, error) {
 		if limit != nil {
 			facts[name] = *limit
 		}
-	}
-	if m.Reasoning != nil {
-		facts["reasoning"] = *m.Reasoning
 	}
 	for _, option := range m.Options {
 		if option.Type == "effort" {

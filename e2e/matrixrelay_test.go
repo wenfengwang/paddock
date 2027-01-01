@@ -44,8 +44,7 @@ type relay struct {
 	label     string
 	seq       int
 	exchanges []*exchange
-	faults    []*fault
-	tripped   map[string]*fault
+	tripped   map[string]*outageAnswer
 }
 
 type exchange struct {
@@ -75,33 +74,24 @@ func availabilityError(e *exchange) bool {
 	}
 	a := e.answer()
 	code := gjson.GetBytes(e.respBody.Bytes(), "error.code").String()
-	switch e.Vendor {
-	case "gemini":
-		return e.Status == 503 && code == "503" && a.errType == "UNAVAILABLE"
-	case "anthropic", "openai":
-		unavailable := code == "server_overloaded" || code == "service_unavailable"
-		switch a.errType {
-		case "overloaded_error", "service_unavailable":
-			return code == "" || unavailable
-		case "api_error", "server_error":
-			return e.Status == http.StatusServiceUnavailable && unavailable
-		}
+	unavailable := code == "server_overloaded" || code == "service_unavailable"
+	switch a.errType {
+	case "overloaded_error", "service_unavailable":
+		return code == "" || unavailable
+	case "api_error", "server_error":
+		return e.Status == http.StatusServiceUnavailable && unavailable
 	}
 	return false
 }
 
-type fault struct {
-	name   string
-	vendor string
-	model  string
+type outageAnswer struct {
 	status int
 	header http.Header
 	body   string
-	left   int
 }
 
 func startRelay(addr, out string, endpoint *url.URL, vendors map[string]*url.URL) (*relay, error) {
-	r := &relay{out: out, endpoint: endpoint, vendors: vendors, tripped: map[string]*fault{}}
+	r := &relay{out: out, endpoint: endpoint, vendors: vendors, tripped: map[string]*outageAnswer{}}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return nil, fmt.Errorf("the matrix relay: %w", err)
@@ -121,29 +111,6 @@ func (r *relay) setLabel(label string) int {
 	defer r.mu.Unlock()
 	r.label = label
 	return r.seq
-}
-
-func (r *relay) arm(f *fault) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.faults = append(r.faults, f)
-}
-
-func (r *relay) disarm(f *fault) int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.faults = removeFault(r.faults, f)
-	return f.left
-}
-
-func removeFault(fs []*fault, f *fault) []*fault {
-	out := fs[:0]
-	for _, x := range fs {
-		if x != f {
-			out = append(out, x)
-		}
-	}
-	return out
 }
 
 func (r *relay) reset() {
@@ -218,27 +185,18 @@ func (r *relay) forward(w http.ResponseWriter, req *http.Request, leg, vendor st
 		return
 	}
 	path := strings.TrimPrefix(req.URL.Path, prefix)
-	ex := &exchange{Leg: leg, Vendor: vendor, Method: req.Method, Path: cleanPath(path, req.URL.Query()),
-		Model: requestModel(vendor, path, body), Session: req.Header.Get("Paddock-Session"),
+	ex := &exchange{Leg: leg, Vendor: vendor, Method: req.Method, Path: path,
+		Model: gjson.GetBytes(body, "model").String(), Session: req.Header.Get("Paddock-Session"),
 		RequestHeaders: cleanHeaders(req.Header), Start: time.Now(), reqBody: body}
 	r.mu.Lock()
 	r.seq++
 	ex.Seq, ex.Label = r.seq, r.label
-	var f *fault
-	if leg == legVendor && !countsTokens(path) {
-		f = r.take(vendor, ex.Model, body)
-	}
 	tripped := r.tripped[ex.Model]
 	r.mu.Unlock()
 
-	switch {
-	case leg == legVendor && tripped != nil:
+	if leg == legVendor && tripped != nil {
 		ex.Injected = injectedBreaker
-		r.answer(w, ex, tripped.status, tripped.header, tripped.body)
-		return
-	case f != nil:
-		ex.Injected = f.name
-		r.answer(w, ex, f.status, f.header, f.body)
+		r.answer(w, ex, tripped)
 		return
 	}
 
@@ -261,7 +219,7 @@ func (r *relay) forward(w http.ResponseWriter, req *http.Request, leg, vendor st
 				resp.Body.Close()
 				resp.Body = io.NopCloser(bytes.NewReader(b))
 				r.mu.Lock()
-				r.tripped[ex.Model] = &fault{status: resp.StatusCode, header: resp.Header.Clone(), body: string(b)}
+				r.tripped[ex.Model] = &outageAnswer{status: resp.StatusCode, header: resp.Header.Clone(), body: string(b)}
 				r.mu.Unlock()
 				fmt.Fprintf(os.Stderr, "e2e relay: replaying %s/%s HTTP %d for the rest of this attempt\n", vendor, ex.Model, resp.StatusCode)
 			}
@@ -285,27 +243,17 @@ func (r *relay) forward(w http.ResponseWriter, req *http.Request, leg, vendor st
 	proxy.ServeHTTP(w, req)
 }
 
-func (r *relay) take(vendor, model string, body []byte) *fault {
-	for _, f := range r.faults {
-		if f.left > 0 && f.vendor == vendor && (f.model == "" || f.model == model) && len(gjson.GetBytes(body, "tools").Array()) > 0 {
-			f.left--
-			return f
-		}
-	}
-	return nil
-}
-
-func (r *relay) answer(w http.ResponseWriter, ex *exchange, status int, header http.Header, body string) {
-	for k, vs := range header {
+func (r *relay) answer(w http.ResponseWriter, ex *exchange, a *outageAnswer) {
+	for k, vs := range a.header {
 		for _, v := range vs {
 			w.Header().Add(k, v)
 		}
 	}
-	w.WriteHeader(status)
-	io.WriteString(w, body)
-	ex.Status = status
-	ex.ResponseHeaders = cleanHeaders(header)
-	ex.respBody.WriteString(body)
+	w.WriteHeader(a.status)
+	io.WriteString(w, a.body)
+	ex.Status = a.status
+	ex.ResponseHeaders = cleanHeaders(a.header)
+	ex.respBody.WriteString(a.body)
 	r.finish(ex)
 }
 
@@ -375,14 +323,6 @@ func cleanHeaders(h http.Header) map[string]string {
 	return out
 }
 
-func cleanPath(path string, q url.Values) string {
-	q.Del("key")
-	if len(q) == 0 {
-		return path
-	}
-	return path + "?" + q.Encode()
-}
-
 func fileSafe(s string) string {
 	return strings.Map(func(r rune) rune {
 		if r == '/' || r == ' ' || r == ':' || r == '>' {
@@ -392,21 +332,9 @@ func fileSafe(s string) string {
 	}, s)
 }
 
-func requestModel(vendor, path string, body []byte) string {
-	if vendor == "gemini" {
-		_, rest, ok := strings.Cut(path, "/models/")
-		if !ok {
-			return ""
-		}
-		m, _, _ := strings.Cut(rest, ":")
-		return m
-	}
-	return gjson.GetBytes(body, "model").String()
-}
-
 func countsTokens(path string) bool {
 	path, _, _ = strings.Cut(path, "?")
-	return strings.HasSuffix(path, "/count_tokens") || strings.HasSuffix(path, "/input_tokens") || strings.HasSuffix(path, ":countTokens")
+	return strings.HasSuffix(path, "/count_tokens") || strings.HasSuffix(path, "/input_tokens")
 }
 
 type sseEvent struct {
@@ -476,29 +404,16 @@ func setIf(dst *int64, v gjson.Result) {
 	}
 }
 
-func (e *exchange) stopReason() string {
-	reason := ""
-	for _, p := range e.payloads() {
-		if r := p.Get("delta.stop_reason"); r.Exists() && r.String() != "" {
-			reason = r.String()
-		}
-		if r := p.Get("stop_reason"); r.Exists() && r.String() != "" {
-			reason = r.String()
-		}
-	}
-	return reason
-}
-
-func TestCrossProtocolBreaker(t *testing.T) {
+func TestMatrixBreaker(t *testing.T) {
 	var calls atomic.Int32
 	vendor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		if calls.Add(1) == 1 {
 			w.WriteHeader(http.StatusServiceUnavailable)
-			io.WriteString(w, `{"error":{"code":503,"message":"The model is overloaded.","status":"UNAVAILABLE"}}`)
+			io.WriteString(w, `{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}`)
 			return
 		}
-		io.WriteString(w, `{"candidates":[{"content":{"parts":[{"text":"pong"}]},"finishReason":"STOP"}]}`)
+		io.WriteString(w, `{"type":"message","content":[{"type":"text","text":"pong"}]}`)
 	}))
 	defer vendor.Close()
 	up, _ := url.Parse(vendor.URL)
@@ -508,12 +423,12 @@ func TestCrossProtocolBreaker(t *testing.T) {
 	}
 	addr := ln.Addr().String()
 	ln.Close()
-	r, err := startRelay(addr, t.TempDir(), up, map[string]*url.URL{"gemini": up})
+	r, err := startRelay(addr, t.TempDir(), up, map[string]*url.URL{"anthropic": up})
 	if err != nil {
 		t.Fatal(err)
 	}
 	call := func(model string) (int, string) {
-		resp, err := http.Post("http://"+addr+"/vendor/gemini/v1beta/models/"+model+":generateContent", "application/json", strings.NewReader(`{}`))
+		resp, err := http.Post("http://"+addr+"/vendor/anthropic/v1/messages", "application/json", strings.NewReader(`{"model":"`+model+`"}`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -521,16 +436,16 @@ func TestCrossProtocolBreaker(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, string(b)
 	}
-	first, body := call("gemini-4-hydrogen")
-	again, replayed := call("gemini-4-hydrogen")
+	first, body := call("claude-sonnet-5-5")
+	again, replayed := call("claude-sonnet-5-5")
 	if first != 503 || again != 503 || replayed != body || calls.Load() != 1 {
 		t.Fatalf("after the vendor's 503 the relay answered %d %q, the vendor was called %d times", again, replayed, calls.Load())
 	}
-	if status, _ := call("gemini-4-carbon"); status != 200 || calls.Load() != 2 {
+	if status, _ := call("claude-opus-5-5"); status != 200 || calls.Load() != 2 {
 		t.Fatalf("another model on the same vendor got %d after %d vendor calls", status, calls.Load())
 	}
 	r.reset()
-	if status, _ := call("gemini-4-hydrogen"); status != 200 || calls.Load() != 3 {
+	if status, _ := call("claude-sonnet-5-5"); status != 200 || calls.Load() != 3 {
 		t.Fatalf("after the reset the relay answered %d, the vendor was called %d times", status, calls.Load())
 	}
 	if !r.recorded(time.Minute) {
@@ -543,13 +458,13 @@ func TestCrossProtocolBreaker(t *testing.T) {
 	}
 }
 
-func TestCrossProtocolRecorded(t *testing.T) {
+func TestMatrixRecorded(t *testing.T) {
 	vendor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		io.WriteString(w, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"po\"}]}}]}\n\n")
+		io.WriteString(w, "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"po\"}}\n\n")
 		w.(http.Flusher).Flush()
 		time.Sleep(300 * time.Millisecond)
-		io.WriteString(w, "data: {\"candidates\":[{\"content\":{\"parts\":[{\"text\":\"ng\"}]},\"finishReason\":\"STOP\"}]}\n\n")
+		io.WriteString(w, "data: {\"type\":\"content_block_delta\",\"delta\":{\"type\":\"text_delta\",\"text\":\"ng\"}}\n\n")
 	}))
 	defer vendor.Close()
 	up, _ := url.Parse(vendor.URL)
@@ -559,12 +474,12 @@ func TestCrossProtocolRecorded(t *testing.T) {
 	}
 	addr := ln.Addr().String()
 	ln.Close()
-	r, err := startRelay(addr, t.TempDir(), up, map[string]*url.URL{"gemini": up})
+	r, err := startRelay(addr, t.TempDir(), up, map[string]*url.URL{"anthropic": up})
 	if err != nil {
 		t.Fatal(err)
 	}
 	go func() {
-		resp, err := http.Post("http://"+addr+"/vendor/gemini/v1beta/models/gemini-4-hydrogen:streamGenerateContent?alt=sse", "application/json", strings.NewReader(`{}`))
+		resp, err := http.Post("http://"+addr+"/vendor/anthropic/v1/messages", "application/json", strings.NewReader(`{"model":"claude-sonnet-5-5"}`))
 		if err == nil {
 			io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()

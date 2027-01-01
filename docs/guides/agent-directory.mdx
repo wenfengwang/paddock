@@ -117,7 +117,7 @@ Nothing changed. What was running keeps running.
 A commit has to pass these checks:
 
 - `paddock.yaml` has only known fields with valid values, and the files that it names exist.
-- The models that it names are in your project's [model catalog](/guides/models).
+- The models that it names are in your project's [model catalog](/guides/models), and its harness can run them.
 - Each new or changed inbox function loads. This finds syntax errors, missing npm packages and schedules without a time zone.
 - Each new skill, inbox file or `AGENTS.md` is listed in `paddock.yaml`, or a function imports it.
 - The folder is within its [limits](/platform/limits).
