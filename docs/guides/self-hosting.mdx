@@ -1,0 +1,207 @@
+---
+title: "Self-hosting"
+description: "Run Paddock on your computer, in one Docker container, or as separate services, and upgrade and back up each of them."
+---
+
+The Paddock server is open source, and you can run it in three ways:
+
+| | Use it to | Database |
+| --- | --- | --- |
+| [Local server](#local-server) | Develop agents on your computer | Included |
+| [Docker image](#docker) | Run one server on a machine | Included, or your own PostgreSQL |
+| [Separate services](#separate-services) | Serve a production application | Your own PostgreSQL |
+
+All three read the same [configuration file](/platform/server-configuration), `paddock-server.yaml`, and serve the same API.
+
+<Warning>
+By default, the local server and the Docker image run agents next to the server, as the same user. Such an agent can read the server's files, the model keys and secrets among them. For agents you do not trust, add a [sandbox provider](/guides/sandbox-providers) and make it the default.
+</Warning>
+
+## Local server
+
+You need macOS or Linux, Node.js 22.19 or later, and Git 2.38 or later.
+
+```bash
+curl -fsSL https://paddockai.dev/install | sh
+paddock server start
+```
+
+The first start installs PostgreSQL and the harnesses Claude Code, Codex and Pi, and writes the configuration file. The server then runs in the background at `http://127.0.0.1:8080`, and only your computer can reach it. Everything is in `~/.paddock`.
+
+Add a model key, then create an agent. With `--local`, the CLI uses this server:
+
+```bash
+paddock model-providers create anthropic --local \
+  --kind anthropic --models claude-sonnet-5-5 --api-key-env ANTHROPIC_API_KEY
+paddock agents create --local --url https://github.com/wenfengwang/paddock/tree/main/examples/basic
+```
+
+For a server SDK, set the address and the credential:
+
+```bash
+export PADDOCK_BASE_URL=http://127.0.0.1:8080
+export PADDOCK_CREDENTIAL=$(jq -r .credential ~/.config/paddock/server/credentials)
+```
+
+`paddock server status`, `stop` and `restart` manage the server; see [CLI](/platform/cli#local-server). A stop interrupts running turns, and agents continue at their next message after a start.
+
+**Webhooks.** A sender on the internet cannot reach your computer. Run a tunnel to port 8080, set `deployment.public_url` to its address, and run `paddock server restart`. Agents' webhook addresses then start with it.
+
+## Docker
+
+```bash
+docker run -d --name paddock -p 127.0.0.1:8080:8080 -v paddock:/var/lib/paddock paddockai/paddock
+```
+
+The image runs the same server as `paddock server`. On the first start it writes `/var/lib/paddock/paddock-server.yaml` and downloads the harnesses, so it needs the internet and takes a little longer. Keep `/var/lib/paddock` on a volume: it holds the configuration, the database and the agents' files.
+
+Read the generated credential and project from the container, and use the CLI or an SDK on your computer:
+
+```bash
+export PADDOCK_BASE_URL=http://127.0.0.1:8080
+export PADDOCK_CREDENTIAL=$(docker exec paddock sed -n 's/.*deployment_secret: "\(.*\)"/\1/p' /var/lib/paddock/paddock-server.yaml)
+export PADDOCK_PROJECT=$(docker exec paddock cat /var/lib/paddock/run/local-project)
+paddock agents list
+```
+
+To change the configuration, copy the file out, edit it, write it back and restart:
+
+```bash
+docker exec paddock cat /var/lib/paddock/paddock-server.yaml > paddock-server.yaml
+docker exec -i paddock sh -c 'cat > /var/lib/paddock/paddock-server.yaml' < paddock-server.yaml
+docker restart -t 90 paddock
+```
+
+Port `9443` is for sandboxes outside the container; publish it when you add a sandbox provider.
+
+## Separate services
+
+A production deployment has four processes, all in the image `paddockai/paddock-server`, and one PostgreSQL database that they share:
+
+| Process | What it does | Instances |
+| --- | --- | --- |
+| `paddock-api` | Serves projects, templates, agents, providers, tokens and usage | One or more |
+| `paddock-gateway` | Serves sessions, events, webhooks and agents' folders, and keeps the connection to each sandbox | One or more |
+| `paddock-runtime` | Creates, wakes and sleeps the sandboxes | One or more |
+| `paddock models serve` | Forwards model calls with the provider's key | One or more |
+
+You also need a [sandbox provider](/guides/sandbox-providers): agents never run inside these processes.
+
+<Steps>
+<Step title="Write the configuration">
+Give each process its own `paddock-server.yaml` with only the [keys it reads](/platform/server-configuration#keys). Create a key with `openssl rand -base64 32`.
+</Step>
+<Step title="Start the processes">
+Mount the file read-only at `/etc/paddock/paddock-server.yaml`, readable by user or group `10001` and by nobody else. On Kubernetes, use a Secret:
+
+```yaml
+spec:
+  securityContext:
+    fsGroup: 10001
+  containers:
+    - name: gateway
+      image: paddockai/paddock-server:0.3.2
+      command: ["paddock-gateway"]
+      volumeMounts:
+        - name: config
+          mountPath: /etc/paddock
+          readOnly: true
+  volumes:
+    - name: config
+      secret:
+        secretName: paddock-gateway-config
+        defaultMode: 0440
+```
+
+The processes can start in any order. They create the database's tables themselves. `GET /healthz` on each HTTP port answers `200` when the process is ready.
+</Step>
+<Step title="Put a proxy in front">
+Clients use one address, `deployment.public_url`. Your proxy sends each path to `paddock-api` or `paddock-gateway`, by [this table](/platform/server-configuration#paths-for-a-reverse-proxy). Sandboxes need two more [public addresses](/platform/server-configuration#addresses).
+</Step>
+<Step title="Connect">
+Use the value of `keys.deployment_secret` as your credential, and create the first project:
+
+```bash
+export PADDOCK_BASE_URL=https://api.example.com
+export PADDOCK_CREDENTIAL="the value of keys.deployment_secret"
+paddock projects create acme
+```
+</Step>
+</Steps>
+
+Give `paddock-api` and `paddock-gateway` about 1.5 GiB of memory: they bundle agents' functions. `paddock-gateway` also needs `git`, which the image has, and about 1 GiB of temporary space. Keep the internal gRPC ports closed to everything outside the deployment, because they ask for no credential.
+
+To give callers their own credentials and permissions, write an [auth plugin](/platform/projects-and-auth-plugin).
+
+## Sandbox images
+
+E2B and InstaBox start sandboxes from an image in your account. Build it from a checkout of the Paddock repository at the version your server runs. You need Go and Node.js, and for InstaBox also Docker and a registry.
+
+<Tabs>
+<Tab title="E2B">
+```bash
+git clone --branch v0.3.2 https://github.com/wenfengwang/paddock && cd paddock
+mkdir -p config && printenv E2B_API_KEY > config/e2bapikey
+scripts/build-sandbox-image.sh --name paddock-0-3-2 --version 0.3.2
+cat config/sandbox-image
+```
+</Tab>
+<Tab title="InstaBox">
+```bash
+git clone --branch v0.3.2 https://github.com/wenfengwang/paddock && cd paddock
+export INSTABOX_API_KEY="your key"
+scripts/build-sandbox-image.sh --provider instabox --name paddock --version 0.3.2 \
+  --image-ref registry.example.com/paddock-sandbox:0.3.2
+cat config/instabox-sandbox-image
+```
+</Tab>
+</Tabs>
+
+The last line prints the id to use as the provider's `image`.
+
+The script also leaves `paddockd`, Paddock's program in the sandbox, in `bin/releases/paddockd/0.3.2/paddockd`. Serve the directory `bin/releases/paddockd` over HTTPS and set `runtime.daemon_releases_url` to its address. At each wake, the server compares the program in the sandbox with this file, and repairs it if they differ.
+
+- Every sandbox on E2B, InstaBox or [your own machine](/guides/ssh-machines) needs this.
+- Keep every version that a sandbox still has, also a sleeping one. Without it, the sandbox does not wake.
+- A version holds one program, for one type of processor. The script builds it for `linux/amd64`.
+
+## Upgrade
+
+Back up first. A new version updates the database when it starts, and an older version then refuses to start on it.
+
+<Tabs>
+<Tab title="Local server">
+```bash
+curl -fsSL https://paddockai.dev/install | sh
+paddock server restart
+```
+</Tab>
+<Tab title="Docker">
+```bash
+docker pull paddockai/paddock
+docker stop -t 90 paddock && docker rm paddock
+docker run -d --name paddock -p 127.0.0.1:8080:8080 -v paddock:/var/lib/paddock paddockai/paddock
+```
+</Tab>
+<Tab title="Separate services">
+1. Build the [sandbox image](#sandbox-images) of the new version under a new name, and serve its `paddockd` beside the old ones.
+2. Deploy all four processes in the new version. Set the new `image` in `sandbox.providers`, and the new version in `gateway.daemon_release_version`.
+3. Run `setup-machine.sh` of the new version on each [SSH machine](/guides/ssh-machines), and update the `image` of the providers that projects added.
+
+Existing sandboxes then update their `paddockd` themselves, each when its agent is quiet.
+</Tab>
+</Tabs>
+
+## Back up
+
+| What | Local server and Docker | Separate services |
+| --- | --- | --- |
+| Projects, agents, sessions, folders, secrets | The database, in `postgres/data` of the home | Your PostgreSQL database |
+| Keys | `paddock-server.yaml` | Each process's file |
+| Agents' other files | `agents/` of the home | In the sandboxes, at your provider |
+
+The home is `~/.paddock`, or `/var/lib/paddock` in the container. Stop the server before you copy it.
+
+<Warning>
+Keep `keys.encryption` with the backup. Without it, the stored provider keys and agent secrets cannot be read.
+</Warning>

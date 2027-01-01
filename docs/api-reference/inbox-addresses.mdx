@@ -1,39 +1,47 @@
 ---
 title: "Inbox addresses"
-description: "The address of an inbox entry: which requests it takes, what the sender gets back, and how much it takes."
+description: "Send an event to an agent over HTTP: what an address accepts, what it answers, and its limits."
 ---
 
-```http
-POST {baseUrl}/v1/inbox/{address}
+Each [webhook](/guides/inbox#webhooks) of an agent has an address. Any service that can send an HTTP request can wake the agent with it:
+
+```bash
+curl -X POST "$INBOX_URL" \
+  -H "Content-Type: application/json" \
+  -d '{"issue": 142}'
 ```
 
-Every webhook entry of an agent's [inbox](/guides/inbox) has an address of its own. `GET /v1/agents/{agentId}/inbox` returns it as the entry's `url`. Any service can send to it. It takes no credential: whoever has the address can post to it, and the entry's function checks the rest.
+Get the address with [`inbox.list`](/server-sdk/inbox/entries-and-events), as `url`. It has the form `https://paddock.example.com/v1/inbox/{address}`. The webhook's function receives the whole request, with any path or query that you add to the address.
 
-Anything after `{address}`, a path or a query, reaches the function in `req.url`.
+An address takes no credential. Whoever knows it can send to it, so have the function [verify the sender](/guides/inbox#verify-the-sender).
 
-## Requests
+## Methods
 
 | Method | What happens |
 | --- | --- |
-| `POST`, `PUT`, `PATCH`, `DELETE` | An event. It is stored, and then the function runs. When the function fails, the event stays and runs again after a fix |
-| `GET`, `OPTIONS` | A question, such as a platform that verifies the address. The function runs once and answers on the spot, without waiting for the events. A failure is not run again, and nobody is told. A question that could not run within a minute is dropped |
-| `HEAD` | `200`, without running the function |
-| Any other | `405` |
-
-The function gets every header the sender sent, `Authorization` included, except those of one connection such as `Connection` and `Transfer-Encoding`.
+| `POST`, `PUT`, `PATCH`, `DELETE` | The request is stored as an event, and the function runs. When the function fails, the event is kept and [can run again](/guides/inbox#when-a-function-fails) |
+| `GET`, `OPTIONS` | The function runs once to answer, for services that check an address. Nothing is kept to run again |
+| `HEAD` | Answers `200`. The function does not run |
 
 ## Answers
 
-| Answer | When |
+| Status | When |
 | --- | --- |
-| The function's own status, headers and body | It returned a `Response` within 2 seconds of the request, whatever the status |
-| `200` with an empty body | It took longer, returned nothing, or threw. The event is stored all the same |
-| `404 not_found` | There is no such address, or its entry is closed |
-| `408 invalid_request` | The body did not arrive within 30 seconds. Nothing is stored |
-| `413 payload_too_large` | The body is over 5 MiB or the headers are over 64 KiB. The function does not run. The request has a number and a record like an event, without what was too large |
-| `429 rate_limited` with `Retry-After` | More than 10 requests a second after a burst of 100, or too many events wait |
-| `503 unavailable` | The event could not be stored, or the server had no room for its body within 30 seconds. Send it again |
+| The function's own | It returned a `Response` within 2 seconds |
+| `200` with an empty body | It took longer, returned nothing or failed. The event is stored |
+| `404 not_found` | No webhook has this address |
+| `405` | The method is another one |
+| `408 invalid_request` | The body took more than 30 seconds to arrive |
+| `413 payload_too_large` | The body is over 5 MiB, or the headers are over 64 KiB |
+| `429 rate_limited` | Too many requests. Wait as long as `Retry-After` says |
+| `503 unavailable` | The event could not be stored. Send it again |
 
-Paddock's own answers have the [error body](/platform/errors#the-error-body) of the API.
+## Limits
 
-A response cannot act as a page of the address's domain. HTML, SVG, XML and other types that a browser would show are sent as `text/plain`, and `Set-Cookie` is left out. A redirect counts as an error of the function, and so does a body over 1 MiB.
+| What | Limit |
+| --- | --- |
+| Requests to one address | 10 a second, with bursts of 100 |
+| Events that wait, for one agent | 1,000, or 200 MiB |
+| The function's response | 1 MiB |
+
+A response cannot show a web page: HTML, SVG and XML are sent as plain text, and `Set-Cookie` is removed. A redirect counts as a failure of the function.

@@ -1,122 +1,34 @@
 ---
 title: "Attachments"
-description: "Send files with a message: where Paddock writes them, how each harness receives them, how the view shows them, and how to read one back, from the JS SDKs, the Go SDK and the CLI."
+description: "Send images, PDFs and other files with a message, show them in your app, and read them back."
 ---
 
-A message can carry files: a screenshot, a PDF, a log. A send takes their bytes, so a browser that may only send messages, and may not write files, can still attach them. Each attachment is a snapshot taken when the message is sent.
+A message can carry up to 10 files, such as a screenshot, a PDF or a log. Paddock writes them into the agent's workspace and hands them to the harness with the message.
 
-## What happens to an attachment
+## Send files with a message
 
-- **Where it goes.** Paddock writes each file to `/home/user/workspace/.paddock/attachments/<messageId>/<name>` before it queues the message. The directory belongs to that one message, and a message ID is never reused, so attachments of different messages never collide. The receipt of the send means the files are in the workspace.
-- **The sandbox wakes.** A send with attachments wakes a sleeping sandbox and waits for it, since the files must be written first. A send without attachments does not wait.
-- **How the harness gets it.** When a turn takes the message, each file is handed over natively when the harness takes its type, or by its path otherwise. Claude Code takes images (`image/png`, `image/jpeg`, `image/gif`, `image/webp`) and PDFs; Codex, Pi and Native take the same four image types. Claude Code, Pi and Native accept images inline up to 3,932,160 bytes each; larger images reach them by path. Any other type is still sent, and reaches the agent by its path. Either way, the text the harness gets ends with one `Attachment: <path>` line per file, so the agent can read the file again with its own tools. The text in the view stays the text you sent.
-- **Paddock never deletes them.** A cancel, a refusal or a session's delete leaves the files, and files that were written for a message that was then not sent stay too. They are workspace files like any other: the agent's tools, the files API, a sandbox recreate or a rollback may change or remove them, and they go with the sandbox when the agent is deleted. `.paddock/` is not added to `.gitignore`; that choice is yours.
-- **Retries are safe.** Until the message is queued, a retry replaces the files. From then on, a retry with the same message ID and the same files writes nothing and returns the first receipt, and the same message ID with other files is `409 conflict(message_id_exists)`.
+Give each file's name, bytes and media type:
 
-## Limits
-
-At most 10 files per message; by default each at most 20 MiB and 32 MiB together (see [Limits](/platform/limits)). A name is 1 to 255 bytes of UTF-8, without `/` or NUL, not `.` or `..`, and unique in its message; Paddock never renames a file. The media type is `type/subtype`, as you declare it, lowercased and without parameters, so `text/plain; charset=utf-8` is kept as `text/plain`: Paddock does not sniff the content. The text may be empty when a message has attachments. Stops and compactions take no files.
-
-| Error                                             | Meaning                                                                                                                                |
-| ------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `400 invalid_request` (field `attachments`)       | More than 10 files, or two files with one name                                                                                         |
-| `400 invalid_request` (field `name`)              | A bad name                                                                                                                             |
-| `400 invalid_request` (field `Content-Type`)      | A media type that is not `type/subtype` or has malformed parameters                                                                    |
-| `413 payload_too_large`                           | A file or the files together over the size limit, 20 MiB a file and 32 MiB together by default                                         |
-| `409 conflict` (reason `message_id_exists`)       | The message ID was sent before with other files or text                                                                                |
-| `409 conflict` (reason `sandbox_lost`)            | The agent's sandbox is lost; recreate it first                                                                                         |
-| `409 conflict` (reason `file_type`)               | A path on the way to the message's directory is not a directory, such as `.paddock` being a file                                       |
-| `503 unavailable` (reason `wake_failed`)          | This attempt did not queue the message. No automatic retry; `details.retryAt` says when you may try again                              |
-| `503 unavailable` (reason `provider_unreachable`) | The sandbox did not wake; retry                                                                                                        |
-| `507 insufficient_storage`                        | The workspace is full                                                                                                                  |
-
-## In the view
-
-The message in the view lists its `attachments`, in the order sent, each with `name`, `path`, `mediaType`, `size` and `sha256`. When a turn takes the message, its item gets `deliveries`, one for each attachment in the same order: `native`, `path`, or `unavailable` when the file was gone or changed by then. A message that waits has none, nor has a cancelled or refused one. When the harness refuses a steer and a later turn takes the message, `deliveries` are the result of that later delivery. They say how Paddock handed the files over, not whether the model looked at them.
-
-## Read an attachment back
-
-`readAttachment(messageId, name)` returns the bytes of one attachment of one of the session's messages. Any credential that reads the session may call it, so a browser with only the `sessions:send` grant can show thumbnails of what it sent; a deployment credential needs `agents.read`. A message of another session, an unknown name or a file that is gone is `404`; a file whose content changed since the send is `409 conflict` with reason `attachment_changed`. Byte ranges work as for [files](/guides/files). The read wakes a sleeping sandbox; to show history without waking it, keep your own copy of the files when you send them.
-
-## Server SDK (TypeScript)
-
-```ts send-with-files.ts
+<CodeGroup>
+```ts TypeScript
 import { readFile } from "node:fs/promises";
 import { Paddock, newMessageId } from "@paddockai/server";
 
 const paddock = new Paddock();
-const agent = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
+const session = paddock.session("ses_01h455vb4pex5vsknk084sn02q");
 
-const { session } = await agent.sessions.create({
-  harness: "claude-code",
-  message: {
-    text: "Review this design.",
-    attachments: [
-      {
-        name: "design.pdf",
-        data: await readFile("design.pdf"),
-        mediaType: "application/pdf",
-      },
-    ],
-  },
-});
-
-const ses = paddock.session(session.id);
 const messageId = newMessageId();
-await ses.send({
-  text: "What is wrong in this screenshot?",
+await session.send({
   messageId,
-  attachments: [
-    {
-      name: "screen.png",
-      data: await readFile("screen.png"),
-      mediaType: "image/png",
-    },
-  ],
+  text: "What is wrong in this screenshot?",
+  attachments: [{ name: "screen.png", data: await readFile("screen.png"), mediaType: "image/png" }],
 });
-const file = await ses.readAttachment(messageId, "screen.png");
+
+const file = await session.readAttachment(messageId, "screen.png");
 console.log(file.size);
 ```
 
-An attachment is `{ name, data, mediaType? }`, where `data` is a `Blob` or a `Uint8Array`; a `File` may be passed as it is and gives its own name and type. Without a media type, the `Blob`'s type is used, and then `application/octet-stream`. Both kinds of `data` work on every platform the SDKs run on, React Native included: the SDK reads a `Blob` whole before it sends anything. `data` that is neither, such as `{ uri }`, is refused before anything is sent, with `400 invalid_request`, `details.field` `attachments` and the attachment's name in the message.
-
-## Client SDK (browser)
-
-With a token that has the `sessions:send` grant, the browser sends the files the user picked. It needs no `files:write` grant: attachments are written only to the message's own directory.
-
-```ts composer.ts
-import {
-  PaddockClient,
-  newMessageId,
-  type PaddockClientOptions,
-} from "@paddockai/client";
-
-declare const token: PaddockClientOptions["token"];
-declare const input: HTMLInputElement;
-
-const client = new PaddockClient({ baseUrl: "https://paddock.example.com", token });
-const ses = client.session("ses_01h455vb4pex5vsknk084sn02q");
-
-const messageId = newMessageId();
-await ses.send({
-  text: "Here are the logs.",
-  messageId,
-  attachments: Array.from(input.files ?? []),
-});
-
-const thumb = await ses.readAttachment(messageId, "screen.png");
-const url = URL.createObjectURL(
-  new Blob([new Uint8Array(thumb.data)], { type: "image/png" }),
-);
-```
-
-Show the message at once with the bytes in hand, then let the session's watch replace it with the input item that carries the attachments' facts.
-
-## Go SDK
-
-`Send` takes the files in the message's `Attachments`; a create's go with its first `Message`.
-
-```go
+```go Go
 package main
 
 import (
@@ -138,57 +50,103 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	ses := client.Session("ses_01h455vb4pex5vsknk084sn02q")
-	receipt, err := ses.Send(ctx, paddock.SessionMessage{
+	session := client.Session("ses_01h455vb4pex5vsknk084sn02q")
+	receipt, err := session.Send(ctx, paddock.SessionMessage{
 		Text:        "What is wrong in this screenshot?",
 		Attachments: []paddock.AttachmentInput{{Name: "screen.png", MediaType: "image/png", Data: png}},
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
-	file, err := ses.ReadAttachment(ctx, receipt.MessageID, "screen.png", paddock.ReadOptions{})
+	file, err := session.ReadAttachment(ctx, receipt.MessageID, "screen.png", paddock.ReadOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}
 	fmt.Println(file.Size)
 }
 ```
+</CodeGroup>
 
-`ReadOptions{Range: paddock.ByteRange(0, 1023)}` reads a byte range of an attachment.
+The first message of a new session takes `attachments` too. In TypeScript, `data` is a `Uint8Array` or a `Blob`, and you can pass a `File` as it is. Without a media type, the file is sent as `application/octet-stream`.
 
-## CLI
+A send with attachments first wakes the sandbox, because the files are written before the message is queued. When it returns, the files are in the workspace.
+
+## How the agent gets them
+
+Each file is written to `/home/user/workspace/.paddock/attachments/<messageId>/<name>`. The harness gets the message with that path for each file, and gets these types directly as well:
+
+| Harness | Types it gets directly |
+| --- | --- |
+| Claude Code | PNG, JPEG, GIF and WebP images up to 3.75 MiB, and PDFs |
+| Codex | PNG, JPEG, GIF and WebP images |
+| Pi, Native | PNG, JPEG, GIF and WebP images up to 3.75 MiB |
+
+Any other file reaches the agent by its path, and the agent opens it with its own tools.
+
+Paddock does not delete the files. They belong to the workspace from then on, and the agent can change or remove them.
+
+## Show them in your app
+
+In the [view](/guides/streaming), the message lists its `attachments`, each with `name`, `path`, `mediaType`, `size` and `sha256`. When a turn takes the message, its item also gets `deliveries`, one for each file in the same order:
+
+| Delivery | Meaning |
+| --- | --- |
+| `native` | The harness got the file itself |
+| `path` | The harness got its path only |
+| `unavailable` | The file was gone or changed before the turn took the message |
+
+`session.readAttachment(messageId, name)` returns the bytes. Any client token that can read the session may call it, so a browser can show thumbnails. Reading wakes a sleeping sandbox: to show old messages without that, keep your own copy of the files when you send them.
+
+From a browser, send files with the [client SDK](/frontend-sdk/client/send-and-stop#attach-files) or the [React composer](/frontend-sdk/react/composer#attachments).
+
+## Limits and errors
+
+By default a file can be 20 MiB, and the files of one message 32 MiB together. Names must differ within a message and cannot contain `/`.
+
+| Error | Meaning |
+| --- | --- |
+| `400 invalid_request` | Too many files, two with one name, or a bad name or media type. `details.field` says which |
+| `413 payload_too_large` | A file, or all of them together, is over the limit |
+| `409 conflict`, reason `message_id_exists` | The message ID was used with other files or text |
+| `409 conflict`, reason `attachment_changed` | On a read: the file changed since it was sent |
+| `503 unavailable`, reason `wake_failed` | The sandbox did not start, and the message was not queued |
+| `507 insufficient_storage` | The workspace is full |
+
+A retry with the same message ID and files is safe.
+
+## From the CLI
 
 ```bash
-paddock sessions send ses_01h455vb4pex5vsknk084sn02q "What failed?" --attach build.log=text/plain --attach screen.png
+paddock sessions send ses_01h455vb4pex5vsknk084sn02q "What failed?" --attach build.log --attach screen.png
 paddock sessions attachment ses_01h455vb4pex5vsknk084sn02q msg_01h455vb4pex5vsknk084sn02q screen.png --output screen.png
 ```
 
-`--attach FILE[=TYPE]` is repeatable. The attachment is named after the file. Without `=TYPE`, its media type comes from the file's extension, case-insensitively, by this fixed table, the same on every machine; any other extension gives `application/octet-stream`:
+The media type comes from the file's extension. To set it yourself, write `--attach notes=text/plain`.
 
-| Extension       | Media type          |
-| --------------- | ------------------- |
-| `.png`          | `image/png`         |
-| `.jpg`, `.jpeg` | `image/jpeg`        |
-| `.gif`          | `image/gif`         |
-| `.webp`         | `image/webp`        |
-| `.svg`          | `image/svg+xml`     |
-| `.pdf`          | `application/pdf`   |
-| `.txt`, `.log`  | `text/plain`        |
-| `.md`           | `text/markdown`     |
-| `.csv`          | `text/csv`          |
-| `.html`, `.htm` | `text/html`         |
-| `.json`         | `application/json`  |
-| `.xml`          | `application/xml`   |
-| `.yaml`, `.yml` | `application/yaml`  |
-| `.zip`          | `application/zip`   |
-| `.gz`           | `application/gzip`  |
-| `.tar`          | `application/x-tar` |
+<Accordion title="Extensions the CLI knows">
+| Extension | Media type |
+| --- | --- |
+| `.png`, `.gif`, `.webp` | `image/png`, `image/gif`, `image/webp` |
+| `.jpg`, `.jpeg` | `image/jpeg` |
+| `.svg` | `image/svg+xml` |
+| `.pdf` | `application/pdf` |
+| `.txt`, `.log` | `text/plain` |
+| `.md` | `text/markdown` |
+| `.csv` | `text/csv` |
+| `.html`, `.htm` | `text/html` |
+| `.json` | `application/json` |
+| `.xml` | `application/xml` |
+| `.yaml`, `.yml` | `application/yaml` |
+| `.zip` | `application/zip` |
+| `.gz` | `application/gzip` |
+| `.tar` | `application/x-tar` |
 
-`sessions attachment` prints the file to standard output, or writes it to `--output`.
+Any other extension is sent as `application/octet-stream`.
+</Accordion>
 
-## On the wire
+## Over HTTP
 
-Each file is a request of its own that comes before the message: its bytes, under the message ID that the message will have. For the first message of a new session, which does not exist yet, the path starts with the agent: `PUT /agents/{agentId}/messages/{messageId}/attachments/{name}`.
+The SDKs and the CLI make two kinds of request for you. Without them, first write each file under the ID that the message will have:
 
 ```bash
 curl -X PUT $PADDOCK_BASE_URL/v1/sessions/ses_01h455vb4pex5vsknk084sn02q/messages/msg_01h455vb4pex5vsknk084sn02q/attachments/hello.txt \
@@ -197,7 +155,7 @@ curl -X PUT $PADDOCK_BASE_URL/v1/sessions/ses_01h455vb4pex5vsknk084sn02q/message
   --data-binary hello
 ```
 
-The answer describes the file. The message, or the session's create, then holds the answers in its `attachments`, in the order in which the agent is to see the files:
+Then send the message, with each answer in its `attachments`:
 
 ```bash
 curl -X POST $PADDOCK_BASE_URL/v1/sessions/ses_01h455vb4pex5vsknk084sn02q/messages \
@@ -208,4 +166,4 @@ curl -X POST $PADDOCK_BASE_URL/v1/sessions/ses_01h455vb4pex5vsknk084sn02q/messag
          "sha256": "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"}]}}'
 ```
 
-A write that breaks off leaves no file. After a request without an answer, repeat it, or begin again with the first file: either way there is one message. Paddock takes the size and the digest as the message gives them and does not look for the file when it queues the message; a file that is not there as described is `unavailable` when it is delivered. The read is `GET /sessions/{sessionId}/messages/{messageId}/attachments/{name}`.
+For the first message of a new session, the file's path starts with the agent: `/v1/agents/{agentId}/messages/{messageId}/attachments/{name}`.

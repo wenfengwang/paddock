@@ -1,23 +1,25 @@
 ---
 title: "Create a template version"
-description: "Upload a template as its next version, say what changed, and know when nothing did."
+description: "Upload a template from your own program, as a bundle that becomes its next version."
 ---
 
-A template version is a bundle: a gzip tar with `paddock.yaml`, the files it names, what its functions import, and `package.json` with its lock file. `paddock templates create` builds and uploads one from a directory, and that is what most projects use. A program that ships templates itself uploads the bundle with the SDK. See [Templates](/guides/templates#publish-a-version).
+A [template](/guides/templates) is the directory that new agents start from. Most projects publish one with the CLI command `paddock templates create`. Use this call when your own program ships templates.
 
 ## Example
 
+Put `paddock.yaml`, the files it names and everything its functions import into a gzip tar, then upload it:
+
 <CodeGroup>
 ```ts TypeScript
-import { Paddock } from "@paddockai/server";
 import { readFile } from "node:fs/promises";
+import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
-const res = await paddock.project("prj_01h455vb4pex5vsknk084sn02q").templates.createVersion("code-maintainer", {
-  bundle: new Uint8Array(await readFile("code-maintainer.tar.gz")),
+const { version, created } = await paddock.project("prj_01h455vb4pex5vsknk084sn02q").templates.createVersion("code-maintainer", {
+  bundle: await readFile("code-maintainer.tar.gz"),
   message: "Ignore issues opened by bots",
 });
-console.log(`${res.version.name}@${res.version.version}`, res.created ? "created" : "unchanged");
+console.log(`${version.name}@${version.version}`, created ? "created" : "unchanged");
 ```
 
 ```go Go
@@ -58,15 +60,17 @@ func main() {
 
 | Parameter | Meaning |
 | --- | --- |
-| `name` | The template's name; the bundle's `paddock.yaml` must name the same |
-| `bundle` | The gzip tar, at most 25 MiB. A file that is none of the above is an error |
-| `message` | Optional: what changed, in at most 16 KiB. The agents made from an earlier version [read it](/guides/templates#when-you-publish-a-newer-version) |
+| `name` | The template's name, the same as in its `paddock.yaml` |
+| `bundle` | The gzip tar, at most 25 MiB. In TypeScript, a `Blob`, an `ArrayBuffer` or bytes |
+| `message` | Optional. What changed, for the agents made from an earlier version. At most 16 KiB |
+
+The bundle also needs `package.json` and its lock file when a function uses npm packages. Any other file is an error, so leave out files that nothing refers to.
 
 ## Result
 
-`{ version, created }`: the `TemplateVersion`, with its `message` and the names and descriptions of its `secrets`. Its files are [read on their own](/server-sdk/templates/versions). When the files are those of the latest version, nothing is created: you get that version as it is, with its own message, and `created: false`.
+`version` is the new [`TemplateVersion`](/server-sdk/templates/versions#result). When the files are the same as in the latest version, you get that version and `created` is `false`.
 
-A bundle that fails a check is `400 invalid_request`, and the message lists every problem. The checks are those of [a commit](/guides/agent-directory#what-a-commit-has-to-pass), and a template needs a `name` and a `harness`.
+A bundle that fails a check gives `400 invalid_request`, and the message lists every problem. A template needs a `name` and a `harness` in its `paddock.yaml`.
 
 ## API reference
 

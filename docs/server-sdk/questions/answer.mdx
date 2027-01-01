@@ -1,22 +1,25 @@
 ---
 title: "Answer a question"
-description: "Answer every question of a pending request, or dismiss it with the empty answers."
+description: "Answer the questions an agent asks a person, or dismiss them so that it goes on without an answer."
 ---
 
-A question request is pending from when the harness asks it until it is answered or its turn ends, and is listed in the session's `summary.pendingQuestions`. One route answers or dismisses it. See [Questions](/guides/questions).
+An agent can stop and [ask a question](/guides/questions). Show it to your user, and send the answer back. The questions that wait are in the session's `summary.pendingQuestions`.
 
 ## Example
 
 <CodeGroup>
 ```ts TypeScript
-import { Paddock, messageIdFrom } from "@paddockai/server";
+import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
-const receipt = await paddock.session("ses_01h455vb4pex5vsknk084sn02q").answer("evt_01h455vb4pex5vsknk084sn02q", {
-  messageId: messageIdFrom("answer:evt_01h455vb4pex5vsknk084sn02q"),
-  answers: { framework: { optionIds: ["vitest"] } },
-});
-console.log(receipt.messageId);
+const session = paddock.session("ses_01h455vb4pex5vsknk084sn02q");
+const { summary } = await session.get();
+for (const request of summary.pendingQuestions) {
+  const answers = Object.fromEntries(
+    request.questions.map((q) => [q.id, q.options[0] ? { optionIds: [q.options[0].id] } : { optionIds: [], text: "You decide" }]),
+  );
+  await session.answer(request.id, { answers });
+}
 ```
 
 ```go Go
@@ -24,7 +27,6 @@ package main
 
 import (
 	"context"
-	"fmt"
 	"log"
 
 	"go.paddockai.dev/paddock"
@@ -36,13 +38,24 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	receipt, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Answer(ctx, "evt_01h455vb4pex5vsknk084sn02q", paddock.AnswerRequest{
-		Answers: &map[string]paddock.QuestionAnswer{"framework": {OptionIDs: []string{"vitest"}}},
-	})
+	session := client.Session("ses_01h455vb4pex5vsknk084sn02q")
+	current, err := session.Get(ctx)
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(receipt.MessageID)
+	for _, request := range current.Summary.PendingQuestions {
+		answers := map[string]paddock.QuestionAnswer{}
+		for _, q := range request.Questions {
+			if len(q.Options) > 0 {
+				answers[q.ID] = paddock.QuestionAnswer{OptionIDs: []string{q.Options[0].ID}}
+			} else {
+				answers[q.ID] = paddock.QuestionAnswer{OptionIDs: []string{}, Text: paddock.Ptr("You decide")}
+			}
+		}
+		if _, err := session.Answer(ctx, request.ID, paddock.AnswerRequest{Answers: &answers}); err != nil {
+			log.Fatal(err)
+		}
+	}
 }
 ```
 </CodeGroup>
@@ -51,14 +64,21 @@ func main() {
 
 | Field | Meaning |
 | --- | --- |
-| `messageId` | `msg_` and a ULID; minted once per call when left out. An answer repeated with the same message id and the same request writes nothing and returns the same receipt; the same id with another request is `409 conflict(message_id_exists)` |
-| `answers` | Question ID to `{ optionIds, text }`. A question left out gets the empty answer |
-| `dismiss` | `true` answers every question with the empty answer and records `by: dismissed`; not with `answers` |
-| `author` | The user your backend acts for |
+| `answers` | By question id, each `{ optionIds, text }`, with `optionIds` empty for text alone. A question you leave out counts as not answered |
+| `dismiss` | `true` to answer none of them. The agent is told and goes on |
+| `messageId` | An [id of your own](/server-sdk/messages/send#a-message-id-of-your-own) for the answer |
+
+Give either `answers` or `dismiss`. One option is allowed unless the question has `multiSelect`, and text only when it has `freeText`.
 
 ## Result
 
-A `SendReceipt`, `{ messageId, sessionId }`: Paddock has recorded the answer. The question's item, now `answered` or `dismissed` with its `answer`, `{ answers, actor, at }`, arrives on [`session.watch()`](/frontend-sdk/client/live-state). An invalid answer is `400`; a request no longer pending is `409 conflict(question_not_pending)`, unless the answer repeats the message id that answered it; a message id used for anything else is `409 conflict(message_id_exists)`; a question ID that is not a request of the session is `404`.
+`{ messageId, sessionId }`. The question's item in the session's view becomes `answered` or `dismissed`.
+
+| Error | When |
+| --- | --- |
+| `400 invalid_request` | The answer does not fit the question |
+| `404 not_found` | The session has no such question |
+| `409 conflict`, reason `question_not_pending` | Someone answered it, its time ran out, or its turn ended |
 
 ## API reference
 

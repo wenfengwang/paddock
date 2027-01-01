@@ -63,7 +63,7 @@ for await (const update of paddock.session(session.id).watch()) {
   if (update.kind === "item" && update.item.state === "complete" && update.item.message?.kind === "assistant.text") {
     console.log(update.item.message.text);
   }
-  if (update.kind === "turn" && update.turn.endedAt) break;
+  if (update.kind === "turn" && update.turn.threadId === "main" && update.turn.endedAt) break;
 }
 ```
 

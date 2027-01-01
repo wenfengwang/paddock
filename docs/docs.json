@@ -2,7 +2,7 @@
   "$schema": "https://mintlify.com/docs.json",
   "theme": "mint",
   "name": "paddock",
-  "description": "Build always-on agents with Claude Code, Codex, Pi, or Paddock Harness: each a directory of files that you and the agent change, in a sandbox of its own, with webhooks, schedules, live session views, server SDKs and a browser SDK.",
+  "description": "Paddock is an open-source platform for building always-on agents that improve themselves, on your infrastructure.",
   "colors": {
     "primary": "#002FA7",
     "light": "#4A70FF",
@@ -33,63 +33,82 @@
   "navigation": {
     "tabs": [
       {
-        "tab": "Platform",
+        "tab": "Documentation",
         "groups": [
           {
             "group": "Get started",
             "pages": [
               "index",
               "quickstart",
-              "react-quickstart",
               "concepts"
             ]
           },
           {
-            "group": "Build",
+            "group": "Build an agent",
             "pages": [
-              "guides/workspace-app",
-              "guides/agents-and-sessions",
               "guides/agent-directory",
+              "guides/self-improvement",
               "guides/templates",
               "guides/inbox",
-              "guides/attachments",
+              "guides/tools",
+              "patterns/memory",
+              "guides/secrets",
+              "guides/paddock-yaml"
+            ]
+          },
+          {
+            "group": "Build an app",
+            "pages": [
+              "react-quickstart",
+              "guides/agents-and-sessions",
               "guides/streaming",
               "guides/questions",
-              "guides/secrets",
-              "guides/configuration",
-              "guides/models",
-              "guides/usage",
-              "guides/permission-modes",
+              "guides/attachments",
               "guides/files",
+              "guides/workspace-app"
+            ]
+          },
+          {
+            "group": "Harnesses and models",
+            "pages": [
+              "harnesses/claude-code",
+              "harnesses/codex",
+              "harnesses/pi",
+              "harnesses/native",
+              "guides/models",
+              "guides/configuration",
+              "guides/permission-modes"
+            ]
+          },
+          {
+            "group": "Sandbox",
+            "pages": [
               "guides/sandbox",
               "guides/sandbox-providers",
               "guides/ssh-machines"
             ]
           },
           {
-            "group": "Patterns",
+            "group": "Run Paddock",
             "pages": [
-              "patterns/watcher",
-              "patterns/memory",
-              "patterns/goals"
+              "guides/self-hosting",
+              "platform/server-configuration",
+              "platform/authentication",
+              "platform/projects-and-auth-plugin",
+              "guides/usage"
             ]
           },
           {
-            "group": "Harnesses",
+            "group": "Patterns",
             "pages": [
-              "harnesses/claude-code",
-              "harnesses/codex",
-              "harnesses/pi",
-              "harnesses/native"
+              "patterns/watcher",
+              "patterns/goals"
             ]
           },
           {
             "group": "Reference",
             "pages": [
               "platform/cli",
-              "platform/server-configuration",
-              "platform/authentication",
-              "platform/projects-and-auth-plugin",
               "platform/errors",
               "platform/limits"
             ]
@@ -113,6 +132,17 @@
               "frontend-sdk/client/send-and-stop",
               "frontend-sdk/client/live-state",
               "frontend-sdk/client/files"
+            ]
+          },
+          {
+            "group": "React",
+            "pages": [
+              "frontend-sdk/react/overview",
+              "frontend-sdk/react/conversation",
+              "frontend-sdk/react/composer",
+              "frontend-sdk/react/sessions-and-tasks",
+              "frontend-sdk/react/questions-and-usage",
+              "frontend-sdk/react/scrolling"
             ]
           }
         ]
@@ -202,17 +232,6 @@
             "pages": [
               "server-sdk/models/list",
               "server-sdk/models/providers"
-            ]
-          }
-        ]
-      },
-      {
-        "tab": "Examples",
-        "groups": [
-          {
-            "group": "Examples",
-            "pages": [
-              "examples/overview"
             ]
           }
         ]
@@ -414,5 +433,11 @@
         "go"
       ]
     }
-  }
+  },
+  "redirects": [
+    {
+      "source": "/examples/overview",
+      "destination": "/guides/templates"
+    }
+  ]
 }

@@ -5,7 +5,6 @@ package daemon
 import (
 	"os"
 	"reflect"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -30,44 +29,71 @@ func TestHarnessCapabilityTables(t *testing.T) {
 			t.Errorf("Capabilities.%s has no row in the capability tables", f.Name)
 		}
 	}
-	for _, path := range []string{"../../docs/concepts.mdx", "../../design/spec/261-core-model.md"} {
-		page, err := os.ReadFile(path)
+	for _, table := range []struct {
+		path, header string
+		skip         int
+		harness      map[harnesses.Harness]string
+		row          map[string]string
+	}{
+		{
+			path: "../../docs/concepts.mdx", header: "| | Claude Code |", skip: 2,
+			harness: map[harnesses.Harness]string{"claude-code": "Claude Code", "codex": "Codex", "pi": "Pi", "native": "Paddock Harness"},
+			row: map[string]string{
+				"deliverIntoRunningTurn": "Take a message into a running turn",
+				"childThreads":           "Subagents, as child threads",
+				"harnessTurns":           "Start a turn by itself, such as when a task ends",
+				"tasks":                  "Background tasks",
+			},
+		},
+		{
+			path: "../../design/spec/261-core-model.md", header: "| Capability | What it means |", skip: 3,
+			harness: map[harnesses.Harness]string{"claude-code": "`claude-code`", "codex": "`codex`", "pi": "`pi`", "native": "`native`"},
+			row: map[string]string{
+				"deliverIntoRunningTurn": "`deliverIntoRunningTurn`",
+				"childThreads":           "`childThreads`",
+				"harnessTurns":           "`harnessTurns`",
+				"tasks":                  "`tasks`",
+			},
+		},
+	} {
+		page, err := os.ReadFile(table.path)
 		if err != nil {
 			t.Fatal(err)
 		}
-		var cols []string
-		for _, line := range strings.Split(string(page), "\n") {
-			if strings.HasPrefix(line, "| Capability | What it means |") {
-				cols = strings.Split(line, "|")[3:]
+		cells := func(prefix string) []string {
+			for _, line := range strings.Split(string(page), "\n") {
+				if strings.HasPrefix(line, prefix) {
+					return strings.Split(line, "|")[table.skip:]
+				}
 			}
+			return nil
 		}
+		cols := cells(table.header)
 		if len(cols) < len(harnesses.All) {
-			t.Fatalf("%s: no capability table", path)
+			t.Fatalf("%s: no capability table", table.path)
 		}
 		for i, h := range harnesses.All {
-			if !strings.Contains(cols[i], "`"+string(h)+"`") {
-				t.Fatalf("%s: column %d is %q, want harness %s", path, i+3, cols[i], h)
+			if name := table.harness[h]; name == "" || !strings.Contains(cols[i], name) {
+				t.Fatalf("%s: column %d is %q, want harness %s", table.path, i, cols[i], h)
 			}
 		}
 		for name, field := range want {
-			row := regexp.MustCompile("(?m)^\\| `" + name + "` \\|.*$").FindString(string(page))
-			if row == "" {
-				t.Errorf("%s: no row for %s", path, name)
+			row := cells("| " + table.row[name] + " |")
+			if len(row) < len(harnesses.All) {
+				t.Errorf("%s: no row for %s", table.path, name)
 				continue
 			}
-			cells := strings.Split(row, "|")[3:]
 			for i, h := range harnesses.All {
 				caps, err := harnesses.Capabilities(h)
 				if err != nil {
 					t.Fatal(err)
 				}
-				got := strings.TrimSpace(cells[i])
 				exp := "no"
 				if field(caps) {
 					exp = "yes"
 				}
-				if got != exp {
-					t.Errorf("%s: %s for %s is %q, want %q", path, name, h, got, exp)
+				if got := strings.ToLower(strings.TrimSpace(row[i])); got != exp {
+					t.Errorf("%s: %s for %s is %q, want %q", table.path, name, h, got, exp)
 				}
 			}
 		}

@@ -1,31 +1,29 @@
 ---
 title: "Create and list sessions"
-description: "Create a session with its external id, harness, working directory, system prompt, config, metadata and first message, and list a project's live sessions across its agents by creation or activity."
+description: "Start a session on an agent with its first message, and list, watch or follow the sessions you have."
 ---
 
-A session is one harness conversation of an agent, and `agent.sessions.create` is your code's only way to make one: a send never creates a session. It may carry the first message, queued in the same step. See [Agents and sessions](/guides/agents-and-sessions#create-a-session).
+A [session](/guides/agents-and-sessions) is one conversation with an agent. Create one for each thread, ticket or task in your app. You can send the first message in the same call.
 
 ## Example
 
 <CodeGroup>
 ```ts TypeScript
-import { Paddock, newMessageId } from "@paddockai/server";
+import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
 const agent = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
-const { session, created, messageId } = await agent.sessions.create({
-  harness: "codex",
-  externalId: "review-pr-128",
+const { session, created } = await agent.sessions.create({
+  harness: "claude-code",
+  externalId: "pr-1287",
   cwd: "app",
-  systemPrompt: "You review pull requests. Never push.",
-  metadata: { pr: 128 },
-  message: { messageId: newMessageId(), text: "Review pull request 128." },
+  metadata: { pr: 1287 },
+  message: { text: "Review pull request 1287." },
 });
-console.log(session.id, created, messageId, session.config.model);
+console.log(session.id, created);
 
-const sessions = paddock.project("prj_01h455vb4pex5vsknk084sn01p").sessions;
-for await (const s of sessions.list({ agents: [agent.id], order: "lastActivityAt" })) {
-  console.log(s.id, s.agentId, s.externalId, s.summary.running, s.summary.pendingQuestions.length, s.summary.lastActivityAt);
+for await (const s of agent.sessions.list({ order: "lastActivityAt" })) {
+  console.log(s.id, s.externalId, s.summary.running, s.summary.pendingQuestions.length);
 }
 ```
 
@@ -46,25 +44,24 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	agentID := "agt_01h455vb4pex5vsknk084sn02q"
-	created, err := client.Agent(agentID).Sessions.Create(ctx, paddock.CreateSessionRequest{
-		Harness:      paddock.Ptr("codex"),
-		ExternalID:   paddock.Ptr("review-pr-128"),
-		Cwd:          paddock.Ptr("app"),
-		SystemPrompt: paddock.Ptr("You review pull requests. Never push."),
-		Metadata:     map[string]any{"pr": 128},
+	agent := client.Agent("agt_01h455vb4pex5vsknk084sn02q")
+	res, err := agent.Sessions.Create(ctx, paddock.CreateSessionRequest{
+		Harness:    paddock.Ptr("claude-code"),
+		ExternalID: paddock.Ptr("pr-1287"),
+		Cwd:        paddock.Ptr("app"),
+		Metadata:   map[string]any{"pr": 1287},
+		Message:    &paddock.SessionMessage{Text: "Review pull request 1287."},
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(created.Session.ID, created.Session.Harness, created.Created)
-	sessions := client.Project("prj_01h455vb4pex5vsknk084sn01p").Sessions
-	opts := paddock.SessionListOptions{Agents: []string{agentID}, Order: paddock.SessionsByLastActivityAt}
-	for s, err := range sessions.List(ctx, opts) {
+	fmt.Println(res.Session.ID, res.Created)
+
+	for s, err := range agent.Sessions.List(ctx, paddock.AgentSessionListOptions{Order: paddock.SessionsByLastActivityAt}) {
 		if err != nil {
 			log.Fatal(err)
 		}
-		fmt.Println(s.ID, s.AgentID, s.Harness, s.Summary.Running, s.Summary.LastActivityAt)
+		fmt.Println(s.ID, s.Summary.Running, len(s.Summary.PendingQuestions))
 	}
 }
 ```
@@ -72,31 +69,98 @@ func main() {
 
 ## Parameters
 
+Every field of `create` is optional, except `harness` on an agent that names none:
+
 | Field | Meaning |
 | --- | --- |
-| `harness` | `claude-code`, `codex`, `pi`, or [`native`](/harnesses/native), fixed for the session's life. Default the `harness` of the agent's `paddock.yaml`; required when it has none, as on a bare agent |
-| `externalId` | Your own id of the session, such as a thread's, unique among the agent's live sessions. One a live session holds returns that session with `created: false`, sends `message` to it under the rules of a send, and ignores the other fields. A deleted session frees its external id |
-| `cwd` | A workspace-relative path such as `app` or an absolute path such as `/srv/repo` in the sandbox, with or without a first message and attachments. Creating the session does not check whether the directory exists. A turn that starts while it is not a directory ends `failed` (`harness_failed`) |
-| `systemPrompt` | Fixed for the session's life; never returned |
-| `config` | What this session's [config](/guides/configuration#the-config-of-one-session) has different from its agent's. Native requires a model and `permissionMode: "bypass"` in the merged config |
+| `harness` | `claude-code`, `codex`, `pi` or [`native`](/harnesses/native). Default: the one in the agent's `paddock.yaml` |
+| `externalId` | Your own id for the session. While a live session of the agent has it, you get that session, and `message` is sent to it |
+| `message` | The first message, with the fields of [`session.send`](/server-sdk/messages/send#parameters) |
+| `cwd` | The directory to work in: relative to the workspace, or absolute. It must exist when the first turn starts |
+| `systemPrompt` | Extra instructions for this session |
+| `config` | What differs from the agent's [config](/guides/configuration#one-session) |
 | `metadata` | Your own JSON object |
-| `message` | Optional: a `SessionMessage`, `{ messageId, text, metadata, attachments }`, the same shape `session.send` takes, the first message, queued with the session in one step: either both happen or neither does. Its [attachments](/guides/attachments) are written before the session is created, and a failed write creates neither |
-| `author` | The user your backend acts for |
+
+`harness`, `cwd` and `systemPrompt` stay the same for the session's life.
 
 ## Result
 
-`{ session, created, messageId }`. A `Session` is `id`, `agentId`, `externalId`, `harness`, `cwd`, `metadata`, `config` (the agent's with the session's own over it), `createdAt`, `deleted`, and `summary`: `running`, `lastTurn`, `queued`, `pendingQuestions`, `background` (its child threads and tasks, counted by kind), `lastActivityAt`, `turns` and `turnsDurationMs`. `messageId` is the first message's id, or `null` without one.
+`create` returns `{ session, created, messageId }`. `created` is `false` when `externalId` found a session. `messageId` is `null` without a message.
 
-With an external id and a message id, a create can be repeated without limit, from any process, and always gives one session and one message. The SDK's own retries of one call are always safe; a create without an external id repeated from another process makes another session.
+| Field of a `Session` | Meaning |
+| --- | --- |
+| `id`, `agentId`, `externalId`, `createdAt` | The session and its agent |
+| `harness`, `cwd`, `metadata` | As created |
+| `config` | The config it runs with: the agent's with the session's own on top |
+| `summary` | What it is doing |
+| `deleted` | `true` for a deleted session |
 
-The list is the project's: `project.sessions.list` returns the live sessions of every agent of the project, in one order with one cursor, newest first by `createdAt` or by `lastActivityAt`. `agents` narrows it to those agents, at most 100. A list sorts only on facts Paddock produces; metadata is yours and is never a list parameter. There is no watch of a whole project's sessions.
+| Field of `summary` | Meaning |
+| --- | --- |
+| `running` | Whether a turn runs |
+| `lastTurn` | The latest turn with its state |
+| `queued` | How many messages wait |
+| `pendingQuestions` | The [questions](/guides/questions) that wait for an answer |
+| `background` | Its subagents and background tasks, counted by kind |
+| `lastActivityAt`, `turns`, `turnsDurationMs` | When something last happened, how many turns ended, and how long they took |
 
-Even with one `agent` filter, the project's list requires a deployment credential. If the `403 forbidden` message names `agents.read` and says a client token cannot reach a project, adding grants will not help. Use your backend for a project list, or list and watch the agent's sessions directly.
+## List, watch and follow
 
-One agent's sessions are on its handle, `paddock.agent(id).sessions.list()`, `.watch()` and `.follow()` (`GET /agents/{agentId}/sessions` and `GET /agents/{agentId}/sessions/watch`), which a client token that reaches the agent also reads: `.follow()` keeps a list of them current, and `.watch()` begins with the sessions the agent has and then pushes each one created, changed or deleted; see [Watch the sessions of an agent](/frontend-sdk/client/live-state#watch-the-sessions-of-an-agent).
+| Call | What you get |
+| --- | --- |
+| `agent.sessions.list({ order })` | The agent's sessions |
+| `project.sessions.list({ agents, order })` | The sessions of all agents of the project, or of up to 100 that you name |
+| `agent.sessions.follow({ limit, order })` | The newest sessions as a list, and the whole list again after each change |
+| `agent.sessions.watch({ since, limit, order })` | Each session, and then each one that is created, changed or deleted |
+
+`order` is `createdAt` or `lastActivityAt`, newest first. Deleted sessions are left out. Use `follow` for a session list on a screen:
+
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
+
+const paddock = new Paddock();
+const sessions = paddock.agent("agt_01h455vb4pex5vsknk084sn02q").sessions;
+for await (const update of sessions.follow({ limit: 20, order: "lastActivityAt" })) {
+  if (update.kind === "list") console.log(update.sessions.map((s) => s.id), update.hasMore);
+}
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	opts := paddock.AgentSessionFollowOptions{Limit: paddock.Ptr(20), Order: paddock.SessionsByLastActivityAt}
+	for list, err := range client.Agent("agt_01h455vb4pex5vsknk084sn02q").Sessions.Follow(ctx, opts) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(len(list.Sessions), list.HasMore)
+	}
+}
+```
+</CodeGroup>
+
+`watch` tells you what changed instead. Its updates are `session`, `sessionDeleted`, `synced` when you have every session, `connection` and `end`. They work like those of the [session watch](/server-sdk/messages/stream#watch-a-session).
+
+In TypeScript, `sessionOrder` is the comparison the lists use, for when you sort sessions yourself: `sessions.sort(sessionOrder("lastActivityAt"))`.
 
 ## API reference
 
 - [Create a session](/api-reference/sessions/create-session)
-- [List sessions](/api-reference/sessions/list-sessions)
+- [List an agent's sessions](/api-reference/sessions/list-agent-sessions)
+- [List a project's sessions](/api-reference/sessions/list-sessions)
 - [Watch an agent's sessions](/api-reference/sessions/watch-agent-sessions)

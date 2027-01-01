@@ -1,79 +1,9 @@
 ---
 title: "Errors"
-description: "The error body, every error code and when it happens, how the SDKs raise errors and retry, and how a turn reports its own failures."
+description: "Every error code and reason of the API, which ones to retry, and how a failed turn reports what went wrong."
 ---
 
-A request can fail because of what it asked for, because of the state it met, or because Paddock could not answer. The answer says which with one body and one code, so your code branches on the code, never on the message.
-
-## The error body
-
-Every response has a `Request-Id` header. Every response outside `2xx` has this body:
-
-```json
-{
-  "error": {
-    "code": "conflict",
-    "reason": "model_in_use",
-    "message": "model acme/large is in use by agent agt_01h455vb4pex5vsknk084sn02q",
-    "retryable": false,
-    "retryAfterMs": null,
-    "details": { "agentId": "agt_01h455vb4pex5vsknk084sn02q" }
-  }
-}
-```
-
-`code` is the error's category and `reason` the specific condition within it, or `null` for a code that has none. Match an error by its code, and by its reason where the table names one. Reasons the table does not name are diagnostic: they help a person reading a log, and code should not branch on them. `retryable` is true exactly for the errors the SDKs retry themselves; it still reaches your code on the calls they send once (a token's create, an exec) and once `maxRetries` is used up, and then you may retry it; `retryAfterMs` names how long to wait, or is `null`. `details` holds only the fields the table names, and is `{}` otherwise.
-
-| HTTP | `code` | `reason` to branch on | `retryable` | When |
-| --- | --- | --- | --- | --- |
-| 400 | `invalid_request` | none | no | The body or a parameter is invalid; `details.field` names it. Creating an agent without a value for a secret its template lists also names it in `details.missing`. For a commit that a check refuses, `message` has one line for each problem, as the agent would read them |
-| 401 | `unauthenticated` | none | no | No credential, a malformed or expired client token, or a deployment credential the auth plugin does not accept |
-| 403 | `forbidden` | `sandbox_refused` | no | The credential does not allow this, or a client token lacks the grant the call needs. With `sandbox_refused`, the deployment refused to start or wake the sandbox for a file operation, a message's attachments, an exec, a terminal or a sandbox recreate; `message` is the deployment's reason, and a later request asks again |
-| 404 | `not_found` | none | no | No such resource, or one the credential may not read |
-| 409 | `conflict` | `request_in_progress`, `agent_id_exists`, `name_exists`, `project_not_empty`, `model_in_use`, `sandbox_provider_in_use`, `sandbox_lost`, `not_empty`, `terminal_exists`, `question_not_pending`, `message_id_exists`, `attachment_changed`, `behind`, `revert` | only `request_in_progress` | The request conflicts with the state it met; the reasons are below |
-| 413 | `payload_too_large` | none | no | A size limit |
-| 416 | `range_not_satisfiable` | none | no | A ranged file read outside the file |
-| 422 | `unsupported` | none | no | The machine the sandbox runs on cannot do this, such as a file watch on one that is not Linux |
-| 429 | `rate_limited` | none | yes | Too many requests; `Retry-After` says when to retry |
-| 500 | `internal` | none | yes | A bug; report it with the request ID |
-| 503 | `unavailable` | `sleeping`, `wake_failed`, `sandbox` | yes, except `sleeping` and `wake_failed` | Paddock or a part it needs could not answer: the daemon is not connected, the auth plugin could not decide, a model provider could not be reached, or the sandbox did not wake. With `sleeping`, the sandbox is not awake for an operation that does not wake it, and sending the same request again does not help. With `wake_failed`, the last attempt to wake or resume the sandbox failed. `message` gives the error when something must change, such as a credential or the configuration, and "the sandbox did not wake" otherwise. `details.retryAt` is the earliest time a new request can start another attempt, not a scheduled retry. The SDK returns the error and leaves that decision to your app. With `sandbox`, a commit changes a function, and the sandbox that has to load it did not come up in time; nothing changed |
-| 507 | `insufficient_storage` | none | no | The workspace has no space for a file write or for a message's attachments |
-
-The reasons of `409 conflict`:
-
-| `reason` | When |
-| --- | --- |
-| `request_in_progress` | The `Idempotency-Key`'s first request has not finished; `Retry-After` says when to try again |
-| `agent_id_exists` | An agent's create names an id that is taken |
-| `name_exists` | A model provider's or a sandbox provider's create, or a sandbox provider's rename, names a name the project has |
-| `project_not_empty` | A project's delete while it still holds something; `details.contents` names what |
-| `model_in_use` | Deleting a model provider, or removing a model from it, while a template version or an agent's config names one of its models; `details.template` or `details.agentId` names one |
-| `sandbox_provider_in_use` | A sandbox provider's delete while an agent that is not deleted names it or has its sandbox on it, or naming an SSH provider another agent uses or a deleted agent's sandbox is still on; `details.agentId` names the agent. For a deleted agent's sandbox, the message says why it is still there and how to free the machine |
-| `sandbox_lost` | The sandbox is lost; recreate it |
-| `not_empty` | A file delete of a directory that is not empty, without `recursive` |
-| `terminal_exists` | Opening a terminal with the id of one that exists, with a different request |
-| `question_not_pending` | The question was answered already, or its turn ended |
-| `message_id_exists` | A message write, or a session's create with a message, names a message id the agent's log has for another request: another session, kind, content, metadata, attachments or actor. Or a file is written for a message that was sent without it. Nothing is written; send the new request with a new message id |
-| `attachment_changed` | An attachment's read finds that its file is no longer the content sent, or no longer a regular file |
-| `behind` | A commit names a `parent` that is no longer the live version; read the live version and make the change on it |
-| `revert` | A commit cannot be reverted on its own, because a later one changed the same place |
-
-The server also sends diagnostic reasons, for a person reading a log: `missing`, `malformed` and `expired` on `401`; `idempotency_key_reused` (the same `Idempotency-Key` with another request), `not_lost` (a sandbox recreate while the sandbox is not lost) and `file_type` (a path of the wrong type) on `409`; and `disconnected`, `busy`, `forking`, `authorization` and `provider_unreachable` on `503`.
-
-Clients must accept codes they do not know.
-
-## Retries and idempotency
-
-A client that loses the answer to a write cannot tell whether the write happened. A message write, a send, a stop, a compact, an answer or a session's create with a message, is made safe by its message id: the same message id with the same request writes nothing and returns the first receipt, for as long as the log exists, and the same id with another request is `409 conflict`. Every other write accepts an `Idempotency-Key` header, 1 to 255 printable ASCII characters: the same key with the same request replays the stored answer, with the header `Idempotent-Replayed: true`, and does nothing again. Answers are kept for a retention period, 24 hours by default. A 2xx is stored, and so is a 4xx, so a retry of a refused request is refused the same way, except `401`, `403`, `429`, `409 conflict(request_in_progress)`, and the `409 conflict(sandbox_provider_in_use)` of an agent's sandbox still being destroyed: a retry after one of those runs again. A 5xx is not stored either. Sandbox operations and token creation store no answer: a file write replaces the whole file, opening a terminal is idempotent by its ID, and an exec runs once per request.
-
-The SDKs retry every write except a token's create and an exec, two times by default (`maxRetries`, `MaxRetries`), following `Retry-After`: a message write with its message id, every other write with an `Idempotency-Key` they mint once per call. When retrying across processes, pass the same `messageId` for message writes and the same `idempotencyKey` for other writes. They retry connection errors, timed-out attempts, and every error whose `retryable` is true, and no other error. An exec is never retried.
-
-## In the SDKs
-
-| | TypeScript | Go |
-| --- | --- | --- |
-| An answer outside `2xx` | `PaddockError`: `status`, `code`, `reason`, `message`, `retryable`, `details`, `requestId`, `retryAfterMs` | `*paddock.APIError`: `Status`, `Code`, `Reason`, `Message`, `Retryable`, `Details`, `RequestID`, `RetryAfter` |
-| No answer | `PaddockConnectionError`, `PaddockTimeoutError` | `*paddock.ConnectionError` |
+An error has a `code` that says what kind it is, and sometimes a `reason` that says exactly what happened. Use these two in your code, never the message. The SDKs raise every error as one type:
 
 <CodeGroup>
 ```ts TypeScript
@@ -121,18 +51,102 @@ func main() {
 ```
 </CodeGroup>
 
-## Turn errors
+What the SDKs retry by themselves is in [Errors and retries](/server-sdk/errors-and-retries#retries).
 
-A turn's failure is not an error of any request: the send that queued its message succeeded long before. It is in the log. `session.error.raised` records an error with its `type` and a `message` that says what went wrong, and a turn that fails ends `failed` with that type as its reason. Every failed turn has its error: the turn's `error`, in the log and in the session's view, is the `type`, `message` and `httpStatus` of the `session.error.raised` it failed with, which the view shows as an item of the turn. The two are one error, so show it in one place. Its actor is `agent` when the harness failed the turn, or its process ended while the turn ran, in which case the message says how the process ended (exit status or signal when known) and ends with the last lines it printed, at most 2 KiB; it is `system` when the turn could not start. A stopped turn is not a failure and has no error of its own. Paddock hides known secret values, model and tool tokens, and MCP header and environment values before limiting error text to 4 KiB. Short values can also hide ordinary text; this does not detect unknown or transformed secrets. The API reference names this set `ErrorType`, the `type` of an error and the `reason` of a failed turn:
+## The error body
+
+Every answer outside `2xx` has this body, and a `Request-Id` header that helps to find the request in the server's log:
+
+```json
+{
+  "error": {
+    "code": "conflict",
+    "reason": "model_in_use",
+    "message": "model acme/large is in use by agent agt_01h455vb4pex5vsknk084sn02q",
+    "retryable": false,
+    "retryAfterMs": null,
+    "details": { "agentId": "agt_01h455vb4pex5vsknk084sn02q" }
+  }
+}
+```
+
+`retryable` says whether the same request can work later, and `retryAfterMs` how long to wait, if that is known.
+
+## Codes
+
+| HTTP | `code` | Retry | Meaning |
+| --- | --- | --- | --- |
+| 400 | `invalid_request` | No | A value is wrong. `details.field` names it, and `details.missing` lists the secrets an agent still needs |
+| 401 | `unauthenticated` | No | The credential is missing, wrong or expired |
+| 403 | `forbidden` | No | The credential may not do this. With reason `sandbox_refused`, the deployment does not let the agent's sandbox run |
+| 404 | `not_found` | No | It does not exist, or the credential may not read it |
+| 409 | `conflict` | Only `request_in_progress` | The request does not fit the current state; see the [reasons](#reasons-of-conflict) |
+| 413 | `payload_too_large` | No | A [size limit](/platform/limits) |
+| 416 | `range_not_satisfiable` | No | The range is outside the file |
+| 422 | `unsupported` | No | The sandbox's machine cannot do this |
+| 429 | `rate_limited` | Yes | Too many requests, or too many of something at once |
+| 500 | `internal` | Yes | A bug in Paddock. Report it with the request id |
+| 503 | `unavailable` | Yes, with [exceptions](#reasons-of-unavailable) | Paddock, the sandbox or a provider could not answer |
+| 507 | `insufficient_storage` | No | The sandbox's disk is full |
+
+Accept codes and reasons you do not know; a release can add some.
+
+## Reasons of conflict
+
+| `reason` | Meaning and what to do |
+| --- | --- |
+| `request_in_progress` | The first request with this idempotency key still runs. Try again |
+| `agent_id_exists` | An agent with this id exists |
+| `name_exists` | The project has a provider with this name |
+| `project_not_empty` | The project still holds something; `details.contents` names it |
+| `model_in_use` | A template or agent names the model; see `details.template` or `details.agentId` |
+| `sandbox_provider_in_use` | An agent uses the provider; see `details.agentId` |
+| `sandbox_lost` | The sandbox no longer exists. [Recreate it](/server-sdk/agents/recreate-sandbox) |
+| `not_lost` | You can recreate only a lost sandbox |
+| `not_empty` | The directory has files. Delete it with `recursive` |
+| `file_type` | The path is a directory where a file is needed, or the other way round |
+| `terminal_exists` | A terminal with this id exists, with other settings |
+| `question_not_pending` | The question has an answer already, or its turn ended |
+| `message_id_exists` | Another message has this id. Use a new one |
+| `attachment_changed` | The file in the sandbox is no longer the one that was sent |
+| `behind` | The commit's `parent` is not the live version. Read that version and commit again |
+| `revert` | A later commit changed the same place, so this one cannot be reverted alone |
+| `idempotency_key_reused` | The key was used for another request |
+
+## Reasons of unavailable
+
+| `reason` | Retry | Meaning |
+| --- | --- | --- |
+| `sleeping` | No | The sandbox sleeps, and this request does not wake it |
+| `wake_failed` | Later | The sandbox did not wake. Ask again after `details.retryAt` |
+| `sandbox` | Yes | The commit changes a function, and the sandbox that checks it did not start in time. Nothing changed |
+| `provider_unreachable` | Yes | A model provider did not answer |
+| `authorization` | Yes | The deployment could not decide whether you may do this |
+| `disconnected`, `busy`, `forking` | Yes | The sandbox cannot answer at the moment |
+
+## Repeat a write safely
+
+If a connection breaks, you cannot know whether a write happened. Two ids make it safe to repeat:
+
+- **Messages** have a message id. With the same `messageId`, the same message is never sent twice.
+- **Other writes** take an idempotency key, 1 to 255 printable ASCII characters, in the header `Idempotency-Key`. For 24 hours, the same key with the same request returns the first answer, with the header `Idempotent-Replayed: true`.
+
+The SDKs set both for you within one call. Set them yourself when another process may repeat the call. Creating a token and running a command have neither: a repeat makes a second token, or runs the command again.
+
+## When a turn fails
+
+A turn that fails is not an error of your request, because the message was accepted long before. The turn ends with the state `failed`, and its `error` has a `type` and a `message`:
 
 | Type | Meaning |
 | --- | --- |
-| `model_unavailable` | The model provider is unavailable or overloaded, there is no route for the model, or the harness cannot use a configured model |
-| `rate_limited` | The model provider rate limited the harness |
-| `auth_failed` | The model provider refused the key |
-| `context_too_long` | The context exceeds the model's window |
-| `harness_failed` | The harness failed, or could not be started for the session, such as when its `cwd` is not a directory or the harness refuses its `permissionMode` or one of its `rules` |
+| `model_unavailable` | The model provider does not answer, or the model does not exist or cannot be used |
+| `rate_limited` | The model provider limits the calls |
+| `auth_failed` | The model provider refused the key, or the deployment refused the model |
+| `context_too_long` | The conversation is longer than the model allows |
+| `harness_failed` | The harness failed or did not start, for example because of a wrong `cwd` or permission mode |
 
-If an attempt to start a turn or compact accepts nothing, the original input stays queued. A standalone `session.error.raised` item (`turnId: null`) explains why. This is not a failed turn. Do not resend the input: check its state instead. A new message, a configuration change, or a reconnect can trigger another attempt with the same ID. If only some inputs were accepted, only the others remain queued.
+Harnesses repeat temporary errors themselves; the view shows these with `retrying: true`. Paddock does not repeat a failed turn. Send a message to go on.
 
-Harnesses retry temporary errors themselves and record each retry with `retrying: true`. Paddock never retries a failed turn: your application decides what happens next. A turn cut off by the system ends `interrupted` with its cause as its reason, an `InterruptedReason` (`daemon_restart`, `daemon_crash`, `daemon_update`, `daemon_hung`, `cold_boot`, or `sandbox_lost`), and, except after a lost sandbox and for a turn the harness started itself, is continued once, automatically.
+A turn that was cut off, for example because the sandbox restarted, ends `interrupted`. Paddock continues it once by itself, except after the sandbox was lost.
+
+If Paddock could not hand a message to the harness at all, an error appears in the session without a turn, and the message stays queued. Do not send it again. Paddock tries again with the next message or change of the config.

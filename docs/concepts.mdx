@@ -1,157 +1,90 @@
 ---
 title: "Core concepts"
-description: "What an agent is, how it and you change it, what wakes it, and how its sandbox, sessions, views, templates and harnesses fit together."
+description: "What an agent is, how it changes, what wakes it, and how its sandbox, sessions, templates and harness fit together."
 ---
 
-An **agent** is a directory of files: its instructions, its skills, its model, and the webhooks and schedules that wake it. It has a sandbox of its own, and it stays: you create it once and it works for weeks or years. Its **sessions** are conversations with a **harness**, such as Claude Code or Codex, which runs the model and the tools in that sandbox. Your app sends messages to a session and shows what the agent does.
+An **agent** is a long-lived worker that you create once. It has a folder that says how it works, a sandbox to work in, and any number of conversations.
 
-```mermaid
-flowchart LR
-  tpl["Template<br/>(optional)"] -. "first files" .-> dir
-  you["You"] -->|"commit"| dir
-  subgraph agent["Agent, in its sandbox"]
-    dir["Directory<br/>instructions, skills, model,<br/>webhooks, schedules"]
-    dir --> s1["Session"]
-    dir --> s2["Session"]
-    s1 -->|"commit"| dir
-  end
-  app["Your app"] -->|"message"| s1
-  out["GitHub, Slack,<br/>a schedule"] -->|"inbox"| s2
-```
-
-How many agents and sessions you create, and for whom, is your decision. A common shape is one agent for each workspace of your application and one session for each thread a person opens in it; see [Build a workspace app](/guides/workspace-app).
+| Word | Meaning |
+| --- | --- |
+| [Agent](#agent) | A `.paddock` folder, a sandbox, a memory and its sessions |
+| [Sandbox](#sandbox) | The Linux machine that the agent works in |
+| [Session](#session) | One conversation with the agent |
+| [Inbox](#inbox) | The webhooks and schedules that wake the agent |
+| [Template](#template) | A folder that new agents start from |
+| [Harness](#harness) | The coding agent that runs a session, such as Claude Code |
+| [Project](#project) | What holds your agents, templates and providers |
 
 ## Agent
 
-An agent has an ID such as `agt_01h455vb4pex5vsknk084sn02q`, which you keep next to your own records. You can choose the ID yourself when you create the agent, so anything that depends on it can be computed first.
+An agent has an ID, such as `agt_01h455vb4pex5vsknk084sn02q`, and these parts:
 
-- **A directory.** `~/.paddock` in the sandbox holds everything the agent is made of, as files in git. `paddock.yaml` lists what is on: the model, the permission mode, skills, MCP servers, and inbox entries. See [The agent's directory](/guides/agent-directory).
-- **A sandbox.** A small Linux machine with a workspace, `/home/user/workspace`. Every session of the agent works in it, so a file one session writes, another reads.
-- **A memory.** `~/.paddock/memory` holds what the agent learned, as Markdown files. Every session reads and writes the same ones. See [Memory](/patterns/memory).
-- **Secrets.** Keys that you set for the agent and that no call returns. See [Secrets](/guides/secrets).
-- **Metadata.** A JSON object of your own. The harness never sees it.
+- **The `.paddock` folder**, `~/.paddock` in its sandbox. It is a git repository with the agent's instructions, skills, tools, webhooks and schedules. See [The .paddock folder](/guides/agent-directory).
+- **A memory.** Markdown files where the agent notes what it learns. Every session reads and writes them. See [Memory](/patterns/memory).
+- **Secrets.** Keys that you set for the agent. See [Secrets](/guides/secrets).
+- **Metadata.** A JSON object of your own. The agent never sees it.
 
-An agent is created from a [template](#template), or without one and then almost empty.
+How many agents you create is your decision. A common shape is one agent for each workspace of your product, and one session for each thread in it.
 
-## How an agent changes
+### How an agent changes
 
-A change is a commit to the agent's directory. Paddock checks it, and the last commit it accepted is the **live version**: what every session runs from its next turn on.
+A change is a commit to the `.paddock` folder, made by you or by the agent itself. Paddock checks it. The last commit that it accepted is the **live version**, which every session follows from its next turn.
 
-- **You change it** with a commit from your code. It works while the agent sleeps.
-- **The agent changes itself** when somebody asks it to work differently from now on, or when it finds a better way. It edits its files and runs `git commit`, and the output says whether the change is live.
-- **A bad change does no lasting harm.** A commit that fails a check changes nothing. A version that passes them and then does not start is taken back, and the agent goes on with the last one that worked. When the change was its own, it reads what went wrong. Every version is in the history, with who made it, and can be reverted.
-- **You keep the last word.** One switch, `selfEdit`, turns the agent's own changes off. Yours always work.
+A commit that fails a check changes nothing, and a version that does not start is taken back. You can turn the agent's own commits off. See [Self-improvement](/guides/self-improvement).
 
-See [The agent's directory](/guides/agent-directory).
+## Sandbox
 
-## What wakes an agent
+A **sandbox** is a Linux machine that belongs to one agent. The agent works in `/home/user/workspace`, and all its sessions share the files there. Your app can read those files, run commands and open terminals in the same place.
 
-An agent sleeps when it has nothing to do, and something wakes it:
+Paddock creates the sandbox when the agent first has work, puts it to sleep when there is none, and wakes it for the next message or event. Files stay while it sleeps. You choose where sandboxes run: E2B, InstaBox, or your own machine over SSH.
 
-- **A message** from your app or your backend, to one of its sessions.
-- **A webhook.** An **inbox entry** has an address. When GitHub, Slack or anything else posts to it, a small function in the agent's directory decides which session gets a message.
-- **A schedule.** The same kind of function, started by the clock.
-
-An event is stored before the function runs, so one that fails is not lost: it runs again once the function is fixed. See [Inbox](/guides/inbox).
-
-## Credentials and projects
-
-A **deployment credential** belongs to an identity, and carries no project. Every request names its project, and who the identity is and which projects and actions it may use is the deployment's **auth plugin**'s answer alone. On your own deployment, the default plugin accepts one deployment secret, which may use every project with every action; on the hosted service, a credential reaches either its whole organization or one project. Credentials are issued and revoked by the deployment, never through the SDKs. See [Authentication](/platform/authentication).
-
-A **project** holds templates, agents, model providers and sandbox providers, and nothing in one project refers to anything in another. A project is deleted only when it is empty: no agent that is not deleted, no template, no model provider and no sandbox provider. A delete never cascades. See [Projects and the auth plugin](/platform/projects-and-auth-plugin).
-
-A browser or an app never holds the deployment credential. Your backend mints short-lived **client tokens**, each for one agent or one session of it, with the grants it decides, and the client SDK asks for one per scope. See [Connect with client tokens](/frontend-sdk/client/connect).
-
-## The agent's sandbox
-
-Paddock manages the sandbox's whole life: it creates it when the agent first needs it, wakes it when there is work, puts it to sleep when there is none, and destroys it with the agent. No call wakes it or puts it to sleep. You read it on the agent, as the read-only `Agent.sandbox`:
-
-| Field | Meaning |
-| --- | --- |
-| `state` | `sleeping` (waking shows as `sleeping` too), `awake`, or `lost`, proven gone |
-| `provider` | The [sandbox provider](/guides/sandbox-providers) instance the current sandbox runs on |
-| `holds` | What keeps the awake sandbox awake now: `exec` (a running exec), `pty` (a terminal with a client attached), `activity` (the hold period after a file operation or terminal input or output), `commit` (a commit made in the sandbox that is on its way to the server, or a new version that Paddock [tries](/guides/agent-directory#a-version-that-does-not-start)) and `setup` (the running [setup script](/guides/agent-directory#the-setup-script)), or `null` when unknown or not awake |
-| `idleSleepSeconds` | The idle sleep in effect: the agent's own, else its provider's |
-
-Beside it the agent has what you set: `sandboxProvider`, the instance of its next sandbox, and `idleSleepSeconds`, its own idle sleep, or `null` for the provider's. You give them when you create the agent and change them with an update. `agent.watch()` pushes the agent each time its sandbox changes. A `lost` sandbox is replaced only when you call `recreateSandbox`. See [The sandbox](/guides/sandbox).
-
-## Sandbox lifecycle
-
-The sandbox sleeps when the agent has no work and wakes when work appears. Work is a queued message, an open turn, a running child thread, a running background task, or an inbox event that waits or runs. A session whose only open thing is a question waiting for a person is not work, so the sandbox may sleep while the person thinks.
-
-Each change is a marker in the agent's watch, with the type `agent.sandbox.` and its name. All but `woke` and `slept` are markers in every session's view too:
-
-| Change | When |
-| --- | --- |
-| `woke` | Work appears, you start a file operation, an exec or a terminal, or you commit a change to an inbox function; the marker names its `trigger`: `message`, `inbox`, `commit`, `file`, `exec`, `pty` (a terminal opened, attached or closed) or `fork` (the first wake of a forked agent) |
-| `slept` | No work and no hold for the agent's [idle sleep](/guides/sandbox-providers#idle-sleep), its own or its provider's; by default 10 minutes on E2B and InstaBox, never on SSH and the local provider. A sandbox that only an inbox event woke sleeps 30 to 60 seconds after the last event |
-| `lost` | The sandbox is proven gone |
-| `recreated` | You recreated a lost sandbox |
-| `rolled_back` | A wake found an older snapshot. What happened in the sandbox after it is gone: file changes, and what the agent remembers of the turns since, which the log still has. Each session is told so at the start of its next turn |
-| `rebooted` | The sandbox restarted every process, because its daemon hung or the wake was a cold boot |
-| `failed` | Paddock stopped trying to run the sandbox, with its `reason`: `refused`, the deployment refused to start or wake it (`message` gives its reason), or `daemon_hung`, a hung daemon exhausted its restarts or a restart needs an external change, so the sandbox was put to sleep. `message` explains which. Queued messages and inbox events wait, and the next message, event, commit to a function, file operation, exec or terminal tries again |
-
-On E2B and InstaBox, sleeping pauses the sandbox with its memory, so its processes carry on when it wakes; on SSH machines and the local server, files stay but every wake starts every process again. A lost sandbox is never replaced by itself: [recreate it](/server-sdk/agents/recreate-sandbox). The agent's directory comes back from the server. Its other files and its memory are gone, and each session starts a new conversation.
+On the local server there is no sandbox. The agent runs as you, in a home directory of its own on your machine. See [The sandbox](/guides/sandbox).
 
 ## Session
 
-A session is one harness conversation. You create it with `agent.sessions.create`, which may carry its first message, and an inbox function creates one when it sends to a name that is new. A session's harness is fixed for its life. When the create names none, it is the `harness` of `paddock.yaml`. Sessions of one agent may run different harnesses.
+A **session** is one conversation with an agent. An agent can have many at the same time. They share its folder, memory and files, and each has its own conversation: one session does not see what was said in another.
 
-A session has an optional working directory, an optional system prompt (fixed for its life and never returned), metadata, a config of its own if it should differ from its agent, and an **external id**, your own id of the session. An external id is unique among the agent's live sessions: use your thread's ID as it, and a create with that external id returns the session that already has it. So a create repeated with an external id and a message id always gives one session and one message. The agent and its functions call a session by the same name.
+You can give a session an **external ID**, your own name for it, such as the ID of a thread in your app. An agent has at most one session with a given external ID, so creating it again returns the one that exists.
 
-Every later message goes through `session.send`, which never creates a session. Whether a message steers the running turn or waits in the queue is Paddock's decision: one that arrives while the main thread's turn runs goes into that turn, and the harness takes it at its next step. A stop ends the running turn and cancels the messages still queued; a stop with a target stops one child thread or task. `cancelQueued` chooses explicitly whether a stop cancels the queued messages.
+| Word | Meaning |
+| --- | --- |
+| **Message** | What you send to a session. A message that arrives while the agent works goes into that work |
+| **Turn** | The agent's work from a message until it is done. It ends as `completed`, `stopped`, `failed` or `interrupted` |
+| **Thread** | One line of work in a session. Your messages go to the `main` thread. A subagent works in a child thread of its own |
+| **Task** | A background command that can outlive its turn |
+| **Question** | Something the agent asks a person in the middle of a turn. It waits for the answer, for hours if it has to |
 
-**What sessions share.** Instructions, skills, model, MCP servers, memory and files are the agent's, the same in every session. The conversation is the session's alone: one session does not see what was said in another. The agent hands something over by writing a file, or by sending the other session a message.
+A turn that a crash interrupts is continued once by itself. See [Agents and sessions](/guides/agents-and-sessions).
 
-## Thread, turn, and task
+### View and events
 
-- **Thread.** One line of work inside a session. The **main thread**, `main`, takes your messages. A subagent or a workflow the harness starts is a **child thread**, with the harness's own ID.
-- **Turn.** One stretch of work on one thread. It can include several CLI runs, each with several model messages. A main-thread turn's `origin` is `user` (it handles your messages), `harness` (the harness started it, for example after a background task ended, with the `triggers` that caused it), or `system` (only a [note of Paddock's own](/frontend-sdk/client/live-state#when-paddock-writes-to-the-agent) started it, for example to continue a turn that was interrupted). A turn ends `completed`, `stopped`, `failed` with an error type, or `interrupted` with a cause, and its end carries usage and cost.
-- **Task.** Background work outside any turn, such as a background shell or monitor, which can outlive the turn that started it.
+A **view** is a session ready to show: its turns with their messages, tool calls and questions. Your app watches the view and gets each change. Underneath is the **log**, where Paddock records every event of an agent in order. See [Views and events](/guides/streaming).
 
-A turn, thread or task the system ended without an end event is `killed`, with the reason; one Paddock cannot check right now, such as while the sandbox sleeps, is `unknown`, never `killed` without evidence.
+## Inbox
 
-A main-thread turn of origin `user` or `system` that the system interrupts, such as by a daemon restart, is continued once, automatically, by a turn of origin `system` whose message tells the agent what happened. A failed turn is never retried: the next step is yours.
+An **inbox entry** is a webhook or a schedule of an agent. It is a small function in the `.paddock` folder that reads what came in and decides which session gets a message. An event that the function ignores costs no model call.
 
-## The session view
-
-Paddock serves each session as a view: its threads, each thread's turns, each turn's items (inputs, text, reasoning, tool calls with their results, plans, questions, errors, compactions, and references to child threads and tasks), its tasks, the queue of inputs no turn has taken yet, and markers, the notices with a place on the timeline that belong to no turn, such as the sandbox being lost, a commit going live, or a session's config changing. The view leaves display choices to your app. One [model message](/guides/streaming#model-messages-and-blocks) can produce several items, such as text and two tool calls. Each streaming text and its final form are one item with one id.
-
-`session.get()` reads the session, `session.view()` reads its view now, `session.history()` pages older turns, and `session.watch()` pushes the current state and then every change, and resumes after a disconnect from an opaque cursor. Order is given by each object's `position`, which compares only within one session. See [Watch sessions and agents](/frontend-sdk/client/live-state).
-
-Each session also has a `summary`, the same in lists, reads and watches: whether the main thread runs, how many turns and queued inputs it has, its pending questions, its running background work, and when it was last active.
-
-A user message may carry files: Paddock writes them to `/home/user/workspace/.paddock/attachments/<messageId>/` before it queues the message, and the message's `attachments` list each one's name, path, media type, size and SHA-256, never the bytes; the item's `deliveries` say how the harness received each. See [Attachments](/guides/attachments).
-
-## Event
-
-Every stored event has a `seq`: its position in the agent's log, starting at 1, with no gaps. Live text and tool progress arrive as `message.partial` and `message.progress`, without a `seq`. The view combines both sources. The raw log is the server SDK's alone, for audits, exports and debugging: `agent.events` and `session.events` page it and follow it live; a client token never reads it. See [Events and streaming](/guides/streaming).
-
-Each stored event has the same envelope: `id`, `seq`, `type`, `agentId`, `sessionId`, `threadId`, `turnId`, `actor` (who caused it: a `user`, a `service`, an `external` sender, the `agent`, or the `system`), `cause`, `occurredAt`, `recordedAt`, and `data`. A message in the log has an ID (`msg_...`), a `kind`, such as `user.text`, `assistant.text` or `assistant.tool_call`, and the fields of its kind. Clients must accept event types, message kinds and tool names they do not know.
-
-An event of an inbox entry is something else: one request to its address, or one run of its schedule. It has a number in its entry, and the log records what became of it.
-
-## Configuration
-
-The **config** is what a session's harness runs with: the model, effort and speed, the permission mode, the tool rules, environment variables, MCP servers, marketplaces, plugins and skills, and how long a question waits. It is in `paddock.yaml`, so every session of the agent has it. A session can have a config of its own that covers the agent's for that session alone, for example another model that a person picked. The view shows each change. See [Configuration](/guides/configuration).
-
-## Questions
-
-Every harness can ask a person a question in the middle of a turn and wait for an answer. The question appears as an item of the view and in the session's `summary.pendingQuestions`, and anyone allowed to send to the session answers or dismisses it. See [Questions](/guides/questions).
+Paddock stores each event before the function runs. When the function has a bug, the event runs again after the fix. See [Webhooks and schedules](/guides/inbox).
 
 ## Template
 
-A template is a directory with a `paddock.yaml`, like an agent's own. You publish it with the CLI, and the server keeps it as numbered versions that never change. An agent created from one starts with a copy of its files, and from then on the copy is the agent's. When you publish a newer version, the agents that exist are told, and each decides whether and how to follow. See [Templates](/guides/templates).
+A **template** is a `.paddock` folder that you publish under a name, as numbered versions. An agent created from it starts with a copy of its files, and from then on the copy is the agent's own. You need one only when you create several agents of a kind. See [Templates](/guides/templates).
 
 ## Harness
 
-A harness runs the model and tools for a session. Choose a pinned, unmodified [Claude Code](/harnesses/claude-code), [Codex](/harnesses/codex), or [Pi](/harnesses/pi) CLI, or [Paddock Harness](/harnesses/native) (`native`). Native requires an explicit model and `bypass` permission mode. The framework maps each harness's reports to the same threads, turns, messages, and events, so your code handles them alike.
+A **harness** is the program that runs the model and its tools in a session. Paddock runs [Claude Code](/harnesses/claude-code), [Codex](/harnesses/codex) and [Pi](/harnesses/pi), unmodified. Every harness can use every [model](/guides/models) of your project.
 
-The harnesses differ in what they have. These differences are fixed for each harness, and the API does not report them: an application that adapts its interface to the harness, for example by hiding a subagents panel on Pi, branches on the session's `harness`.
+The harness of a session is fixed when you create it, and sessions of one agent can use different ones. Your code reads the same turns, messages and events from all of them. What they can do differs:
 
-| Capability | What it means | Claude Code (`claude-code`) | Codex (`codex`) | Pi (`pi`) | Native (`native`) |
-| --- | --- | --- | --- | --- | --- |
-| `deliverIntoRunningTurn` | A message sent while the main thread's turn runs goes into that turn | yes | yes | yes | yes |
-| `childThreads` | The harness starts child threads, such as subagents and workflows, and a stop can target one | yes | yes | no | yes |
-| `harnessTurns` | The harness starts main-thread turns by itself, of origin `harness` | yes | yes | no | yes |
-| `tasks` | The harness runs background tasks, and a stop can target one | yes | yes | no | yes |
+| | Claude Code | Codex | Pi | [Paddock Harness](/harnesses/native) |
+| --- | --- | --- | --- | --- |
+| Take a message into a running turn | Yes | Yes | Yes | Yes |
+| Subagents, as child threads | Yes | Yes | No | Yes |
+| Background tasks | Yes | Yes | No | Yes |
+| Start a turn by itself, such as when a task ends | Yes | Yes | No | Yes |
+
+## Project
+
+A **project** holds agents, templates, model providers and sandbox providers. Nothing in one project can use anything in another. The local server has one project.
+
+Your backend calls Paddock with a **deployment credential**, which must stay on your servers. A browser gets a short-lived **client token** from your backend, for the agents or the session that you choose. See [Authentication](/platform/authentication).

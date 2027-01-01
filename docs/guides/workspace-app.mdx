@@ -1,103 +1,107 @@
 ---
 title: "Build a workspace app"
-description: "Put a coding-workspace UI in front of Paddock: one workspace is one agent, one thread is one session, the browser watches views with client tokens, sends are idempotent, and reconnects lose nothing."
+description: "Put the pieces together into a coding workspace: a list of conversations, live chats, files and a terminal."
 ---
 
-A coding-workspace app shows a person a workspace with several threads: a sidebar of conversations, each with a "working" dot and a "needs you" badge, a chat per thread, and the workspace itself with its files, diff, and terminal. This page maps that app onto Paddock and shows the parts in order.
+A workspace app gives each project an agent, and each conversation a session. It shows a list of conversations, a chat, and the files and terminal of the workspace. This page shows how the parts map to Paddock and where each is described.
 
-## The mapping
+## What maps to what
 
-| Your app | Paddock |
+| In your app | In Paddock |
 | --- | --- |
-| A workspace | One agent. Its sandbox is the workspace's machine, shared by every thread |
-| A thread | One session, created with your thread's ID as its external id. Each thread may run its own harness |
-| The thread's messages and activity | The session's view, pushed by `session.watch()` |
-| The sidebar | `client.agent(agentId).sessions.follow()`: the agent's session list, kept current by the agent's session watch, each session with its `summary`: `running` and `pendingQuestions` |
-| The editor, diff, and terminal | Files, exec, terminals, and file watch on the agent |
-| Who did what | Each input's `actor`: your backend names the `author`, and a token records its own author |
+| A workspace | One agent, with one sandbox that all its conversations share |
+| A conversation | One session, with your conversation's ID as its `externalId` |
+| The list of conversations | `agent.sessions.follow()` |
+| The chat | `session.watch()` |
+| The "working" and "needs you" badges | `summary.running` and `summary.pendingQuestions` of each session |
+| The file tree, editor and terminal | `agent.files` and `agent.terminals` |
+| Who wrote a message | The `author` of the client token |
 
-Keep your workspace and thread records in your own database, with the agent ID beside the workspace. You may pass your own agent ID when you create the agent, so the record and the agent are written in either order.
+Store the agent ID beside the workspace in your own database.
 
 ## The backend
 
-The backend holds the deployment credential. It creates the workspace's agent, and serves the route the browser's `token(scope)` callback calls: it decides the grants, mints a short-lived [client token](/platform/authentication#client-tokens) recorded as that person, and answers `403` without it when one of the token's `agents` is not a workspace of theirs.
+The backend creates the agents and hands out [client tokens](/platform/authentication#client-tokens). It is the only part with the deployment credential.
 
 ```ts server.ts
-import { Paddock, newAgentId, type TokenScope } from "@paddockai/server";
+import { Paddock, type TokenScope } from "@paddockai/server";
 
-declare function workspacesOf(user: { id: string }): Promise<string[]>;
+declare function agentsOf(user: { id: string }): Promise<string[]>;
 
-const paddock = new Paddock();
+const project = new Paddock().project(process.env.PADDOCK_PROJECT!);
 
-export async function createWorkspace(projectId: string, workspaceId: string): Promise<string> {
-  const agent = await paddock.project(projectId).agents.create({
-    id: newAgentId(),
-    template: "code-maintainer",
-    metadata: { workspaceId },
-  });
+export async function createWorkspace(workspaceId: string): Promise<string> {
+  const agent = await project.agents.create(
+    { template: "code-maintainer", metadata: { workspaceId } },
+    { idempotencyKey: `workspace-${workspaceId}` },
+  );
   return agent.id;
 }
 
-export async function browserToken(
-  projectId: string,
-  scope: TokenScope,
-  user: { id: string; name: string },
-): Promise<Response> {
-  const request = { ttlSeconds: 900, author: { id: user.id, name: user.name } };
-  const token = await paddock.project(projectId).tokens.create(
+export async function clientToken(scope: TokenScope, user: { id: string; name: string }): Promise<Response> {
+  const token = await project.tokens.create(
     "sessionId" in scope
-      ? { ...request, session: scope.sessionId, grants: ["sessions:manage"] }
-      : { ...request, agents: scope.agentIds, grants: ["sessions:manage", "files:read", "files:write", "terminal"] },
+      ? { session: scope.sessionId, grants: ["sessions:manage"], author: user }
+      : {
+          agents: scope.agentIds,
+          grants: ["sessions:manage", "files:read", "files:write", "terminal"],
+          author: user,
+        },
   );
-  const mine = await workspacesOf(user);
+  const mine = await agentsOf(user);
   if (!token.agents.every((id) => mine.includes(id))) return new Response("forbidden", { status: 403 });
   return Response.json(token);
 }
 ```
 
-## The first message of a thread
+The idempotency key makes a repeated create return the same agent. [Connect with client tokens](/frontend-sdk/client/connect) explains the token route.
 
-When a person writes the first message of a new thread, the browser creates the session with the thread's ID as its external id and the message in the same request, so there is no state in which the thread exists without its session. The message id is derived from your own message record, so the UI shows the message at once under that id, and the item `watch` pushes with the same id replaces it.
+## The conversations
 
-```ts thread.ts
-import { PaddockClient, messageIdFrom, type ClientToken, type TokenScope } from "@paddockai/client";
+The browser creates a session with the first message, and follows the list. Both calls are safe to repeat:
+
+```ts conversations.ts
+import { PaddockClient, messageIdFrom, type ClientToken, type Session, type TokenScope } from "@paddockai/client";
 
 declare function fetchToken(scope: TokenScope): Promise<ClientToken>;
+declare function showList(sessions: readonly Session[]): void;
 
 const client = new PaddockClient({ baseUrl: "https://paddock.example.com", token: fetchToken });
 
-export async function startThread(agentId: string, threadId: string, postId: string, text: string) {
-  const { session, messageId } = await client.agent(agentId).sessions.create({
-    externalId: threadId,
-    harness: "claude-code",
+export async function start(agentId: string, conversationId: string, postId: string, text: string) {
+  const { session } = await client.agent(agentId).sessions.create({
+    externalId: conversationId,
     message: { messageId: messageIdFrom(postId), text },
   });
-  return { sessionId: session.id, messageId };
+  return session.id;
 }
 
-export async function reply(sessionId: string, postId: string, text: string) {
-  return await client.session(sessionId).send({ text, messageId: messageIdFrom(postId) });
+export async function followList(agentId: string) {
+  const list = client.agent(agentId).sessions.follow({ order: "lastActivityAt" });
+  for await (const update of list) {
+    if (update.kind === "list") showList(update.sessions);
+  }
 }
 ```
 
-Both are safe to repeat, at any time and from any process: the external id finds the session and the message id finds the message, so there is one session and one message, and the harness gets the message once. A message sent while the thread's turn runs goes into that turn; whether it steers or waits is Paddock's decision, and the message's item says which.
+`messageIdFrom` makes the message ID from your own record's ID, so a retry from another tab or after a reload never sends twice.
 
-## The sidebar
+In React, use [`useSessions`](/frontend-sdk/react/sessions-and-tasks) for the list and [`useComposer`](/frontend-sdk/react/composer) for the first message.
 
-The sidebar is `client.agent(agentId).sessions.follow({ order: "lastActivityAt" })`: it gives the workspace agent's newest sessions as one list, and the whole list again after each change, each session with its `summary.running` dot and its `summary.pendingQuestions` badge. `agent.watch()` carries the sandbox state. One connection serves every thread of the workspace, and nothing is polled. A sidebar of several workspaces follows each workspace agent's list and shows them together.
+## The chat
 
-## A thread's view
+Show the conversation from [`session.watch()`](/frontend-sdk/client/live-state), or with the [React hooks](/frontend-sdk/react/conversation). Put [pending questions](/guides/questions) above the message box, where they are easy to see.
 
-A thread opens with `session.watch()`: its first frame is the snapshot of the latest turns, and every change follows. Older turns load as the person scrolls, with `session.history({ cursor })`, whole turns at a time. The conversation, its turns, streaming text, plans, subagents, background tasks, and question cards are objects of the view; your code shows them in `position` order and folds nothing. See [Watch sessions and agents](/frontend-sdk/client/live-state). A question card is a `session.question.asked` item, answered with `session.answer`; see [Questions](/guides/questions).
+Paddock decides whether a message goes into the running turn or waits for the next one. The message's item in the view says which.
 
-## Reconnecting
+## Files, diff and terminal
 
-The client SDK reconnects a watch by itself, from the last cursor it received, and with a new token when the old one expires, so a token refresh never reloads a thread. To resume after the tab is closed and reopened, store `watch.cursor` and pass it as `since`.
+- **Editor and file tree.** List and read files with the [client SDK](/frontend-sdk/client/files). Follow a file watch, and list again on each `resync`.
+- **Diff.** The client SDK cannot run commands. Run `git diff` from your backend with [exec](/guides/sandbox#exec).
+- **Terminal.** Open a [terminal](/frontend-sdk/client/files#terminals) with the ID of the tab that shows it. A tab that reloads attaches again and gets the recent output back.
 
-## The workspace
+The agent sees what a person changes the next time it looks. Send a message when it should know at once.
 
-The editor lists and reads files and keeps its tree fresh with a [file watch](/guides/sandbox#file-watch), listing again on each `resync`. The diff view runs `git status --porcelain=v2` and `git diff` with [exec](/guides/sandbox#exec), through your backend: the client SDK has no exec. The terminal panel is a [terminal](/guides/sandbox#terminals) whose ID is the terminal tab's ID, so a tab that reloads attaches again and redraws from the scrollback. Everything the person changes there, the agent sees the next time it looks; send it a message when it should know.
+## What you build yourself
 
-## What Paddock leaves to you
-
-Paddock gives you the views, the facts, and the primitives, and no user interface. Labels, drafts, timers, grouping, and how each tool call looks are yours to shape, and so is anything you can do with exec, files, or your own storage, such as search, moving files, or filtering threads by your own metadata.
+Paddock has no users, labels or layout: those are your app's. So are searching, renaming and grouping conversations, which you can keep in your database or in the session's [metadata](/guides/agents-and-sessions#metadata).

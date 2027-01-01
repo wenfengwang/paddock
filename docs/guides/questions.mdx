@@ -1,40 +1,17 @@
 ---
 title: "Questions"
-description: "When a harness asks a person a question mid-turn, show it from the session's summary.pendingQuestions, answer or dismiss it once, and let the sandbox sleep while the person thinks."
+description: "Show the questions an agent asks in the middle of a turn, and answer or dismiss them from your app."
 ---
 
-Claude Code and Codex can stop in the middle of a turn to ask the user a question, such as Claude Code's `AskUserQuestion`, and wait for the answer. Pi and Native do the same through built-in tools. Paddock carries the question to a person through your application and carries the answer back, and the turn goes on.
+An agent can stop in the middle of a turn to ask a person something, such as which database to use. It waits for the answer, then the turn goes on. This works with every harness: Claude Code and Codex ask with their own tool, and Paddock gives Pi and Native one.
 
-These are questions only. A harness's permission requests are never put to a person: the [permission mode](/guides/permission-modes) decides them. Approvals of your own actions are not part of the question API: the agent asks for one in a [request to an API of yours](/guides/inbox#send-something-out), and your answer comes back as a message.
+A request can hold several questions, which are answered together.
 
-## What a question looks like
+## Answer a question
 
-One request holds one or more questions, answered together. The daemon appends `session.question.asked`, whose event ID is the request's ID, and the request stays pending until it is answered or its turn ends. Each question has:
+The open requests of a session are in `summary.pendingQuestions`, in the order asked. This example picks the first option of every question:
 
-| Field | Meaning |
-| --- | --- |
-| `id` | The question's ID within the request |
-| `header` | A short label, or `null` |
-| `prompt` | The question |
-| `options` | `{ id, label, description }` choices |
-| `multiSelect` | Several options may be chosen |
-| `freeText` | A typed answer is allowed |
-
-## See a pending request
-
-A request is a `session.question.asked` item of its turn in the session's view, with its questions in `data` and its `state`: `pending`, `answered`, `dismissed`, `timed_out`, or `closed` when its turn ended or its session was deleted first. The session's `summary.pendingQuestions` lists the pending ones in the order asked, each as `{ id, threadId, turnId, questions }`, so a list of sessions shows and answers them without opening each. `session.watch()` pushes the item at each change, and the agent's session watch the session's new summary. Nothing about a request lives only in one connection, so a second browser, or a client that reconnects, sees exactly what the first one did.
-
-## Answer or dismiss
-
-`POST /sessions/{sessionId}/questions/{questionId}/answer` does both:
-
-- **Answer** with `{ answers: { <question id>: { optionIds, text } } }`. Every key must be a question of the request, every option ID one of its options, several only when `multiSelect`, and `text` only when `freeText`; a question left out gets the empty answer. An invalid answer is `400 invalid_request` and writes nothing.
-- **Dismiss** with `{ dismiss: true }` when the person closes the request without answering. Every question gets the empty answer, no option and no text, and the log records that the person dismissed the request rather than answered it. `dismiss` with `answers` is `400`.
-
-Either way the call returns a receipt, `{ messageId, sessionId }`, and the request's item gets its `answer`: the `answers`, the `actor` who gave them, and `at`, when. Paddock then wakes the sandbox if it sleeps and passes the answers to the harness.
-
-<CodeGroup>
-```ts TypeScript
+```ts answer.ts
 import { Paddock, type QuestionAnswer } from "@paddockai/server";
 
 const paddock = new Paddock();
@@ -43,63 +20,47 @@ const { summary } = await session.get();
 
 for (const request of summary.pendingQuestions) {
   const answers: Record<string, QuestionAnswer> = {};
-  for (const q of request.questions) {
-    const first = q.options[0];
-    answers[q.id] = { optionIds: first ? [first.id] : [] };
+  for (const question of request.questions) {
+    console.log(question.prompt, question.options.map((option) => option.label));
+    answers[question.id] = { optionIds: question.options.slice(0, 1).map((option) => option.id) };
   }
-  const receipt = await session.answer(request.id, { answers }, { author: { id: "u_7", name: "Ada" } });
-  console.log(receipt.messageId);
+  await session.answer(request.id, { answers }, { author: { id: "u_7", name: "Ada" } });
 }
 ```
 
-```go Go
-package main
+To close a request without an answer, dismiss it: `session.answer(request.id, { dismiss: true })`. Every question then gets an empty answer, and the turn goes on.
 
-import (
-	"context"
-	"fmt"
-	"log"
+Each question has:
 
-	"go.paddockai.dev/paddock"
-)
+| Field | Meaning |
+| --- | --- |
+| `id` | The key of its answer |
+| `header` | A short label, or `null` |
+| `prompt` | The question |
+| `options` | The choices, each `{ id, label, description }`. Empty when only text is expected |
+| `multiSelect` | Whether several options may be chosen |
+| `freeText` | Whether a typed answer is allowed, as `text` in the answer |
 
-func main() {
-	ctx := context.Background()
-	client, err := paddock.NewClient(paddock.Options{})
-	if err != nil {
-		log.Fatal(err)
-	}
-	answered, err := client.Session("ses_01h455vb4pex5vsknk084sn02q").Answer(ctx, "evt_01h455vb4pex5vsknk084sn02q", paddock.AnswerRequest{Dismiss: paddock.Ptr(true)})
-	if err != nil {
-		log.Fatal(err)
-	}
-	fmt.Println(answered.MessageID)
-}
-```
-</CodeGroup>
+A question you leave out of `answers` gets an empty answer.
 
-The answer returns a receipt, `{ messageId, sessionId }`: Paddock has recorded the answer, and the question's new state, `answered` or `dismissed`, arrives on `session.watch()`. Like a send, an answer carries a message id, minted once per call unless you pass `messageId`; repeating an answer with the same message id writes nothing and returns the same receipt, even after the request is no longer pending.
+## Show questions in your app
 
-The CLI does the same with `paddock questions answer SESSION QUESTION --answers ANSWERS` and `paddock questions dismiss SESSION QUESTION`, each with an optional `--message-id`.
+`session.watch()` and the live session list bring each new request as it is asked, so you need no polling. In the conversation, a request is an item of type `session.question.asked`. Its `state` is `pending`, `answered`, `dismissed`, `timed_out`, or `closed` when its turn ended first.
 
-## One answer
+Use `summary.pendingQuestions` for a "needs you" badge in a list of sessions. It also holds questions that subagents ask. In React, [`useQuestionForm`](/frontend-sdk/react/questions-and-usage) gives you the form's state.
 
-A request is answered once. When it is no longer pending, the route answers `409 conflict(question_not_pending)` and writes nothing. That is the case when it was answered by anyone, dismissed, or timed out, and when its turn ended first: a stop or any other end of the turn ends the request. Of two clients answering at once, exactly one wins. A question ID that is not a request of the session is `404 not_found`.
+A browser needs a [client token](/frontend-sdk/client/connect#grants) with the `sessions:send` grant to answer.
 
-Answers arrive only through this route, never as a message. A business system that answers from a webhook calls the route from its backend.
+## What to expect
 
-## Who may answer
+- **One answer counts.** When two people answer at once, one wins. The other gets `409 conflict` with reason `question_not_pending`, as does an answer after the turn ended.
+- **A person can take hours.** The sandbox may sleep while a question is open. The answer wakes it, and the turn goes on.
+- **A question expires.** After 24 hours the agent goes on with an empty answer. Set `askUserTimeout`, in seconds, in the [config](/guides/configuration) to change that.
+- **A lost turn closes its question.** If the sandbox restarts while it waits, the request becomes `closed`, and Paddock continues the turn once.
 
-A deployment credential, or a [client token](/platform/authentication#client-tokens) with the `sessions:send` or `sessions:manage` grant whose scope holds the session. A token's answer is recorded with its author as the actor; a deployment credential's with its identity, or with the author its `Paddock-Author` header names.
+Permission requests of a harness are never asked as questions: the [permission mode](/guides/permission-modes) decides them.
 
-## The timeout
+## Related pages
 
-A request waits at most the session's `askUserTimeout`, in seconds: the value of its [config](/guides/configuration), its own or its agent's, or 24 hours when neither sets one. When it expires, Paddock appends `session.question.answered` with `by: timeout`, the empty answer for every question, and wakes the sandbox. Your client sees it like any other answer.
-
-## The sandbox while a person thinks
-
-A person may take hours. While the only open thing in a session is a pending request, the session is not work, and the sandbox may sleep. Reading the session then gives `summary.running: true` and the request in `summary.pendingQuestions`, and the `live` of `session.view()` still holds the facts the harness last reported; the answer wakes the sandbox and the harness, which was paused with it, takes the answer. If the sandbox instead cold-booted, or woke from an older snapshot, the turn ended `interrupted` with cause `cold_boot`, the request is `closed` and gone from `summary.pendingQuestions`, and the turn is continued once, automatically.
-
-## SDK pages
-
-- [Answer a question](/server-sdk/questions/answer)
+- [Answer a question](/server-sdk/questions/answer) in the server SDK, with Go
+- [Send, stop, and answer](/frontend-sdk/client/send-and-stop) in the client SDK

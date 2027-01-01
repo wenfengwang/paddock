@@ -1,29 +1,28 @@
 ---
-title: "Agent memory"
-description: "How an agent remembers across its sessions: the memory directory they share, what to say about it in the instructions, how the agent keeps it tidy, and how your application shows and edits it."
+title: "Memory"
+description: "How an agent remembers across its sessions, how to tell it what to keep, and how your app shows and edits it."
 ---
 
-An agent that works for someone over weeks should remember what matters: preferences, decisions, the state of ongoing work. Every agent has a directory for it, `~/.paddock/memory/`, which is `/home/user/.paddock/memory/` in its sandbox. All its sessions share it, and it stays when the sandbox sleeps. There is nothing to turn on.
+An agent notes what it learns in `~/.paddock/memory/`, as Markdown files. All its sessions share them, so what one session learns, every later session knows. There is nothing to turn on, and it works the same on every harness.
 
 ## How it works
 
-- **Every session begins with the index.** When Paddock opens a session's harness, it puts `memory/MEMORY.md` behind the instructions, at most its first 32 KiB, cut back to the last full line; Claude Code loads the index itself. So the model knows what it remembers before it reads a file. `MEMORY.md` is therefore an index: one line for each file.
-- **The agent writes while it works.** A file counts as soon as it is written. There is no commit.
-- **All harnesses use the same directory.** Claude Code keeps its own memory there, too. Codex's own memory is off, and Pi and Paddock Harness have none. So what one session notes, every other has.
-- **A session that is open keeps the index it began with** until its harness opens again, for example after half an hour in which nothing went on in the session, after a sleep on a provider that ends the processes, or after a restart. It reads the files themselves whenever it wants.
-- **Memory is not in git**, and only in the sandbox. It has no history, and it is gone when the sandbox is lost.
+- **Every session starts with the index.** `memory/MEMORY.md` is put into the session's instructions, up to its first 32 KiB. It should have one line for each file, and the agent opens the files that it needs.
+- **Writing is enough.** A file counts as soon as it is saved. There is no commit.
+- **A running session keeps the index that it started with**, until its harness starts again. It can read the files themselves at any time.
+- **Memory is only in the sandbox.** It stays when the sandbox sleeps. It has no history, and it is gone if the sandbox is lost.
 
-What an agent knows can go to three places. The instructions can say so:
+An agent keeps different things in different places:
 
 | What | Where |
 | --- | --- |
-| How to behave, from now on and in every session | `AGENTS.md`, with a commit |
-| How a task is done, step by step | A skill, with a commit |
-| What it learned: about a person, a project, a decision | `memory/` |
+| How to behave, always | `AGENTS.md`, with a commit |
+| The steps of a task | A [skill](/guides/tools#skills), with a commit |
+| What it learned about a person, a project or a decision | `memory/` |
 
-## Say what is worth remembering
+## Say what to remember
 
-The agent knows from the start that the directory is there. What belongs in it is yours to decide, in the instructions:
+The agent knows that the directory is there. Say in its instructions what belongs in it:
 
 ```markdown AGENTS.md
 ## Memory
@@ -36,7 +35,7 @@ Never write a password or a key there.
 
 ## Keep it tidy
 
-Memory goes stale when nobody tidies it. Give the agent a regular moment, with a [schedule](/guides/inbox#add-a-schedule) and a session of its own:
+Notes go stale. Give the agent a regular time to clean up, with a [schedule](/guides/inbox#schedules) and a session of its own:
 
 ```ts inbox/memory.ts
 import { schedule } from "@paddockai/primitives/sources";
@@ -51,10 +50,53 @@ export default schedule(
 );
 ```
 
-The function runs first, so it can also look at the files' dates and send nothing on a day when none changed.
+## Show and edit it in your app
 
-## Show and edit it in your application
+Your app reads and writes the same files with the [files API](/guides/files), under `/home/user/.paddock/memory`:
 
-Your application reads and writes the same files with the [files API](/guides/files) at their absolute path: list `/home/user/.paddock/memory`, read a file to show it, and write it when the person edits it. A [file watch](/guides/sandbox#file-watch) on the directory keeps the view fresh while the agent works. When the person changes or removes something that matters now, send the agent a message that says so, because no event tells it.
+<CodeGroup>
+```ts TypeScript
+import { Paddock } from "@paddockai/server";
 
-To let the person undo a change, copy each version to your own storage, or run `git init` in the memory directory and commit there after each change with [exec](/guides/sandbox#exec).
+const paddock = new Paddock();
+const { files } = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
+
+for await (const entry of files.list({ path: "/home/user/.paddock/memory", recursive: true })) {
+  console.log(entry.path, entry.modifiedAt);
+}
+await files.write("/home/user/.paddock/memory/preferences.md", "- Ada wants short answers.\n");
+```
+
+```go Go
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"strings"
+
+	"go.paddockai.dev/paddock"
+)
+
+func main() {
+	ctx := context.Background()
+	client, err := paddock.NewClient(paddock.Options{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	files := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Files
+	for entry, err := range files.List(ctx, paddock.FileListOptions{Path: "/home/user/.paddock/memory", Recursive: true}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(entry.Path, entry.ModifiedAt)
+	}
+	if _, err := files.Write(ctx, "/home/user/.paddock/memory/preferences.md", strings.NewReader("- Ada wants short answers.\n")); err != nil {
+		log.Fatal(err)
+	}
+}
+```
+</CodeGroup>
+
+When a person changes something that matters right now, also send the session a message, because nothing tells the agent that a file changed. A [file watch](/guides/sandbox#file-watch) keeps your app's view fresh while the agent writes.

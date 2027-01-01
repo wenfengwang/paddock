@@ -1,205 +1,141 @@
 ---
 title: "Quickstart"
-description: "Run Paddock on your machine, define an agent in a file, put it to work with one command, and follow it live. Then do the same in code."
+description: "Install Paddock on your machine, create an agent, give it work from your code, and have it change how it works."
 ---
 
-In a few minutes you will start Paddock on your machine, create an agent from a template file, send it a message, and watch it write and run a script, live, in your terminal. Each step is one command.
+At the end of this page you have an agent that runs on your machine, takes work from a small program, and has changed its own instructions.
 
-You need Node.js 22.19 or later with npm, Git 2.38 or later, and an Anthropic API key for the agent's model. There is no Docker, no sandbox account, and no tunnel: the local server runs everything on your machine.
+You need macOS or Linux, Node.js 22.19 or later, Git 2.38 or later, `jq`, and an Anthropic API key in `ANTHROPIC_API_KEY`.
+
+<Warning>
+The local server has no sandbox. Agents run as you, on your machine, and can use what you are logged in to. To isolate them, add a [sandbox provider](/guides/sandbox-providers).
+</Warning>
+
+## Create an agent
 
 <Steps>
-  <Step title="Get the CLI">
-    Install the CLI with `paddockd`, the daemon the local server runs beside each agent, then clone the repository:
+  <Step title="Install and start Paddock">
+    One command runs the whole server, with no Docker and no account:
 
     ```bash
     curl -fsSL https://paddockai.dev/install | sh
-    git clone https://github.com/wenfengwang/paddock && cd paddock
+    paddock server start
     ```
 
-    Run the commands below from the repository's directory.
-  </Step>
+    The first start downloads PostgreSQL and the Claude Code, Codex and Pi command-line tools into `~/.paddock`. Then it prints where everything is:
 
-  <Step title="Start a server">
-    Start Paddock. The first start writes the server's configuration file, `~/.paddock/paddock-server.yaml`:
-
-    ```bash
-    $ paddock server start
+    ```text
     PostgreSQL  17.6 on 127.0.0.1:15432, data in /Users/ada/.paddock/postgres/data
     Harnesses   claude 2.1.352, codex 0.179.0, pi 1.6.1 in /Users/ada/.paddock/harnesses
-    warning: no deployment model is bound, so agents can only use the models of project providers: configure models.catalog and models.providers in /Users/ada/.paddock/paddock-server.yaml and run paddock server restart, or add one to a project with paddock model-providers create, effective at once
+    warning: no deployment model is bound, so agents can only use the models of project providers: …
     Paddock is running at http://127.0.0.1:8080 (local mode: agents run on this machine, not in sandboxes)
     Config:  /Users/ada/.paddock/paddock-server.yaml
-    Deployment secret: k3Jx9vQ2…
-      generated now; give it to a server SDK as its credential. It is keys.deployment_secret in /Users/ada/.paddock/paddock-server.yaml
+    Deployment secret: …
     Credential: the deployment secret, saved with the base URL to /Users/ada/.config/paddock/server/credentials
     Agents:  /Users/ada/.paddock/agents
     Logs:    /Users/ada/.paddock/logs/server.log
     ```
 
-    Give it your Anthropic key: in `~/.paddock/paddock-server.yaml`, uncomment `models.providers`, fill in your key and add `provider: anthropic` to the existing `claude-sonnet-5-5` entry in `models.catalog`. Keep the other facts. Add `base_url` if you use a different vendor of the Anthropic Messages API. The relevant settings look like this:
-
-    ```yaml
-    models:
-      public_url: http://127.0.0.1:8080/models
-      providers:
-        - { name: anthropic, kind: anthropic, api_key: sk-ant-... }
-      catalog:
-        claude-sonnet-5-5: {provider: anthropic, context_window: 1000000, max_output_tokens: 128000, efforts: [low, medium, high, xhigh, max], default_effort: high, speeds: [standard]}
-    ```
-
-    ```bash
-    $ paddock server restart --yes
-    ```
-
-    The first start downloads PostgreSQL and installs the pinned Claude Code, Codex, and Pi CLIs under `~/.paddock`. Your model key stays in the server and never reaches an agent. Agents run as you, on this machine, with no sandbox around them: they can use your login keychain and the git credential helper that uses it, your SSH agent, and the command-line tools you are logged in to. Do not run an agent you do not trust on the local server. See [Local server](/platform/cli#local-server).
-
-    The local server listens on `127.0.0.1` only and, like the hosted API, requires a credential, its deployment secret. `server start` saves its URL and secret apart from any `paddock auth login`, and the CLI uses them with `--local`. Starting again reports the running server. See [Local server](/platform/cli#local-server).
+    The warning says that there is no model yet. The next step adds one.
   </Step>
 
-  <Step title="Define an agent">
-    A template is a directory with a `paddock.yaml`: the harness, the model, and the files an agent begins with. The repository's `examples/hello` is a Claude Code agent that writes and runs small scripts; its instructions are `AGENTS.md`:
-
-    ```yaml examples/hello/paddock.yaml
-    name: hello
-    description: Writes and runs one small script per request
-    harness: claude-code
-    instructions: AGENTS.md
-    config:
-      model: claude-sonnet-5-5
-    ```
-
-    Only `name` and `harness` are required, and only what the file lists takes effect. `paddock init DIR` writes a template of your own to start from; see [Templates](/guides/templates).
-
+  <Step title="Add your model key">
     ```bash
-    $ paddock templates create ./examples/hello --local
-    created hello@1 (2 files)
+    paddock model-providers create anthropic --local \
+      --kind anthropic --models claude-sonnet-5-5 --api-key-env ANTHROPIC_API_KEY
     ```
+
+    Paddock checks the key with Anthropic before it stores it. The key stays in the server and is never given to an agent. `--local` makes a command use the server on your machine.
   </Step>
 
-  <Step title="Run it">
-    Create an agent from the template. It starts with a copy of the template's files. On this machine it lives under `~/.paddock/agents`, from the first time it has work:
+  <Step title="Create the agent">
+    Create it from the [basic template](https://github.com/wenfengwang/paddock/tree/main/examples/basic), a Claude Code agent with a few lines of instructions:
 
     ```bash
-    $ paddock agents create --template hello --local
+    paddock agents create --local \
+      --url https://github.com/wenfengwang/paddock/tree/main/examples/basic
+    ```
+
+    ```text
     id:                agt_01h455vb4pex5vsknk084sn02q
-    template:          hello@1
-    commit:            2f541892824c1c79c522ea4087edd90bd61cbae6
+    template:          basic@1
+    commit:            dc096ae5b84a6431d36190e53d035b35e16cd1da
     self edit:         true
     sandbox:           sleeping
     sandbox provider:  local
     idle sleep:        0s (the instance's)
     metadata:          {}
-    created:           2026-11-22 09:15:41 +01:00
-    ```
-  </Step>
-
-  <Step title="Watch it work">
-    Send it a message. The command creates a session, queues the message in it, and prints the session:
-
-    ```bash
-    $ paddock sessions create agt_01h455vb4pex5vsknk084sn02q --message "Write and run a hello script" --local
-    id:           ses_01jd7b4m2c9x8v7b6n5m4k3j2h
-    agent:        agt_01h455vb4pex5vsknk084sn02q
-    external id:  -
-    harness:      claude-code
-    cwd:          -
-    deleted:      no
-    model:        claude-sonnet-5-5
-    metadata:     {}
-    created:      2026-11-22 09:16:02 +01:00
-    created:  yes
-    queued:   msg_01jd7b4m2c9x8v7b6n5m4k3j2g
+    created:           2027-01-01 09:15:41 +01:00
     ```
 
-    Then follow the session's view, the conversation as an app shows it: each turn, and in it your message, the agent's tool calls and its answer, each printed again as it changes:
-
-    ```bash
-    $ paddock sessions watch ses_01jd7b4m2c9x8v7b6n5m4k3j2h --local
-    [connecting]
-    [open]
-    turn 1 trn_01jd7b4n0q3w5e7r9t1y3u5i7o  [running] user
-      > Write and run a hello script  [accepted]
-    cursor djEAc2VzXzAxamQ3YjRtMmM5eDh2N2I2bjVtNGszajJoADY
-    synced djEAc2VzXzAxamQ3YjRtMmM5eDh2N2I2bjVtNGszajJoADY
-      tool shell  [running]
-      tool shell  [done]
-      I wrote hello.py in the workspace and ran it ...  [streaming]
-      I wrote hello.py in the workspace and ran it. It printed "Hello, world!"  [complete]
-    session ses_01jd7b4m2c9x8v7b6n5m4k3j2h updated
-    thread main main  [idle]
-    turn 1 trn_01jd7b4n0q3w5e7r9t1y3u5i7o  [completed]
-    ```
-
-    The watch prints the view it starts from, then each change, until Ctrl-C. Stopped and started again with `--since` and the last cursor it printed, it goes on from there.
-  </Step>
-
-  <Step title="Do the same in code">
-    Everything after the template is one call of a server SDK. Point it at the local server with `export PADDOCK_BASE_URL=http://127.0.0.1:8080`, `export PADDOCK_CREDENTIAL=$(jq -r .credential ~/.config/paddock/server/credentials)`, and `export PADDOCK_PROJECT=$(jq -r .project ~/.config/paddock/server/credentials)` before you run it:
-
-    <CodeGroup>
-    ```ts TypeScript
-    import { Paddock } from "@paddockai/server";
-
-    const paddock = new Paddock();
-    const project = paddock.project(process.env.PADDOCK_PROJECT ?? "");
-    const agent = await project.agents.create({ template: "hello" });
-    const { session } = await paddock.agent(agent.id).sessions.create({
-      message: { text: "Write and run a hello script" },
-    });
-    console.log("agent", agent.id, "session", session.id);
-    ```
-
-    ```go Go
-    package main
-
-    import (
-    	"context"
-    	"fmt"
-    	"log"
-    	"os"
-
-    	"go.paddockai.dev/paddock"
-    )
-
-    func main() {
-    	ctx := context.Background()
-    	client, err := paddock.NewClient(paddock.Options{})
-    	if err != nil {
-    		log.Fatal(err)
-    	}
-    	if err := run(ctx, client); err != nil {
-    		log.Fatal(err)
-    	}
-    }
-
-    func run(ctx context.Context, client *paddock.Client) error {
-    	agent, err := client.Project(os.Getenv("PADDOCK_PROJECT")).Agents.Create(ctx, paddock.CreateAgentRequest{Template: paddock.Ptr("hello")})
-    	if err != nil {
-    		return err
-    	}
-    	created, err := client.Agent(agent.ID).Sessions.Create(ctx, paddock.CreateSessionRequest{
-    		Message: &paddock.SessionMessage{Text: "Write and run a hello script"},
-    	})
-    	if err != nil {
-    		return err
-    	}
-    	fmt.Println("agent", agent.ID, "session", created.Session.ID)
-    	return nil
-    }
-    ```
-    </CodeGroup>
-
-    A bare `hello` takes its latest version, `hello@1`; the server resolves it once and keeps it for retries of the same request. Creating the same directory again returns `hello@1` unchanged. Follow the new session with `paddock sessions watch <sessionId> --local` and the session ID it prints.
+    Keep the `id`. The agent sleeps until it gets its first message.
   </Step>
 </Steps>
 
-## What just happened
+## Give it work from your code
 
-- **Define.** The server stored the directory as version 1 of `hello`. When you change a file and create it again, it is version 2. Agents that exist keep what they have, and each is [told that there is a newer version](/guides/templates#when-you-publish-a-newer-version).
-- **Run.** The agent owns one directory, its local stand-in for a sandbox, created for its first work. It stays awake until `paddock server stop`, and after the next start a message wakes it with its conversation and files intact. On the hosted API the same agent runs in its own cloud sandbox, which sleeps when the agent has had no work for a while.
-- **Send.** `sessions.create` made the session and queued its first message in one step; `paddock sessions send` is `POST /sessions/{sessionId}/messages` for every later one: it queues the message in that session and returns at once with a receipt, without waiting for the turn. See [Agents and sessions](/guides/agents-and-sessions).
-- **See.** `paddock sessions watch` follows the session's view: its turns and items, kept current. An app shows the same view with `session.watch()` in your backend or a browser, or with the React hooks. Under it is the agent's raw event log, which `paddock events stream` prints. See [Views and events](/guides/streaming).
+Install the server SDK, and point it at the local server:
 
-**Change the agent.** From here on, the files are the agent's own. Tell it how to work from now on, such as "write every script in Python with type hints", and it edits its instructions and commits them, so its next conversation knows too. Your code changes the same files with [`agent.commits.create`](/guides/agent-directory#change-it-from-your-code), and a [webhook or a schedule](/guides/inbox) is one more file.
+```bash
+npm install @paddockai/server
+export PADDOCK_BASE_URL=http://127.0.0.1:8080
+export PADDOCK_CREDENTIAL=$(jq -r .credential ~/.config/paddock/server/credentials)
+```
 
-Next, render the conversation in a browser with the [React quickstart](/react-quickstart), build a fuller frontend with [Build a workspace app](/guides/workspace-app), or run against the hosted API with [`paddock auth login --url https://console.paddockai.dev/api/cli`](/platform/cli#log-in). `paddock server stop` stops the local server and puts its agents to sleep, after asking; their data stays for the next start.
+This program starts a **session**, a new conversation with the agent, and prints each reply until the agent is done:
+
+```ts ask.mjs
+import { Paddock } from "@paddockai/server";
+
+const [agentId = "", text = ""] = process.argv.slice(2);
+const paddock = new Paddock();
+const { session } = await paddock.agent(agentId).sessions.create({ message: { text } });
+
+for await (const update of paddock.session(session.id).watch()) {
+  if (update.kind === "item" && update.item.state === "complete" && update.item.message?.kind === "assistant.text") {
+    console.log(update.item.message.text);
+  }
+  if (update.kind === "turn" && update.turn.threadId === "main" && update.turn.endedAt) break;
+}
+```
+
+Run it with your agent's ID:
+
+```bash
+node ask.mjs AGENT_ID "Write and run a hello script"
+```
+
+The agent writes a script in its workspace, runs it, and tells you what it printed.
+
+## Have it change itself
+
+Tell the agent how to work from now on:
+
+```bash
+node ask.mjs AGENT_ID "From now on, write every script in Python, with type hints"
+```
+
+The agent writes the rule into its `AGENTS.md`, commits, and tells you what it changed. Its instructions are files in `~/.paddock`, a git repository in the agent's own home directory. Look at what it did there:
+
+```bash
+paddock exec AGENT_ID --local -- sh -c 'git -C ~/.paddock log -p'
+```
+
+The newest commit is the agent's, with the line that it added. The oldest is the template's.
+
+Each run of `ask.mjs` is a new session that knows nothing of the others. Ask for a script again:
+
+```bash
+node ask.mjs AGENT_ID "Write and run a script that prints the first ten primes"
+```
+
+This time it is a Python script with type hints. The agent reads the new instructions in every session, and nothing was redeployed.
+
+## What to try next
+
+- **Give it a trigger.** Ask it to "look into every failed deploy from now on", or write the [webhook or schedule](/guides/inbox) yourself.
+- **Give it tools.** Add an [MCP server, a plugin or a skill](/guides/tools).
+- **Make a template of your own.** `paddock init my-agent` writes one to start from. See [Templates](/guides/templates).
+- **Show it in a browser.** Follow the [React quickstart](/react-quickstart).
+
+`paddock server stop` stops the server and its agents. Their files and conversations are there when you start it again.

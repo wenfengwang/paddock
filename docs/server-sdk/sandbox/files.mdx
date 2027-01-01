@@ -1,9 +1,9 @@
 ---
 title: "Files"
-description: "List, read, write, and delete the files of an agent's sandbox, with ranged reads."
+description: "List, read, write and delete files in an agent's sandbox from your backend."
 ---
 
-The files API reads and writes the agent's sandbox, the files the agent works on. A relative path is under the workspace, an absolute one anywhere in the sandbox. A file operation wakes a sleeping sandbox. See [Files](/guides/files).
+Work with the same files the agent works with: put a document there, read a report it wrote, or clean up. A relative path is in the agent's workspace, and an absolute path is anywhere in the sandbox. Each call [wakes the sandbox](/guides/sandbox#sleep-and-wake) when it sleeps.
 
 ## Example
 
@@ -12,23 +12,23 @@ The files API reads and writes the agent's sandbox, the files the agent works on
 import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
-const agent = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
-const written = await agent.files.write("uploads/spec.md", "# Spec\n");
-console.log(written.path, written.size, written.modifiedAt);
-for await (const e of agent.files.list({ path: "uploads", recursive: true })) console.log(e.type, e.path);
-const tail = await agent.files.read("uploads/spec.md", { range: { suffix: 16 } });
-console.log(tail.range, tail.size);
-await agent.files.delete("uploads/spec.md");
+const files = paddock.agent("agt_01h455vb4pex5vsknk084sn02q").files;
+await files.write("docs/spec.md", "# Spec\n");
+for await (const entry of files.list({ path: "docs", recursive: true })) console.log(entry.type, entry.path, entry.size);
+
+const { data, size } = await files.read("docs/spec.md");
+console.log(new TextDecoder().decode(data), size);
+await files.delete("docs", { recursive: true });
 ```
 
 ```go Go
 package main
 
 import (
-	"strings"
 	"context"
 	"fmt"
 	"log"
+	"strings"
 
 	"go.paddockai.dev/paddock"
 )
@@ -39,18 +39,23 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	agentID := "agt_01h455vb4pex5vsknk084sn02q"
-	written, err := client.Agent(agentID).Files.Write(ctx, "uploads/spec.md", strings.NewReader("# Spec\n"))
+	files := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Files
+	if _, err := files.Write(ctx, "docs/spec.md", strings.NewReader("# Spec\n")); err != nil {
+		log.Fatal(err)
+	}
+	for entry, err := range files.List(ctx, paddock.FileListOptions{Path: "docs", Recursive: true}) {
+		if err != nil {
+			log.Fatal(err)
+		}
+		fmt.Println(entry.Type, entry.Path, entry.Size)
+	}
+
+	file, err := files.Read(ctx, "docs/spec.md", paddock.ReadOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(written.Path, written.Size)
-	data, err := client.Agent(agentID).Files.Read(ctx, "uploads/spec.md", paddock.ReadOptions{})
-	if err != nil {
-		log.Fatal(err)
-	}
-	fmt.Println(len(data.Data))
-	if err := client.Agent(agentID).Files.Delete(ctx, "uploads/spec.md", false); err != nil {
+	fmt.Println(string(file.Data), file.Size)
+	if err := files.Delete(ctx, "docs", true); err != nil {
 		log.Fatal(err)
 	}
 }
@@ -61,14 +66,43 @@ func main() {
 
 | Call | Meaning |
 | --- | --- |
-| `list({ path, recursive })` | A directory's entries, the workspace by default |
-| `read(path, { range })` | The bytes; a range in TypeScript (`{ start, end }` or `{ suffix }`), `ReadOptions{Range}` in Go. `readStream` in TypeScript returns a `ReadableStream` instead |
-| `write(path, data)` | Replaces the whole file, creating its directories; at most 100 MiB. TypeScript takes a string, bytes, a `Blob` or a `ReadableStream` |
-| `delete(path, { recursive })` | Deletes a file, or a directory with `recursive` |
+| `list({ path, recursive })` | The entries of a directory, by default of the workspace |
+| `read(path, { range })` | The bytes of a file |
+| `readStream(path, { range })` | The same as a stream, for a large file. In TypeScript only |
+| `write(path, data)` | Creates or replaces a file, with its directories. At most 100 MiB |
+| `delete(path, { recursive })` | Deletes a file or an empty directory; with `recursive`, a directory with everything in it. In Go, `recursive` is the last argument |
+
+`write` takes a string, bytes, a `Blob` or a `ReadableStream`, and in Go an `io.Reader`.
+
+Read a part of a file with a range:
+
+| Part | TypeScript | Go |
+| --- | --- | --- |
+| Bytes 0 to 99 | `{ range: { start: 0, end: 99 } }` | `paddock.ReadOptions{Range: paddock.ByteRange(0, 99)}` |
+| From byte 100 on | `{ range: { start: 100 } }` | `paddock.ReadOptions{Range: paddock.ByteRangeFrom(100)}` |
+| The last 100 bytes | `{ range: { suffix: 100 } }` | `paddock.ReadOptions{Range: paddock.LastBytes(100)}` |
 
 ## Result
 
-A `FileEntry` is `{ path, type, size, modifiedAt, mode, target, targetType }`, where `path` is absolute, also when you gave a relative one. In TypeScript, a read returns `{ data, size, range }`, with the whole file's `size` and the range served. A lost sandbox is `409 conflict(sandbox_lost)`; a range outside the file `416`.
+`read` returns `{ data, size, range }`: the bytes, the size of the whole file, and the range you got.
+
+`list` and `write` return a `FileEntry`:
+
+| Field | Meaning |
+| --- | --- |
+| `path` | The absolute path |
+| `type` | `file`, `directory`, `symlink` or `other` |
+| `size`, `modifiedAt`, `mode` | Its size in bytes, when it last changed, and its permissions, such as `0644` |
+| `target`, `targetType` | Where a symlink points, and what is there |
+
+| Error | When |
+| --- | --- |
+| `404 not_found` | There is no such file |
+| `409 conflict`, reason `not_empty` | The directory has entries and `recursive` is not set |
+| `409 conflict`, reason `sandbox_lost` | The sandbox is gone. [Recreate it](/server-sdk/agents/recreate-sandbox) |
+| `416` | The range is outside the file |
+
+The agent's own directory is easier to read with [`agent.definition`](/server-sdk/agents/commits), which does not wake the sandbox.
 
 ## API reference
 

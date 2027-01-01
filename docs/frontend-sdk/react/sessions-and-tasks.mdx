@@ -1,0 +1,147 @@
+---
+title: "Sessions and tasks"
+description: "Show the state of a session, its agent, a live list of sessions, and the subagents and tasks that run in the background."
+---
+
+## useSession
+
+`useSession()` reads the session of the nearest `SessionScope`:
+
+```tsx header.tsx
+import { useSession } from "@paddockai/react";
+
+export function Header() {
+  const { session, connection, error, reconnect, compact } = useSession();
+  if (connection === "error") return <button onClick={reconnect}>{error?.message}. Try again</button>;
+  return (
+    <header>
+      <h1>{String(session?.metadata.title ?? "New conversation")}</h1>
+      {connection === "reconnecting" && <p>Reconnecting</p>}
+      {session?.summary.running && <p>Working</p>}
+      <button onClick={compact}>Summarize the context</button>
+    </header>
+  );
+}
+```
+
+It returns the [connection fields](/frontend-sdk/react/overview#results-that-several-hooks-share) and:
+
+| Field | Meaning |
+| --- | --- |
+| `session` | The [session](/frontend-sdk/client/live-state#the-session) with its `summary`, or `null` before it is loaded |
+| `stop(target)` | Without a target, ends the running turn and cancels queued messages. With `{ threadId }` or `{ taskId }`, stops only that |
+| `compact()` | Asks the harness to summarize the context |
+
+While the connection is fine, `error` holds the last failure of `stop` or `compact`. Use [`useThread("main").canStop`](/frontend-sdk/react/conversation#the-main-thread) to know when a stop button applies.
+
+## useLive
+
+`useLive(sessionId)` returns the [live facts](/frontend-sdk/client/live-state#live-facts) that the harness reported last, as `{ facts, checkedAt }`, or `null` before the first report. It takes the session's ID, so it also works outside the scope:
+
+```tsx commands.tsx
+import { useLive } from "@paddockai/react";
+
+export function Commands({ sessionId }: { sessionId: string }) {
+  const live = useLive(sessionId);
+  return (
+    <ul>
+      {live?.facts.commands?.map((command) => (
+        <li key={command.name}>/{command.name}</li>
+      ))}
+    </ul>
+  );
+}
+```
+
+## useAgent
+
+`useAgent(agentId)` returns `agent`, which is `null` until loaded, and the [connection fields](/frontend-sdk/react/overview#results-that-several-hooks-share). Without an ID, it reads the agent of the session in scope.
+
+```tsx sandbox-state.tsx
+import { useAgent } from "@paddockai/react";
+
+export function SandboxState() {
+  const { agent } = useAgent();
+  return <p>{agent?.sandbox.state}</p>;
+}
+```
+
+## useSessions
+
+`useSessions(agentId, { order })` is a live list of an agent's sessions, newest first:
+
+```tsx session-list.tsx
+import { useSessions } from "@paddockai/react";
+
+export function SessionList({ agentId, open }: { agentId: string; open(sessionId: string): void }) {
+  const { sessions, loading, hasMore, loadMore } = useSessions(agentId, { order: "lastActivityAt" });
+  if (loading) return <p>Loading</p>;
+  return (
+    <nav>
+      {sessions.map(({ id, metadata, summary }) => (
+        <button key={id} onClick={() => open(id)}>
+          {String(metadata.title ?? id)}
+          {summary.running && " (working)"}
+          {summary.pendingQuestions.length > 0 && " (needs you)"}
+        </button>
+      ))}
+      {hasMore && <button onClick={loadMore}>Show more</button>}
+    </nav>
+  );
+}
+```
+
+It returns `sessions`, and the [connection and paging fields](/frontend-sdk/react/overview#results-that-several-hooks-share). `order` is `createdAt`, the default, or `lastActivityAt`. The list begins with 50 sessions, and `loadMore()` adds 50.
+
+With a token for one session, the list holds only that session.
+
+## Subagents and tasks
+
+A **subagent** or workflow is a child thread of the session. A **task** is a command that runs in the background. Both can go on after the turn that started them.
+
+```tsx background.tsx
+import { useSession, useTask, useTasks, useThreads } from "@paddockai/react";
+
+export function Background() {
+  const threads = useThreads().filter((thread) => thread.state === "running");
+  const tasks = useTasks({ allThreads: true }).filter((task) => task.state === "running");
+  return (
+    <aside>
+      {threads.map((thread) => (
+        <p key={thread.id}>{thread.description}</p>
+      ))}
+      {tasks.map((task) => (
+        <TaskRow key={task.id} taskId={task.id} />
+      ))}
+    </aside>
+  );
+}
+
+function TaskRow({ taskId }: { taskId: string }) {
+  const { task, canStop } = useTask(taskId);
+  const { stop } = useSession();
+  return (
+    <div>
+      <p>{task?.command}</p>
+      <pre>{task?.output?.text}</pre>
+      <button disabled={!canStop} onClick={() => stop({ taskId })}>
+        Stop
+      </button>
+    </div>
+  );
+}
+```
+
+| Hook | Returns |
+| --- | --- |
+| `useThreads()` | The child threads known so far, oldest first. All that run are included |
+| `useTasks(filter)` | The tasks known so far, oldest first: the main thread's, or those of `{ threadId }` or `{ allThreads: true }` |
+| `useTask(taskId)` | `{ task, canStop }`. A task that is not known yet is loaded |
+| `useThreadList()` | Every child thread of the session, newest first, page by page |
+| `useTaskList()` | Every task of the session, newest first, page by page |
+
+The first three read what the page has already loaded. For a full history, such as a panel of all background work, use the two lists. Each returns a `ChildList`: `items` and the [paging fields](/frontend-sdk/react/overview#results-that-several-hooks-share).
+
+To only show a number, read `session.summary.background`, which has the counts.
+
+To show the work of one subagent, use [`useThread`](/frontend-sdk/react/conversation#usethread).

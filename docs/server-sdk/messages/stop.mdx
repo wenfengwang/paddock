@@ -1,9 +1,9 @@
 ---
 title: "Stop a turn"
-description: "Stop a session's running turn and cancel its queued messages."
+description: "Stop what a session is doing and cancel the messages that wait."
 ---
 
-A stop is a `user.stop` message, sent to one session. It ends the main thread's running turn, `stopped`, and cancels the messages still queued, unless it sets `cancelQueued: false`. Background subagents, workflows, and tasks keep running; [stop one by name](/server-sdk/messages/stop-thread-or-task) instead. See [Stop a turn](/guides/agents-and-sessions#stop-a-turn).
+Stop ends the running turn of a session, like a stop button in a chat. Subagents and tasks in the background keep running; [stop them one by one](/server-sdk/messages/stop-thread-or-task).
 
 ## Example
 
@@ -12,10 +12,8 @@ A stop is a `user.stop` message, sent to one session. It ends the main thread's 
 import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
-const receipt = await paddock.session("ses_01h455vb4pex5vsknk084sn02q").stop({}, {
-  author: { id: "u_7", name: "Ada" },
-});
-console.log(receipt.messageId, receipt.sessionId);
+const receipt = await paddock.session("ses_01h455vb4pex5vsknk084sn02q").stop();
+console.log(receipt.messageId);
 ```
 
 ```go Go
@@ -39,7 +37,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(receipt.MessageID, receipt.SessionID)
+	fmt.Println(receipt.MessageID)
 }
 ```
 </CodeGroup>
@@ -48,14 +46,13 @@ func main() {
 
 | Field | Meaning |
 | --- | --- |
-| `cancelQueued` | Optional: whether the stop also cancels every message queued in the session when it is taken. Unset, `true` for a stop without a target and `false` for one with a target |
-| `messageId` | Optional: the stop's message ID; minted when unset |
-| `author` | The user your backend acts for |
+| `cancelQueued` | Whether to cancel the messages that wait too. Default `true`. With `false`, the next one starts a turn |
+| `messageId` | An [id of your own](/server-sdk/messages/send#a-message-id-of-your-own) for the stop |
 
 ## Result
 
-A `SendReceipt`. In the session's view the turn ends `stopped` and each queued input becomes `cancelled`; a harness that does not stop in time is ended, and the child threads and tasks that ran in it show as `stopped`.
+`{ messageId, sessionId }`, as soon as the stop is stored. The turn then ends with the state `stopped`, and each message that waited becomes `cancelled`. A stop with nothing to stop does nothing.
 
 ## API reference
 
-- [Stop a turn](/api-reference/messages/stop)
+- [Stop a turn, a child thread or a task](/api-reference/messages/stop)

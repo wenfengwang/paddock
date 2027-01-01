@@ -1,9 +1,9 @@
 ---
 title: "Compact the context"
-description: "Summarize a session's earlier conversation to free its context window."
+description: "Have a session summarize its conversation, to make room in the model's context window."
 ---
 
-A compact is a `user.compact` message, sent to one session. Once the main thread is idle, it runs as its own turn in which the harness summarizes the earlier conversation, as it does by itself when the context fills up. See [Compact the context](/guides/agents-and-sessions#compact-the-context).
+A harness summarizes a long conversation by itself when the context window fills up. Call `compact` to do it at a moment you choose, such as between two tasks.
 
 ## Example
 
@@ -12,10 +12,8 @@ A compact is a `user.compact` message, sent to one session. Once the main thread
 import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
-const receipt = await paddock.session("ses_01h455vb4pex5vsknk084sn02q").compact({}, {
-  author: { id: "u_7", name: "Ada" },
-});
-console.log(receipt.messageId, receipt.sessionId);
+const receipt = await paddock.session("ses_01h455vb4pex5vsknk084sn02q").compact();
+console.log(receipt.messageId);
 ```
 
 ```go Go
@@ -39,7 +37,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(receipt.MessageID, receipt.SessionID)
+	fmt.Println(receipt.MessageID)
 }
 ```
 </CodeGroup>
@@ -48,12 +46,11 @@ func main() {
 
 | Field | Meaning |
 | --- | --- |
-| `messageId` | Optional: the compact's message ID; minted when unset |
-| `author` | The user your backend acts for |
+| `messageId` | Optional. An [id of your own](/server-sdk/messages/send#a-message-id-of-your-own) for the request |
 
 ## Result
 
-A `SendReceipt`. The session's watch then shows the compact's own turn: the compact request is its first item, a `session.context.compacted` item with trigger `manual` follows, and the turn ends with `state` `completed`, or `failed` when the harness could not compact, for example because there was nothing to compact yet.
+`{ messageId, sessionId }`. The compaction runs as a turn of its own when the running one has ended. That turn has an item of type `session.context.compacted`, and it is `failed` when the harness could not compact, for example because there was nothing to summarize.
 
 ## API reference
 

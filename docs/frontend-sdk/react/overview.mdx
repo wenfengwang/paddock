@@ -1,0 +1,144 @@
+---
+title: "React hooks"
+sidebarTitle: "Overview"
+description: "Set up PaddockProvider and SessionScope, and see which hook reads what and when it renders again."
+---
+
+`@paddockai/react` gives you a session as React state. The hooks load it, keep it current, reconnect, and send messages. You write the components, so the page looks like your app.
+
+```bash
+npm install @paddockai/client @paddockai/react @paddockai/react-dom
+```
+
+New to it? Build a chat with the [React quickstart](/react-quickstart) first.
+
+## Provider and scope
+
+Put one `PaddockProvider` around your app, and a `SessionScope` around everything that shows one session:
+
+```tsx app.tsx
+"use client";
+
+import { useState } from "react";
+import { PaddockClient, type ClientToken, type TokenScope } from "@paddockai/client";
+import { PaddockProvider, SessionScope, useTimeline } from "@paddockai/react";
+
+declare function fetchToken(scope: TokenScope): Promise<ClientToken>;
+
+export function App({ sessionId }: { sessionId: string }) {
+  const [client] = useState(
+    () => new PaddockClient({ baseUrl: "https://paddock.example.com", token: fetchToken }),
+  );
+  return (
+    <PaddockProvider client={client}>
+      <SessionScope sessionId={sessionId}>
+        <Count />
+      </SessionScope>
+    </PaddockProvider>
+  );
+}
+
+function Count() {
+  const { entries } = useTimeline();
+  return <p>{entries.length} entries</p>;
+}
+```
+
+| Component | Props | What it does |
+| --- | --- | --- |
+| `PaddockProvider` | `client`, `children` | Holds the client, the state of every session and agent, and all drafts |
+| `SessionScope` | `sessionId`, `children` | Names the session that the hooks inside it read. The nearest scope wins |
+
+- **Keep one client.** Make it once, at module level or with `useState`. A new client closes every connection and opens it again.
+- **Place the provider high.** Keep it mounted when people switch sessions. Unsent text, attachments and half-answered questions live in it, and the sessions shown last appear at once when you return.
+- **Share freely.** Many components can read the same session. They share one connection.
+
+A session hook outside a `SessionScope` throws an error, and so does any hook outside the provider. The prop types are `PaddockProviderProps` and `SessionScopeProps`.
+
+## Which hook to use
+
+| To show | Hook |
+| --- | --- |
+| A conversation | [`useTimeline`, `useTurn`, `useItem`, `useMarker`, `useThread`](/frontend-sdk/react/conversation) |
+| A message box | [`useComposer`, `useComposerInput`](/frontend-sdk/react/composer) |
+| The session, its agent, a list of sessions | [`useSession`, `useLive`, `useAgent`, `useSessions`](/frontend-sdk/react/sessions-and-tasks) |
+| Subagents and background tasks | [`useThreads`, `useThreadList`, `useTasks`, `useTask`, `useTaskList`](/frontend-sdk/react/sessions-and-tasks#subagents-and-tasks) |
+| Questions from the agent | [`useQuestionForm`](/frontend-sdk/react/questions-and-usage) |
+| Tokens and time used | [`useSessionUsage`, `useAgentUsage`](/frontend-sdk/react/questions-and-usage#usage) |
+| A list that follows the newest text | [`useStickToBottom`](/frontend-sdk/react/scrolling) |
+| Anything else | [`usePaddock`](#usepaddock) |
+
+`useComposerInput` and `useStickToBottom` are in `@paddockai/react-dom`, for browsers only. All others work in React Native too.
+
+## When a component renders again
+
+A hook gives a new result only when something it returns has changed. Lists hold only ids, and each row reads its own content:
+
+- `useTimeline()` changes when a row is added, removed or moved.
+- `useTurn(id)` changes when the turn or its rows change.
+- `useItem(id)` changes when that one item changes.
+
+So text that streams renders one component about every 50 ms, however long the conversation is. Keep this shape in your own components: pass ids down, and read the content where you show it.
+
+## Results that several hooks share
+
+**Connection.** `useSession`, `useAgent` and `useSessions` return these four fields:
+
+| Field | Meaning |
+| --- | --- |
+| `connection` | A `Connection`, see below |
+| `retryInMs` | The wait before the next attempt while it reconnects, else `null` |
+| `error` | Why the last attempt to connect failed, else `null` |
+| `reconnect()` | Connects again at once. After `error`, it opens the connection again |
+
+| `Connection` | Meaning |
+| --- | --- |
+| `connecting` | Waiting for the first data, or catching up with what just changed |
+| `live` | Current |
+| `reconnecting` | The connection dropped and comes back by itself. The data stays |
+| `deleted` | The session or the agent was deleted. The data stays |
+| `error` | It ended, and a retry will not help |
+
+Show `error` as a failure only when `connection` is `error`, or when there is nothing to show yet.
+
+**Pages.** `useTimeline`, `useThread`, `useSessions`, `useThreadList` and `useTaskList` return these:
+
+| Field | Meaning |
+| --- | --- |
+| `loading` | The first page is not there yet |
+| `hasMore` | There are older rows |
+| `loadMore()` | Loads the next older page |
+| `loadingMore` | It is loading one |
+| `error` | Why the last page could not be loaded, else `null`. For `useSessions`, see the connection |
+
+**Errors.** Functions that a hook returns never throw or reject. A failure is in the hook's `error`, and you need no `catch`.
+
+## usePaddock
+
+`usePaddock()` returns the provider's `PaddockClient`, for everything without a hook:
+
+```tsx model-picker.tsx
+import { usePaddock, useSession } from "@paddockai/react";
+
+export function ModelPicker({ models }: { models: string[] }) {
+  const client = usePaddock();
+  const { session } = useSession();
+  if (!session) return null;
+  return (
+    <select
+      value={session.config.model ?? ""}
+      onChange={(event) => client.session(session.id).config.update({ model: event.target.value })}
+    >
+      {models.map((model) => (
+        <option key={model}>{model}</option>
+      ))}
+    </select>
+  );
+}
+```
+
+You do not need to refresh anything afterwards. The change comes back through the connection, and every hook that shows it updates.
+
+## Server rendering
+
+Mark components that use the hooks with `"use client"`. On the server they return their empty state with `connection: "connecting"`, and they connect after mount. The hooks do not use Suspense.

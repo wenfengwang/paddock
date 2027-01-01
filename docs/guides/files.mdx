@@ -1,26 +1,9 @@
 ---
 title: "Files"
-description: "Read and write the files of an agent's sandbox, the same files the agent works on: list, ranged reads, writes, deletes, and keeping a file tree fresh."
+description: "Read, write, list and delete files in an agent's workspace from your app: the same files the agent works on."
 ---
 
-An agent works on files in its sandbox, and your application often needs the same files: an editor that opens what the agent just changed, an upload the agent should work on, a report it wrote. The files API reads and writes the sandbox directly. It acts on the agent, not on a session, because every session of the agent shares the sandbox.
-
-## Paths
-
-A relative path is under the workspace, `/home/user/workspace`; an absolute path names any place in the sandbox. Every operation runs as the sandbox user, the user the harnesses run as. On E2B, InstaBox and SSH, Paddock's own processes run as root and its directories, `/opt/paddock`, `/var/lib/paddock` and `/etc/paddock`, belong to root, so a file operation can read them but cannot change them.
-
-On the local server an agent has no filesystem of its own: its sandbox is the agent's directory, `~/.paddock/agents/<agentId>`, and the harness and every command it runs are processes on your machine whose `HOME` and working directory are inside that directory. Commands print paths on your machine, so every API that takes an absolute path, the files API, file watch, and the `cwd` of an exec, a terminal or a session, reads it the same way: a path already inside the agent's directory, spelled by its real path as `pwd` and `git` print it or through a symlink in the home, is used as it is, and any other is read inside it, so `/home/user/workspace` is `~/.paddock/agents/<agentId>/home/user/workspace` on your machine. Paths the files API and file watch return are sandbox paths, such as `/home/user/workspace/app`. An absolute path in the agent's own tool calls still names the path on your machine: `/home/user/notes.md` written with the files API is not the file the agent reads at `/home/user/notes.md`. Nothing keeps a process inside the agent's directory: the local server does not isolate the agent from the rest of your machine. Give the agent paths relative to its workspace, or ones that begin with `~`, so the same instructions work on every provider.
-
-**The agent's directory is there too**, at `/home/user/.paddock`. Read `status/` and `memory/` with the files API, and write `memory/`. A change to the files that are in git, such as `paddock.yaml` or `AGENTS.md`, has no effect this way, because nothing commits it. Use a [commit](/guides/agent-directory#change-it-from-your-code), which also works while the sandbox sleeps.
-
-| Operation | Route |
-| --- | --- |
-| List a directory, optionally `recursive` | `GET /agents/{agentId}/files?path=&recursive=` |
-| Read a file, whole or ranged with `Range` | `GET /agents/{agentId}/files/{path}` |
-| Write a whole file, creating its directories | `PUT /agents/{agentId}/files/{path}` |
-| Delete a file, or a directory with `recursive` | `DELETE /agents/{agentId}/files/{path}?recursive=` |
-
-A listed entry is `{ path, type, size, modifiedAt, mode, target, targetType }`, where `path` is absolute, also for a request with a relative one, `type` is `file`, `directory`, `symlink`, or `other`, and a symlink's `target` and `targetType` say where it points. Reading or writing a symlink reads or writes the file it points to; deleting it removes only the symlink. A ranged read outside the file is `416 range_not_satisfiable`.
+Your app can work on the same files as the agent: open what it just changed, add a document for it to read, or download a report it wrote. Files belong to the agent, not to a session, because all its sessions share one sandbox.
 
 <CodeGroup>
 ```ts TypeScript
@@ -33,8 +16,8 @@ await agent.files.write("notes/brief.md", "# Brief\n\nShip the login fix by Frid
 for await (const entry of agent.files.list({ path: "notes" })) {
   console.log(entry.type, entry.path, entry.size);
 }
-const head = await agent.files.read("notes/brief.md", { range: { start: 0, end: 63 } });
-console.log(new TextDecoder().decode(head.data), "of", head.size, "bytes");
+const file = await agent.files.read("notes/brief.md");
+console.log(new TextDecoder().decode(file.data));
 await agent.files.delete("notes", { recursive: true });
 ```
 
@@ -42,10 +25,10 @@ await agent.files.delete("notes", { recursive: true });
 package main
 
 import (
-	"strings"
 	"context"
 	"fmt"
 	"log"
+	"strings"
 
 	"go.paddockai.dev/paddock"
 )
@@ -56,44 +39,47 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	agentID := "agt_01h455vb4pex5vsknk084sn02q"
-	if _, err := client.Agent(agentID).Files.Write(ctx, "notes/brief.md", strings.NewReader("# Brief\n\nShip the login fix by Friday.\n")); err != nil {
+	files := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Files
+	if _, err := files.Write(ctx, "notes/brief.md", strings.NewReader("# Brief\n\nShip the login fix by Friday.\n")); err != nil {
 		log.Fatal(err)
 	}
-	for entry, err := range client.Agent(agentID).Files.List(ctx, paddock.FileListOptions{Path: "notes"}) {
+	for entry, err := range files.List(ctx, paddock.FileListOptions{Path: "notes"}) {
 		if err != nil {
 			log.Fatal(err)
 		}
 		fmt.Println(entry.Type, entry.Path, entry.Size)
 	}
-	head, err := client.Agent(agentID).Files.Read(ctx, "notes/brief.md", paddock.ReadOptions{Range: paddock.ByteRange(0, 63)})
+	file, err := files.Read(ctx, "notes/brief.md", paddock.ReadOptions{})
 	if err != nil {
 		log.Fatal(err)
 	}
-	fmt.Println(string(head.Data), "of", head.Size, "bytes")
-	if err := client.Agent(agentID).Files.Delete(ctx, "notes", true); err != nil {
+	fmt.Println(string(file.Data))
+	if err := files.Delete(ctx, "notes", true); err != nil {
 		log.Fatal(err)
 	}
 }
 ```
 </CodeGroup>
 
-## The sandbox wakes for files
+- **Paths.** A relative path starts at the workspace, `/home/user/workspace`. An absolute path can point anywhere in the sandbox. Listed paths are always absolute.
+- **Writes** replace the whole file and create missing directories.
+- **Waking.** Every file operation wakes a sleeping sandbox and keeps it awake for a short time. If the sandbox is lost, it fails with `409 conflict`, reason `sandbox_lost`, until you [recreate it](/server-sdk/agents/recreate-sandbox).
+- **The agent is not told.** It sees your change the next time it looks at the file. Send it a message if it needs to know.
 
-A file operation wakes a sleeping sandbox and keeps it awake for a short hold period after it, so a burst of reads does not wake it again and again. A lost sandbox refuses every operation with `409 conflict(sandbox_lost)`; [recreate it](/server-sdk/agents/recreate-sandbox) first.
+To move or search files, run `mv` or `rg` with [exec](/guides/sandbox#exec). To keep a file tree current, use a [file watch](/guides/sandbox#file-watch).
 
-## The agent and your writes
+## The `.paddock` folder
 
-A file you write is in the workspace the next time the agent looks; no event tells it. To make sure the agent knows, send it a message that says what you changed. Files the agent writes are not events either: follow its tool calls in the log, or [watch](/guides/sandbox#file-watch) the files.
-
-## What files do not do
-
-Moving and searching files are commands: run `mv`, `rg`, or `find` with [exec](/guides/sandbox#exec). A file tree that stays fresh lists a directory once and then follows a [file watch](/guides/sandbox#file-watch), listing again on every `resync`.
+You can also read the [`.paddock` folder](/guides/agent-directory), at `/home/user/.paddock`. Use the files API for `memory/` and `status/`. Change everything else with a [commit](/guides/agent-directory#commits): a file you only write there, such as `AGENTS.md`, has no effect.
 
 ## In the browser
 
-A browser uses a [client token](/platform/authentication#client-tokens) for the agent with `files:read`, `files:write`, or both; a token narrowed to a session cannot have them. The grant covers the whole sandbox: an application that must limit a person to part of it serves those files through its own backend, with its own policy. To show a file in an `<img>` or `<video>` element, read it with the client SDK, which sends the `Authorization` header, and show it from a blob URL. See [Files in the browser](/frontend-sdk/client/files).
+The [client SDK](/frontend-sdk/client/files) has the same calls. They need a client token for the agent with the `files:read` or `files:write` grant. A grant covers the whole sandbox: to limit a person to some files, serve those files from your backend.
 
-## SDK pages
+## On the local server
 
-- [Files](/server-sdk/sandbox/files)
+The local server has no sandbox. Each agent's files are under `~/.paddock/agents/<agentId>` on your machine, and `/home/user/workspace` in the files API means the `home/user/workspace` folder inside it.
+
+The agent's own tools see your machine's real paths. In messages and instructions, name files relative to the workspace or with `~`, so that they work with every sandbox provider.
+
+See [Files in the server SDK](/server-sdk/sandbox/files) for every parameter and result.

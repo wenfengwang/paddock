@@ -1,53 +1,81 @@
 ---
 title: "Codex"
-description: "Run sessions on Codex: models, permission modes, config changes, tools, threads and tasks, and questions."
+description: "What you get when an agent runs on Codex, how its config and tools map to Paddock, and what works differently from your terminal."
 ---
 
-Codex is OpenAI's coding agent. Paddock runs the real Codex CLI, unmodified, at the version it pins (currently **0.179.0**), in each agent's sandbox, through its app server. A session runs on Codex when it is created with `harness: "codex"`, or when it names no harness and `harness` in the agent's [`paddock.yaml`](/guides/agent-directory#paddock-yaml) is `codex`.
+Codex is OpenAI's coding agent. Paddock runs the unmodified Codex CLI, version **0.179.0**, in the agent's sandbox.
+
+Choose it in the agent's [`paddock.yaml`](/guides/paddock-yaml), or with `harness: "codex"` when you [create a session](/server-sdk/sessions/create-and-list):
+
+```yaml paddock.yaml
+name: maintainer
+harness: codex
+config:
+  model: gpt-5.5
+```
+
+Always set `model`. Without it, Codex asks for its own default model, and the turn fails when your project does not have that one.
+
+## What you get
+
+| Feature | On Codex |
+| --- | --- |
+| Messages while it works | It reads them in the running turn. During a review or a compaction they wait |
+| Subagents | Each is a thread that you can read and stop |
+| Background commands | A command that is still open when its turn ends is a task |
+| Questions | Its questions become [questions](/guides/questions) in your app |
+| Plugins, marketplaces, skills, MCP servers | All of them |
+| Images | It sees PNG, JPEG, GIF and WebP, and opens other files by their path |
+| Plan | Shown as the thread's plan |
+
+## What works differently
+
+- **No small model.** `small_model` is refused.
+- **No lists of commands or subagents** to offer in your app before a session starts.
+- **Nobody approves commands.** A [permission mode](/guides/permission-modes) decides them.
+- **Its user-level `AGENTS.md` is written by Paddock** from the agent's own `AGENTS.md` and the index of its [memory](/patterns/memory). An `AGENTS.md` in the workspace is read as usual.
+- **Its own memory is off.** The agent's memory, which all sessions share, takes its place.
+- **A turn that Codex starts by itself** does not say what started it.
 
 ## Models
 
-Codex calls models over the OpenAI Responses API and runs every model of the catalog: an `openai` provider's models, such as `gpt-5.5`, unchanged, and the models of `anthropic` and `gemini` providers through the model endpoint's translation (see [Models across APIs](/guides/models#models-across-apis)). Paddock gives Codex no model metadata, so Codex runs a model it does not know, such as a Claude or Gemini model, on its own defaults for unknown models. Codex has no general small model, so `smallModel` fails on a Codex session. See [Models](/guides/models).
+Codex runs every [model](/guides/models) of your project. OpenAI models run as they are, and Paddock translates the requests for Claude and Gemini models. Codex does not know those models, so it runs them with its default settings for unknown models, and only at `standard` speed.
 
-If you omit `model`, Codex runs its own default, which its local settings can name. On a Paddock model endpoint, a resumed conversation takes that default too, and that exact name needs a route. A project model such as `team/example` does not supply the bare name `example`. Set `config.model` to an available model if the default is unavailable.
+## Config
 
-## Configuration
-
-| Config | On Codex | Takes effect |
+| Field | On Codex | Takes effect |
 | --- | --- | --- |
-| `model` | The thread's model | Next turn |
-| `effort` | The thread's reasoning effort. An explicitly requested level must be supported on the selected model | Next turn. Taking it out restarts the session's harness |
-| `speed` | `fast` is Codex's service tier `priority`, on `openai` models that offer it. Switching to a model without it goes back to `standard` | Next turn |
-| `permissionMode` | `bypass` is sandbox `danger-full-access` with approvals never; `auto` is `workspace-write` with Codex's automatic reviewer deciding each escalation; `workspace` is `workspace-write` with the writable directories as roots, network on, approvals never | Next turn |
-| `rules` | Exec-policy rules, such as `prefix_rule(pattern=["git", "push"], decision="forbidden")`, which Codex loads when a thread is created; see [Rules](/guides/permission-modes#rules) | Restarts the session's harness |
-| `env` | The harness's environment | Restarts the session's harness |
-| `mcpServers`, `marketplaces`, `plugins`, `skills` | Codex's own MCP servers, marketplaces, plugins, and skills | Next turn |
+| `model` | Its model | Next turn |
+| `effort` | Its reasoning effort, when the model has it | Next turn; removing it restarts Codex |
+| `speed` | `fast` is its `priority` service tier, on OpenAI models that have it | Next turn |
+| `permission_mode` | `bypass` is `danger-full-access`. `workspace` is `workspace-write` with network access. `auto` adds its automatic reviewer | Next turn |
+| `rules` | Its exec policy rules | Restarts Codex |
+| `env` | Its environment variables | Restarts Codex |
+| `mcp_servers`, `plugins`, `marketplaces`, `skills` | Its own | Next turn |
 
-When neither the agent nor the session sets `effort`, Codex chooses: the level of its own `config.toml`, or else the model's default.
+A restart waits until no turn, subagent or task runs. The conversation goes on after it.
 
-Codex gets that choice back only with a restart. So when the last `effort` is taken out, Paddock restarts Codex on the same conversation as soon as no turn, child thread or task runs. Until then the session goes on with the level it has. Codex can use a previous model to summarize history during a switch.
+A rule is a `prefix_rule`. In `deny`, it needs `decision="forbidden"`:
 
-The agent's [instructions](/guides/agent-directory) and the index of its [memory](/patterns/memory) reach Codex as its user-level `AGENTS.md`, and it reads an `AGENTS.md` in the workspace beside them. Codex's own memory is off, so what it learns is in the memory directory that all sessions share.
+```yaml paddock.yaml
+name: maintainer
+harness: codex
+config:
+  model: gpt-5.5
+  rules:
+    deny:
+      - prefix_rule(pattern=["git", "push"], decision="forbidden")
+```
 
 ## Tools
 
-| Paddock tool | Codex item |
+Paddock gives tools the same names on every harness, and `rawName` keeps the original:
+
+| In Paddock | In Codex |
 | --- | --- |
-| `shell` | A command execution |
+| `shell` | A command. Codex also reads and searches files this way |
 | `file_patch` | A file change |
-| `mcp` | An MCP tool call |
 | `web_search` | A web search |
-| `subagent` | A sub-agent |
-| `other` | Anything else; `rawName` keeps Codex's name |
-
-Codex's plan arrives as `assistant.plan` messages.
-
-## Threads, tasks, and questions
-
-| Paddock | Codex |
-| --- | --- |
-| A main-thread turn | A turn, from `turn/started` to `turn/completed`. A message sent during the turn steers it; during a review or a compaction it waits for the next turn |
-| A child thread | A thread spawned by a sub-agent |
-| A task | A command still open after its turn ended |
-
-A question Codex asks the user becomes a [question](/guides/questions).
+| `subagent` | A call to a subagent |
+| `mcp` | A tool of an MCP server |
+| `other` | Anything else |

@@ -1,9 +1,9 @@
 ---
 title: "Errors and retries"
-description: "The error each SDK raises for an API error or a lost connection, and how writes are retried safely with idempotency keys."
+description: "Catch the errors the SDKs raise, know what they retry for you, and repeat a write safely from another process."
 ---
 
-An answer outside `2xx` raises the SDK's API error with the [error body's](/platform/errors) code, reason, message, and details: `code` is the category, such as `conflict`, and `reason` the specific condition, such as `question_not_pending`; no answer raises a connection error. A message write (a send, a stop, a compact, an answer, or a session's create with a message) carries its message id, and every other write an `Idempotency-Key` the SDK mints once per call; the SDK retries what can be retried with the same id or key, so a retry never does the work twice. A token's create and an exec are sent once and never retried.
+A failed call raises one of two errors: an API error when the server answered with an error, and a connection error when no answer came. The SDKs have already retried what is worth retrying.
 
 ## Example
 
@@ -16,8 +16,7 @@ try {
   await paddock.session("ses_01h455vb4pex5vsknk084sn02q").answer("evt_01h455vb4pex5vsknk084sn02q", { dismiss: true });
 } catch (e) {
   if (PaddockError.is(e) && e.reason === "question_not_pending") console.log("already answered");
-  else if (PaddockError.is(e) && e.reason === "model_in_use") console.log("still used by", e.details.agentId);
-  else if (PaddockConnectionError.is(e)) console.log("no answer; safe to retry");
+  else if (PaddockConnectionError.is(e)) console.log("no answer from the server");
   else throw e;
 }
 ```
@@ -44,10 +43,10 @@ func main() {
 	var apiErr *paddock.APIError
 	var connErr *paddock.ConnectionError
 	switch {
-	case errors.As(err, &apiErr) && apiErr.Code == paddock.ErrorCodeConflict && apiErr.Reason == "question_not_pending":
+	case errors.As(err, &apiErr) && apiErr.Reason == "question_not_pending":
 		fmt.Println("already answered")
 	case errors.As(err, &connErr):
-		fmt.Println("no answer; safe to retry")
+		fmt.Println("no answer from the server")
 	case err != nil:
 		log.Fatal(err)
 	}
@@ -59,34 +58,59 @@ func main() {
 
 | | TypeScript | Go |
 | --- | --- | --- |
-| API error | `PaddockError`, checked with `PaddockError.is(e)` | `*paddock.APIError` |
-| Fields | `status`, `code`, `reason`, `message`, `details`, `requestId`, `retryAfterMs`, `retryable` | `Status`, `Code`, `Reason`, `Message`, `Details`, `RequestID`, `RetryAfter`, `Retryable` |
-| No answer | `PaddockConnectionError`, `PaddockTimeoutError` | `*paddock.ConnectionError` |
+| The server answered with an error | `PaddockError` | `*paddock.APIError` |
+| No answer | `PaddockConnectionError` | `*paddock.ConnectionError` |
+| No answer in time | `PaddockTimeoutError`, which `PaddockConnectionError.is` accepts too | A `ConnectionError` for which `errors.Is(err, context.DeadlineExceeded)` is true |
+
+In TypeScript, check with the static `is` method of each class.
+
+An API error has these fields. Go names them with a capital first letter:
+
+| Field | Meaning |
+| --- | --- |
+| `status` | The HTTP status |
+| `code` | The kind of error, such as `conflict` |
+| `reason` | The exact cause, such as `question_not_pending`, when there is one |
+| `message` | What went wrong, for a person to read |
+| `details` | More facts, such as the `field` that is wrong |
+| `retryable` | Whether the SDKs retry it |
+| `retryAfterMs` | How long the server asks you to wait. `RetryAfter` in Go |
+| `requestId` | The id to look for in the server's log. `RequestID` in Go |
+
+[Errors](/platform/errors) lists every code and reason.
 
 ## Retries
 
-`retryable` means exactly that the SDK retries the error itself: both SDKs retry every error whose `retryable` is true, a connection error, and a timed-out attempt, up to `maxRetries` (default 2), honoring `Retry-After` and otherwise backing off with jitter, from 0.5 to 8 seconds by default. So an error that reaches your code with `retryable` true has already been retried, except on the calls the SDK sends once (`tokens.create`, `exec.run`, `exec.stream`) and once `maxRetries` is used up; there you may retry it yourself. `retryable` is true for `409 conflict(request_in_progress)`, `429 rate_limited`, `500 internal`, and `503 unavailable` except for `sleeping` and `wake_failed`. With `wake_failed`, the SDK stops immediately: `details.retryAt` tells you when a new request may start another wake, not when the SDK will retry. A response with no error body of the API, such as a proxy's, is retried when its status is 5xx and not otherwise, `408` and `429` included. Every other error is not retryable; `409 conflict(sandbox_provider_in_use)` on a sandbox provider's delete just after you deleted the agent that used it means the agent's sandbox is still being destroyed: try again shortly, with the same idempotency key or a new one, since this answer is not stored.
+The SDKs retry a call up to `maxRetries` times, twice by default, after:
 
-In TypeScript, a message write takes `retryForMs`: how long the call may go on trying, instead of `maxRetries` times. The time covers reading and writing the attachments, the credential, every attempt and every wait. When it is over, the call fails with the error of the last attempt, or with a `PaddockTimeoutError` when no attempt has ended:
+- a connection error or a timeout
+- an API error with `retryable: true`, such as `429 rate_limited` or `500 internal`
+- a `5xx` without an API error, such as one from a proxy
 
-```ts send.ts
+They wait as long as the server asks, and otherwise between 0.5 and 8 seconds. An error that reaches your code has used up its retries.
+
+Three calls are sent only once, because a repeat would do the work again: `tokens.create`, `exec.run` and `exec.stream`. In TypeScript, a file written from a stream is also sent once. In Go, a file is retried only when its reader is an `io.Seeker`.
+
+To go on for a fixed time instead, set `retryForMs` on a message. It is in the TypeScript SDK only:
+
+```ts TypeScript
 import { Paddock } from "@paddockai/server";
 
-const session = new Paddock().session("ses_01h455vb4pex5vsknk084sn02q");
-await session.send({ text: "Run the tests." }, { retryForMs: 30_000 });
+const paddock = new Paddock();
+await paddock.session("ses_01h455vb4pex5vsknk084sn02q").send({ text: "Run the tests." }, { retryForMs: 30_000 });
 ```
 
-| Write | Safe to repeat because |
+## Repeat a write from another process
+
+The SDK's own retries never do a write twice. When your process can crash between a write and its answer, give the write a name of your own, and repeat it with the same name:
+
+| Write | What to repeat it with |
 | --- | --- |
-| `session.send`, `stop`, `compact`, `answer` | Their message id, minted once per call or passed as `messageId`, finds the first result forever: a repeat writes nothing and returns the same receipt. They take no idempotency key; pass the same `messageId` to repeat across processes |
-| `agent.sessions.create` | With a message it is a message write: repeated with the same message id from any process, it is always one session and one message. Without one it stores a receipt: pass `idempotencyKey`, or an `externalId`, to repeat it across processes |
-| Project, agent, template, provider, secret and config writes; `commits.create`, `commits.revert` and `inbox.rerun`; `recreateSandbox`; updating and deleting a session | They store a receipt, kept 24 hours by default: a repeat with the same `Idempotency-Key` returns the first answer. Pass `idempotencyKey` in `WriteOptions` to repeat across processes |
-| `files.write`, `terminals.open` | They are idempotent themselves |
-| `files.delete`, `terminals.close` | They store no receipt; a retry that finds the thing gone (`404`) after a first attempt of unknown result counts as success |
-| `tokens.create`, `exec.run`, `exec.stream` | Never retried: each call mints another token or runs the command again |
+| `send`, `stop`, `compact`, `answer` | The same [`messageId`](/server-sdk/messages/send#a-message-id-of-your-own). It is good forever |
+| `agent.sessions.create` | The same `externalId`. With a first message, its `messageId` as well |
+| Every other write | The same `idempotencyKey`, in Go `paddock.WithIdempotencyKey`. It is good for 24 hours by default |
+| `files.write`, `files.delete`, `terminals.open`, `terminals.close` | Nothing. A repeat is safe, and a `404` from a repeated delete or close means that the first one worked |
 
-A receipt is stored for a success and for a 4xx but `401`, `403`, `429`, `409 conflict(request_in_progress)` and the `409 conflict(sandbox_provider_in_use)` of a deleted agent's sandbox still on an SSH machine, never for a 5xx. The same key with another body is `409 conflict(idempotency_key_reused)`.
+The repeat returns the first answer, except for the last row. The same message id with other content is `409 conflict`, reason `message_id_exists`, and the same key with another request is `409 conflict`, reason `idempotency_key_reused`.
 
-## API reference
-
-- [Errors](/platform/errors)
+An answer of `401`, `403`, `429` or `5xx` is not kept, so you can use the same key again after one.

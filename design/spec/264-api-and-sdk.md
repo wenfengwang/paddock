@@ -2106,7 +2106,6 @@ The CLI follows the API:
 - Guides: an agent's directory (what is in it, changing it from code, its history, turning self-changes off); the inbox (a webhook, a schedule, signatures, a function that fails); building a workspace app on paddock (one workspace is one agent, one thread is one session, showing a session from its watch, a sidebar from the agent's session watch, idempotent creates and sends, client tokens); questions; sandbox primitives, with a Git view and a terminal as examples; how to choose between a plain and a host-bound secret.
 - Pattern pages: a watcher agent with a token with no grants; how an agent curates its memory; goals and artifacts as files.
 - UI pages, such as signing in, rendering your own sessions with `@paddockai/react` and the styling of the registry's components, document UI code outside the API contract and live with that code.
-- `docs/examples/overview.mdx` lists the examples.
 
 ### 10.2 Examples
 

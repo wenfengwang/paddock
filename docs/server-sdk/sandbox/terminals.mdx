@@ -1,9 +1,9 @@
 ---
 title: "Terminals"
-description: "Open a terminal with your own ID, attach to it over a WebSocket with its scrollback, resize it, and close it."
+description: "Open a terminal in an agent's sandbox, connect to it, type into it, and come back to it later."
 ---
 
-A terminal is a shell or command running in the sandbox with a pseudo-terminal, and it outlives the clients attached to it. Open it with your own ID, attach to see its scrollback and live output, and close it when you are done. See [Terminals](/guides/sandbox#terminals).
+A terminal is a shell in the sandbox for a person to type into. It goes on running when you disconnect, and shows its latest output again when you come back. [Terminals](/guides/sandbox#terminals) explains how they work with sleep.
 
 ## Example
 
@@ -12,14 +12,16 @@ A terminal is a shell or command running in the sandbox with a pseudo-terminal, 
 import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
-const agent = paddock.agent("agt_01h455vb4pex5vsknk084sn02q");
-await agent.terminals.open("tab-1", { command: [], cwd: "app", env: {}, cols: 100, rows: 30 });
-const conn = agent.terminals.attach("tab-1");
-conn.resize(120, 40);
-conn.write("ls\r");
-conn.close();
-for (const t of await agent.terminals.list()) console.log(t.id, t.state, t.attached);
-await agent.terminals.close("tab-1");
+const terminals = paddock.agent("agt_01h455vb4pex5vsknk084sn02q").terminals;
+await terminals.open("tab-1", { cwd: "app", cols: 100, rows: 30 });
+
+const connection = terminals.attach("tab-1");
+connection.write("ls; exit\r");
+for await (const message of connection) {
+  if (message.kind === "output") process.stdout.write(message.data);
+  if (message.kind === "exit") break;
+}
+await terminals.close("tab-1");
 ```
 
 ```go Go
@@ -27,6 +29,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log"
 
 	"go.paddockai.dev/paddock"
@@ -38,20 +41,32 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	agentID := "agt_01h455vb4pex5vsknk084sn02q"
-	if _, err := client.Agent(agentID).Terminals.Open(ctx, "tab-1", paddock.OpenTerminalRequest{Cwd: paddock.Ptr("app"), Cols: paddock.Ptr[int32](100), Rows: paddock.Ptr[int32](30)}); err != nil {
+	terminals := client.Agent("agt_01h455vb4pex5vsknk084sn02q").Terminals
+	if _, err := terminals.Open(ctx, "tab-1", paddock.OpenTerminalRequest{
+		Cwd:  paddock.Ptr("app"),
+		Cols: paddock.Ptr[int32](100),
+		Rows: paddock.Ptr[int32](30),
+	}); err != nil {
 		log.Fatal(err)
 	}
-	conn, err := client.Agent(agentID).Terminals.Attach(ctx, "tab-1")
+
+	connection, err := terminals.Attach(ctx, "tab-1")
 	if err != nil {
 		log.Fatal(err)
 	}
-	if err := conn.Resize(ctx, 120, 40); err != nil {
+	defer connection.Close()
+	if err := connection.Write(ctx, []byte("ls; exit\r")); err != nil {
 		log.Fatal(err)
 	}
-	conn.Close()
-	if err := client.Agent(agentID).Terminals.Close(ctx, "tab-1"); err != nil {
-		log.Fatal(err)
+	for {
+		message, err := connection.Next(ctx)
+		if err != nil {
+			log.Fatal(err)
+		}
+		if message.Kind == paddock.TerminalExited {
+			break
+		}
+		fmt.Print(string(message.Data))
 	}
 }
 ```
@@ -61,18 +76,46 @@ func main() {
 
 | Call | Meaning |
 | --- | --- |
-| `open(terminalId, request)` | Opens the terminal, or returns it when it exists with the same request; a different request is `409`. `command` empty runs the login shell; `cols` and `rows` left out are 80 by 24 |
-| `attach(terminalId)` | A WebSocket connection: the scrollback, the last 1 MiB, then live output; `write`, `resize`, and `close` (which detaches; the terminal keeps running). In TypeScript, input (up to 1 MiB) and a resize given before the connection first opens are sent when it opens, also when a first attempt was refused and shown as `reconnecting`, and it yields `connection` `open` at each open; it reconnects on its own, and the `open` after a `reconnecting` comes right before the scrollback replays, the moment to clear the screen. Input while a connection that was open reconnects is dropped. In Go, `Attach` returns once the connection is open, and `Next` yields that `open` first |
-| `get`, `list` | A terminal, or every terminal of the agent (at most 32, so not paged); `503 unavailable(sleeping)` while the sandbox is not awake |
-| `close(terminalId)` | Ends the terminal and its process |
+| `open(id, { command, cwd, env, cols, rows })` | Opens a terminal under an id you choose: 1 to 64 letters, digits, `_` and `-` |
+| `attach(id)` | Connects to it |
+| `get(id)`, `list()` | Reads one, or all of the agent's, at most 32 |
+| `close(id)` | Ends the terminal and its program |
+
+Without `command`, a terminal runs the login shell. It has 80 columns and 24 rows unless you say otherwise. Opening one that exists with the same request returns it; another request is `409 conflict`, reason `terminal_exists`.
+
+`get` and `list` do not wake the sandbox: while it sleeps, they give `503 unavailable`, reason `sleeping`.
+
+## Connection
+
+| Call | Meaning |
+| --- | --- |
+| `write(data)` | Types into the terminal |
+| `resize(cols, rows)` | Changes its size |
+| `close()` | Disconnects. The terminal goes on |
+
+| Message | Meaning |
+| --- | --- |
+| `output` | Output in `data`. A new connection begins with the last 1 MiB |
+| `exit` | The program ended, with its `exitCode` |
+| `connection` | The connection is `open` or `reconnecting`. Clear the screen at an `open` that follows a `reconnecting`, because the output comes again |
+
+The SDKs reconnect by themselves. What you type while they do is lost, except before the first connection in TypeScript, which keeps up to 1 MiB for you. In Go, `Attach` returns when the connection is open, and `Next` reads the messages.
 
 ## Result
 
-A `Terminal` is `{ id, command, cwd, cols, rows, state, exitCode, attached, createdAt, foreground }`, `state` `running` or `exited`, `attached` true while a client is attached. `foreground` is `{ pid, name }`, the process in the terminal's foreground, such as a command the shell runs; it is `null` while the terminal's own process, the shell, is in the foreground, and once the terminal exited. Polling `get` shows whether a command runs without waking or holding the sandbox.
+`open`, `get` and `list` return a `Terminal`:
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `command`, `cwd`, `cols`, `rows`, `createdAt` | The terminal as opened, and its size now |
+| `state`, `exitCode` | `running` or `exited`, and the exit code |
+| `attached` | Whether someone is connected |
+| `foreground` | `{ pid, name }` of the command that the shell runs, or `null` at the prompt |
 
 ## API reference
 
 - [Open a terminal](/api-reference/sandbox/open-terminal)
 - [Attach to a terminal](/api-reference/sandbox/attach-terminal)
+- [Get a terminal](/api-reference/sandbox/get-terminal)
 - [List terminals](/api-reference/sandbox/list-terminals)
 - [Close a terminal](/api-reference/sandbox/close-terminal)

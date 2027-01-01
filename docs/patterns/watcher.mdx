@@ -1,35 +1,34 @@
 ---
-title: "A watcher agent"
-description: "Let one agent watch another agent with a client token that has no grants: it reads and watches, and can neither send nor touch files."
+title: "Watcher agent"
+description: "Let one agent read what another agent does, with a token that can neither send messages nor touch files."
 ---
 
-Sometimes one agent should keep an eye on another: a reviewer that reads what a coding agent did, a supervisor that summarizes a long run, a monitor that reports when a turn fails. The watcher needs to read what the other agent does, but it must not be able to steer it or change its files.
+One agent can keep an eye on another: a reviewer that reads what a coding agent did, or a monitor that reports failed turns. The watcher should see everything and change nothing.
 
-A [client token](/platform/authentication#client-tokens) with no grants gives exactly that. Every token may read, within its scope, the agent, its sessions and their views, and watch them; grants add sending, session changes, files, exec and terminals on top. A token with none can read and watch, and nothing else.
+A [client token](/platform/authentication#client-tokens) without grants allows exactly that. It can read and watch the sessions of the agents that you name. Sending, files and commands are refused with `403`.
 
 ## Give the watcher a token
 
-Your backend creates the token for the watched agent, with an author that names the watcher, and hands it to the watcher, for example by writing it into a file of the watcher's sandbox or by sending it in a message:
+Your backend creates the token, puts it into the watcher's sandbox, and starts a session that tells the watcher what to do:
 
 <CodeGroup>
 ```ts TypeScript
 import { Paddock } from "@paddockai/server";
 
 const paddock = new Paddock();
-const project = paddock.project("prj_01h455vb4pex5vsknk084sn01p");
 const watched = "agt_01h455vb4pex5vsknk084sn02q";
 const watcher = paddock.agent("agt_01h455vb4pex5vsknk084sn03r");
 
-const token = await project.tokens.create({
+const { token } = await paddock.project("prj_01h455vb4pex5vsknk084sn01p").tokens.create({
   agents: [watched],
   ttlSeconds: 86400,
   author: { id: `watcher:${watcher.id}`, name: "Reviewer" },
   grants: [],
 });
-await watcher.files.write("/home/user/.watch-token", token.token);
+await watcher.files.write("/home/user/.watch-token", token);
 await watcher.sessions.create({
   externalId: "watch",
-  message: { text: `Watch agent ${watched} with the token in /home/user/.watch-token and report every failed turn.` },
+  message: { text: `Watch agent ${watched} with the token in ~/.watch-token, and report every failed turn.` },
 });
 ```
 
@@ -37,9 +36,9 @@ await watcher.sessions.create({
 package main
 
 import (
-	"strings"
 	"context"
 	"log"
+	"strings"
 
 	"go.paddockai.dev/paddock"
 )
@@ -63,14 +62,34 @@ func main() {
 	if _, err := client.Agent(watcher).Files.Write(ctx, "/home/user/.watch-token", strings.NewReader(token.Token)); err != nil {
 		log.Fatal(err)
 	}
+	if _, err := client.Agent(watcher).Sessions.Create(ctx, paddock.CreateSessionRequest{
+		ExternalID: paddock.Ptr("watch"),
+		Message:    &paddock.SessionMessage{Text: "Watch agent " + watched + " with the token in ~/.watch-token, and report every failed turn."},
+	}); err != nil {
+		log.Fatal(err)
+	}
 }
 ```
 </CodeGroup>
 
-A token lives at most 24 hours. For a longer watch, your backend writes a new token before the old one expires; over raw HTTP, a watch whose token expired ends with `end`, reason `token_expired`, and the watcher reconnects from its latest cursor with the new token. The SDKs consume `token_expired` themselves and reconnect with a fresh token, so an app on an SDK never sees it.
+A token lives for at most 24 hours. For a longer watch, have your backend write a new one before the old one expires. To show the watcher one session only, create the token with `session` in place of `agents`.
 
-## What the watcher does
+## Tell the watcher how to look
 
-Inside its sandbox, the watcher follows the watched agent with the token, for example with `curl` against `GET /agents/{agentId}/sessions/watch` to see which sessions are working or need an answer, and `GET /sessions/{sessionId}/watch` to read a session's turns as they end, or with a small script on the client SDK. It keeps the latest cursor it received in a file so it resumes where it stopped. The raw events and their stream are for deployment credentials only, and a token gets `403` on them. Narrow the token to one session with `session` to let the watcher see only that session, or give it several agents with `agents` to watch each of their session watches with one token.
+Put the two requests into the watcher's instructions or a [skill](/guides/tools#skills), with the base URL of your deployment:
 
-The watcher never changes the watched agent: a send, an answer, a file operation, or an exec with its token is `403 forbidden`. To act on what it saw, it reports in its own session, which your backend watches, and your system decides.
+```markdown skills/watch/SKILL.md
+---
+name: watch
+description: How to follow the sessions of another agent.
+---
+
+Send the token in ~/.watch-token as `Authorization: Bearer <token>`.
+
+- `curl -N https://paddock.example.com/v1/agents/<agentId>/sessions/watch` streams each session with its state.
+- `curl -N https://paddock.example.com/v1/sessions/<sessionId>/watch` streams one session with its turns.
+
+Each update has an `id`. Keep the last one in a file. After a disconnect, add `?since=<id>` to go on from there.
+```
+
+The watcher reports in its own session, which your backend reads, and your system decides what to do. When you need to check only now and then, a [schedule](/guides/inbox#schedules) that makes the requests itself costs no model call while nothing is wrong.

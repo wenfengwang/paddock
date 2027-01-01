@@ -1,73 +1,92 @@
 ---
 title: "Introduction"
-description: "The HTTP API behind every SDK: base URL, authentication, JSON, IDs, lists, writes, and errors."
+description: "Call Paddock over HTTP: the base URL, authentication, ids, lists, safe retries and errors."
 ---
 
-Every SDK calls this HTTP API, and you can call it directly. The pages of this reference are generated from Paddock's OpenAPI document, which is generated from the same proto definitions as the SDKs' types.
+The [SDKs](/server-sdk/overview) and the CLI call this HTTP API, and any program can. Use it directly from a language without an SDK.
 
-## Base URL
+## First request
 
-Each deployment serves the API under `/v1` at its own base URL, its origin, such as `https://paddock.example.com`. `paddock auth login` saves the base URL the deployment returns, and the SDKs take it as `baseUrl` or `PADDOCK_BASE_URL` and add `/v1` themselves; a base URL that is not an absolute `http` or `https` URL, or that ends in `/v1`, is an error. There is no default. A local `paddock server` serves the same routes at `http://127.0.0.1:8080`. The examples use `$PADDOCK_BASE_URL`.
-
-A path is taken as you send it. One with an empty segment, `.` or `..`, escaped or not, belongs to no route and is `404 not_found`; the API never redirects.
-
-## Authentication
-
-Send a deployment credential or a client token as a bearer token:
+Every route begins with the address of your Paddock server and `/v1`. Send a credential as a bearer token:
 
 ```bash
-curl $PADDOCK_BASE_URL/v1/projects/$PADDOCK_PROJECT/agents \
+curl "$PADDOCK_BASE_URL/v1/projects" \
   -H "Authorization: Bearer $PADDOCK_CREDENTIAL"
 ```
 
-A route that creates or lists something of a project names the project in its path, `/projects/{projectId}/…`; a route under an agent or a session needs none. `GET /projects` lists the projects a credential reaches. See [Authentication](/platform/authentication) for what each credential may call. An [inbox address](/api-reference/inbox-addresses) takes no credential.
+On the [local server](/guides/self-hosting#local-server), the address is `http://127.0.0.1:8080`. [Authentication](/platform/authentication) explains the two kinds of credentials, for your backend and for browsers.
 
-## JSON
+Routes that create or list things of a project begin with `/v1/projects/{projectId}`. Agents and sessions have ids of their own, so their routes need no project. Only [inbox addresses](/api-reference/inbox-addresses) take no credential.
 
-| Rule | Meaning |
-| --- | --- |
-| Names | camelCase. A template version is a bundle sent as `multipart/form-data`, and a `paddock.yaml` keeps its snake_case fields; file contents are raw bytes; streams are `text/event-stream` |
-| Null | An unset nullable field is `null`, never left out |
-| Times | RFC 3339 in UTC with exactly milliseconds: `2026-12-03T10:00:00.120Z` |
-| Enums | Strings |
-| Unknown values | Clients must accept fields, event types, message kinds, and enum values they do not know |
+## Format
 
-## IDs
+- Bodies are JSON with camelCase names. File contents are raw bytes, and a template is uploaded as `multipart/form-data`.
+- A field without a value is `null` in an answer, never left out.
+- Times are in UTC with milliseconds: `2026-12-03T10:00:00.120Z`.
+- Watches and streams are `text/event-stream`.
+- Accept fields, event types and enum values that you do not know. New ones can come with any version.
 
-Paddock's IDs are a prefix and a 26-character ULID, such as `agt_01h455vb4pex5vsknk084sn02q`. Treat them as opaque strings.
+## Ids
 
-| Prefix | Identifies |
+An id is a prefix and 26 characters, such as `agt_01h455vb4pex5vsknk084sn02q`. Treat it as an opaque string.
+
+| Prefix | What it names |
 | --- | --- |
 | `prj_` | A project |
-| `agt_` | An agent; a client may choose it |
+| `agt_` | An agent. You may choose it |
 | `ses_` | A session |
-| `msg_` | A message; a client may choose it |
+| `msg_` | A message. You may choose it |
 | `trn_` | A turn |
-| `evt_` | An event, and a question request |
+| `evt_` | An event, or a question |
 | `tok_` | A client token |
 | `sbp_` | A sandbox provider |
-| `req_` | A request; the SDKs give it as the error's `requestId` |
-
-A terminal's ID is chosen by the client: 1 to 64 of `[A-Za-z0-9_-]`. A commit of an agent's directory has its git id, and an inbox entry its name.
+| `req_` | A request, for the server's log |
 
 ## Lists
 
-Every list takes `limit` (default 50, at most 200) and `cursor`, and returns:
+A list takes `limit`, 50 by default and at most 200, and `cursor`. It answers with a page:
 
 ```json
 { "data": [], "nextCursor": null }
 ```
 
-Pass `nextCursor` as `cursor` for the next page; it is `null` on the last. Two lists are always whole and take neither `limit` nor `cursor`: a project's sandbox providers, and an agent's terminals, whose answer has `data` alone. The event list uses the same shape with its own starting points, `after` and `before`; see [Events and streaming](/guides/streaming#read-pages).
+Pass `nextCursor` as `cursor` to get the next page. It is `null` on the last one. Turns and events have limits of their own, which their pages name.
 
-## Writes
+## Safe retries
 
-A message write, a send, a stop, a compact, an answer or a session's create with a message, is safe to retry by its message id and takes no `Idempotency-Key`. Every other `POST`, `PUT`, `PATCH`, and `DELETE` accepts an `Idempotency-Key` header, and a write that stores its answer replays it on a retry with the same key; see [Errors](/platform/errors#retries-and-idempotency). Every write but a client token's create, whose body names the token's `author`, also accepts a `Paddock-Author` header, `{"id": "u_7", "name": "Ada"}` with every character outside printable ASCII escaped as `\uXXXX`: the user a deployment credential's request acts for, recorded as the actor of what it writes. No other request body carries an author. A client token's request with the header is `400 invalid_request`; see [Who acted](/platform/authentication#who-acted).
+Give a write a name, and you can repeat it until you get an answer:
 
-## Client identification
+| Write | How to name it |
+| --- | --- |
+| A message, a stop, a compaction or an answer | `messageId` in the body: `msg_` and a [ULID](https://github.com/ulid/spec) |
+| Any other write | An `Idempotency-Key` header |
 
-A request may carry a `Paddock-Client` header, `NAME/VERSION`, naming the program that sent it. The SDKs send their own on every request, `js-server/VERSION`, `js-client/VERSION` or `go/VERSION` with their version, and the CLI sends `cli/VERSION`. The server records it in its request log and answers the same with or without it.
+A repeat with the same name returns the first answer. [Errors](/platform/errors) says which answers are kept and how long. Creating a token and running a command take no key, and do their work again.
+
+## Headers
+
+| Header | Meaning |
+| --- | --- |
+| `Authorization` | `Bearer` and the credential |
+| `Idempotency-Key` | The name of a write |
+| `Paddock-Author` | The user of your app that a write is for: `{"id": "u_7", "name": "Ada"}`, with characters outside ASCII as `\uXXXX`. Only with a deployment credential |
+| `Paddock-Client` | Your program's name and version, `NAME/VERSION`, for the server's log |
 
 ## Errors
 
-Every response outside `2xx` is `{ "error": { "code", "reason", "message", "retryable", "retryAfterMs", "details" } }`: a stable `code`, the category; the `reason`, the specific condition, or `null`; whether the SDKs retry it themselves; and how long to wait. See [Errors](/platform/errors).
+Every answer outside `2xx` has the same body:
+
+```json
+{
+  "error": {
+    "code": "not_found",
+    "reason": null,
+    "message": "no agent agt_01h455vb4pex5vsknk084sn02q",
+    "retryable": false,
+    "retryAfterMs": null,
+    "details": {}
+  }
+}
+```
+
+Decide by `code` and `reason`, and show `message` to a person. Repeat a request only when `retryable` is `true`. [Errors](/platform/errors) lists them all.

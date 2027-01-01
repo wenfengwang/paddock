@@ -1,34 +1,28 @@
 ---
 title: "Connect with client tokens"
-description: "Create one PaddockClient with a token(scope) callback, mint tokens on your backend with the grants you decide, and know how the client caches, refreshes and retries."
+description: "Write the backend route that returns client tokens, create a PaddockClient, and choose what a browser may do."
 ---
 
-Paddock has no idea who your users are, so only your backend can decide whether a user may reach an agent or a session, and what they may do there. It says so by minting a client token with the server SDK. The browser asks your backend for one through a callback you give the client, `token(scope)`.
+Paddock does not know your users. Your backend decides who may reach which agent, and gives the browser a **client token** that says so. A token covers some agents or one session, holds the grants you choose, and expires.
 
-A token covers a set of agents or one session. The client serves your app's end users, and they work with agents and sessions; a project is your unit as the operator, grouping agents, templates and providers, so a client token never reaches a project. Data of the whole project, such as the sessions across its agents, its model catalog and its usage, is for your backend, which reads it with the [server SDK](/server-sdk/overview) and a deployment credential.
+The client asks for a token when it needs one, through a function you give it, `token(scope)`. The scope says what the call is for:
 
-One `PaddockClient` serves any number of agents and sessions: before each call it works out the call's scope and asks the callback for a token of that scope. There are two:
-
-| Scope | For |
+| Scope | When |
 | --- | --- |
 | `{ sessionId }` | A call on `client.session(id)` |
-| `{ agentIds }` | A call on `client.agent(id)` or on a session handle from it, `{ agentIds: [id] }` |
-
-The callback gets only the scope, never grants: which grants a token carries is your backend's decision alone, and the client never asks for one.
+| `{ agentIds: [id] }` | A call on `client.agent(id)`, or on a session handle made from it |
 
 ## The backend route
 
-Your backend checks the user, decides the grants, and mints the token with [`paddock.project(id).tokens.create`](/server-sdk/tokens/create). You write this route yourself; it is a few lines. This one is a Next.js route handler: it reads the `TokenScope` the client's callback posts, mints a session scope's token with `session`, whose agent Paddock finds, and an agent scope's with `agents`, answers `403` when one of the token's agents is not the user's, and returns the `ClientToken` as JSON. `requireUser` and `agentsOf` are yours, wired to your own sign-in.
+The route checks the user, creates a token for the scope, and returns it. This is a Next.js route. `requireUser` and `agentsOf` are your own sign-in and policy:
 
 ```ts app/api/paddock-token/route.ts
-import { Paddock } from "@paddockai/server";
-import type { TokenScope } from "@paddockai/client";
-// Your own sign-in and policy.
+import { Paddock, type TokenScope } from "@paddockai/server";
+
 declare function requireUser(req: Request): Promise<{ id: string; name: string }>;
 declare function agentsOf(user: { id: string }): Promise<string[]>;
 
-const paddock = new Paddock(); // reads PADDOCK_CREDENTIAL
-const project = paddock.project(process.env.PADDOCK_PROJECT!);
+const project = new Paddock().project(process.env.PADDOCK_PROJECT!);
 
 export async function POST(req: Request) {
   const user = await requireUser(req);
@@ -47,21 +41,19 @@ export async function POST(req: Request) {
 }
 ```
 
-Three points keep the route safe:
+- **Check the agents of the token before you return it.** Paddock creates a token for any agent or session of the project. `token.agents` names the agents it covers, also for a session.
+- **If users share an agent,** also check whose session it is. A token for the agent can read all its sessions.
+- **Give only the grants that the page needs.** The client never asks for grants.
 
-- **Narrow a session-scope token to that session.** For a `{ sessionId }` scope, pass `session` so the token works for that session only. Paddock finds the session's agent and names it in the token's `agents`; the route reads nothing first.
-- **Compare the token's agents with the user's.** Paddock mints a token for any agent and any session of the project. Its `agents` has every agent it covers, for both scopes, so one check serves both: when an agent is not the user's, answer `403` without the token. When users share an agent but may not read each other's sessions, your app has to keep whose session it is and mint tokens of a user's own sessions only, because a token for the agent reads them all.
-- **Give only the grants needed.** The route above gives `sessions:manage` for an agent scope and `sessions:send` for a session scope, enough to start sessions, and to send, stop and answer in one. Add `files:read`, `terminal` and the like to the agent scope only for a client that calls them.
-
-An agent scope can also be answered with a token narrowed to one session of the agent: with it, `get` and `watch` work, `client.agent(id).sessions.list()` lists only that session, and creating a session, files and terminals are `403`.
+Everything done with the token is recorded as done by its `author`. [Create a client token](/server-sdk/tokens/create) lists every field.
 
 ## The client
 
-```ts connect.ts
+```ts client.ts
 import { PaddockClient, PaddockError, type ClientToken, type TokenScope } from "@paddockai/client";
 
 async function token(scope: TokenScope): Promise<ClientToken> {
-  const res = await fetch("/api/paddock-token", { method: "POST", credentials: "include", body: JSON.stringify(scope) });
+  const res = await fetch("/api/paddock-token", { method: "POST", body: JSON.stringify(scope) });
   if (res.status === 403) {
     throw new PaddockError({ status: 403, code: "forbidden", message: "Access denied", retryable: false });
   }
@@ -69,52 +61,55 @@ async function token(scope: TokenScope): Promise<ClientToken> {
   return (await res.json()) as ClientToken;
 }
 
-const client = new PaddockClient({ token, baseUrl: "https://paddock.example.com" });
-const agent = client.agent("agt_01h455vb4pex5vsknk084sn02q");
-console.log((await agent.get()).sandbox.state);
-for await (const session of agent.sessions.list({ order: "lastActivityAt" })) {
-  console.log(session.id, session.agentId, session.externalId, session.summary.running, session.summary.pendingQuestions.length);
-}
+const client = new PaddockClient({ baseUrl: "https://paddock.example.com", token });
+const agent = await client.agent("agt_01h455vb4pex5vsknk084sn02q").get();
+console.log(agent.sandbox.state);
 ```
+
+The `403` matters for watches. A `PaddockError` with `retryable: false` ends a watch. After any other error from `token`, a watch keeps trying.
 
 | Option | Meaning |
 | --- | --- |
-| `token` | Required: `(scope) => Promise<ClientToken>`, the token your backend minted for that scope |
-| `baseUrl` | Required: the deployment's API origin, an absolute `http` or `https` URL such as `https://paddock.example.com`, without `/v1` |
-| `maxRetries` | Retries of a retryable error, a connection error, or a timed-out attempt; default 2 |
-| `timeoutMs` | The timeout of each attempt; default 60 seconds |
-| `fetch` | A `fetch` to use instead of the global one |
-| `WebSocket` | A `WebSocket` constructor for terminals instead of the global one |
+| `baseUrl` | Required. The address of your Paddock deployment, without `/v1` |
+| `token` | Required. Returns a client token for a scope |
+| `maxRetries` | How often a failed request is tried again. Default 2 |
+| `timeoutMs` | The time limit of each attempt. Default 60,000 |
+| `fetch`, `WebSocket` | Use these in place of the global ones |
 
-## How the client handles tokens
+A browser can call Paddock from any origin. You do not need to set up CORS.
 
-- It keeps one token per scope, keyed by the session id or by the sorted agent ids, and concurrent calls of one scope fetch it once.
-- It fetches a new one before the token's `expiresAt`, by a quarter of the token's lifetime and at most 60 seconds, so a 60-second token is used for 45 seconds. The lifetime is measured from when the token arrives.
-- A `401` from the Paddock API means the token expired: the client drops it, fetches a new one, and retries the call once. A second `401` is thrown as a `PaddockError`.
-- A `403` means the token lacks a grant the call needs. It is thrown as it is, with no new token and no retry.
-- A `404` means the agent or the session is gone, or the token cannot see it. It is thrown as it is.
-- A watch and a terminal connection take a new token when theirs expires and go on from where they were; your app sees nothing of it.
-- A regular call throws your callback's error as it is. To refuse a watch, throw a `PaddockError` with `retryable: false` from `token`, as for the `403` above. This ends the watch on the first token or on refresh. The iterator throws that same error, and React's `useSession`, `useAgent` and `useSessions` report `connection: "error"`. Your callback decides what counts as a refusal. Other callback errors, such as a network failure, put the watch in `reconnecting`, which [says why](/frontend-sdk/client/live-state#why-there-is-no-connection), and retry with backoff.
+## How tokens are refreshed
 
-Client tokens are signed by Paddock and checked without a lookup, so a token cannot be revoked on its own: it stays valid until it expires, or until its agent is deleted. Keep `ttlSeconds` short, from 60 to 86400 seconds, and let the client refresh; a change of grants then takes effect within one lifetime.
+The client keeps one token per scope and replaces it shortly before it expires. Watches and terminals continue with the new token, and your app notices nothing.
+
+A token cannot be taken back: it works until it expires or its agent is deleted. To make a change of rights take effect sooner, set a shorter `ttlSeconds` in the route. The default is one hour, and the shortest is 60 seconds.
 
 ## Grants
 
+Every token can read: the agent, its sandbox state, its sessions, their views, config and attachments, and the models and harnesses. A token for one session reads only that session. Grants allow more:
+
 | Grant | Allows |
 | --- | --- |
-| no grant | Reading the agent and its sandbox state, `agent.watch()`, listing sessions, reading sessions, their views and `session.config.get()`, `session.watch()`, and `session.readAttachment()` |
-| `sessions:send` | `send`, with or without attachments, `stop`, `compact` and `answer` on a session. Attachments need no `files:write`: Paddock writes them only into the message's own directory |
-| `sessions:manage` | Everything `sessions:send` allows, and creating a session (with or without its first message), `session.update()` of metadata, writes of the session's own config, and `session.delete()` |
-| `files:read` | `files.list`, `files.read`, `files.readStream` and `files.watch` |
-| `files:write` | `files.write` and `files.delete` |
-| `terminal` | `terminals.open`, `list`, `get`, `close` and `attach` |
-| `usage:read` | `session.usage()`, and `agent.usage()` with a token of the whole agent |
+| `sessions:send` | `send`, `stop`, `compact` and `answer`, with attachments |
+| `sessions:manage` | The same, and `sessions.create`, `session.update`, `session.delete` and writes of `session.config` |
+| `files:read` | `files.list`, `read`, `readStream` and `watch` |
+| `files:write` | `files.write` and `delete` |
+| `terminal` | Everything in `terminals` |
+| `usage:read` | `session.usage`, and `agent.usage` |
 
-`files:read`, `files:write` and `terminal` are only for a token of the whole agent, and only a token of the whole agent creates a session. Every token reads the model catalog of an agent it reaches, `client.agent(id).models()`, whatever its grants; it is the agent's project's catalog. Every token also reads what each [harness](/server-sdk/agents/harnesses) of the agent would offer a new session, `client.agent(id).harnesses()`. A token never reaches projects (the project's session list, model catalog and usage are `403` with a token), templates, providers, secrets, the agent's directory with its config, commits and inbox, the agent's deletion, other tokens, or raw events. A token's writes are recorded as its author.
+`files:*`, `terminal`, `sessions.create` and `agent.usage` need a token for the whole agent, not for one session.
 
-## Errors and retries
+## Errors
 
-Every failure is thrown as one of three classes: `PaddockError` for an answer that is not 2xx and for an input the client refuses before sending, `PaddockConnectionError` for a network failure, and `PaddockTimeoutError`, a `PaddockConnectionError`, for an attempt that timed out. Only a request that went out can end in a `PaddockConnectionError`; what fails before one does is a `PaddockError` with `requestId` `null`, or the error your `token` callback threw, as it is. `PaddockError` has `status`, `code`, `reason`, `details`, `requestId`, `retryAfterMs`, and `retryable`; `.is(e)` recognizes an error of either package. The client retries what is retryable, connection errors and timed-out attempts, up to `maxRetries`, honoring `Retry-After`, with the same idempotency key, so a retried write applies once. See [Errors and retries](/server-sdk/errors-and-retries) for every code and reason.
+A failed call throws one of these:
+
+| Class | When |
+| --- | --- |
+| `PaddockError` | Paddock refused the request, or the input was wrong before it was sent. Read `status`, `code`, `reason` and `details` |
+| `PaddockConnectionError` | No answer arrived |
+| `PaddockTimeoutError` | No answer arrived in time. It is a `PaddockConnectionError` too |
+
+Check with `PaddockError.is(e)` rather than `instanceof`. It also recognizes errors of the other `@paddockai` packages.
 
 ```ts errors.ts
 import { PaddockClient, PaddockError, newMessageId } from "@paddockai/client";
@@ -122,9 +117,13 @@ import { PaddockClient, PaddockError, newMessageId } from "@paddockai/client";
 declare const client: PaddockClient;
 
 try {
-  await client.session("ses_01h455vb4pex5vsknk084sn02q").send({ text: "Run the tests.", messageId: newMessageId() });
+  await client
+    .session("ses_01h455vb4pex5vsknk084sn02q")
+    .send({ messageId: newMessageId(), text: "Run the tests." });
 } catch (e) {
-  if (PaddockError.is(e) && e.status === 403) console.log("this user may not send here");
+  if (PaddockError.is(e) && e.status === 403) console.log("You may not send here.");
   else throw e;
 }
 ```
+
+A `403` means that the token lacks a grant, and a `404` that the agent or session is gone or outside the token. An error that your `token` function throws reaches the caller as it is. [Errors](/platform/errors) lists every code, and [retries](/server-sdk/errors-and-retries#retries) work as in the server SDK.
