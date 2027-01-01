@@ -120,12 +120,11 @@ async function startServer(
     if (process.env[name]) env[name] = process.env[name];
   }
   const home = join(work, "paddock");
-  await run("scripts/server-config.sh", [
-    join(home, "paddock-server.yaml"),
-    String(httpPort),
-    String(grpcPort),
-    String(pgPort),
-  ]);
+  await run(
+    "scripts/server-config.sh",
+    [join(home, "paddock-server.yaml"), String(httpPort), String(grpcPort), String(pgPort)],
+    { env: { ...process.env, PADDOCK_ANTHROPIC_MODELS: "claude-sonnet-5-5, does-not-start" } },
+  );
   await run(join(bin, "paddock"), ["server", "start", "--home", home], { env });
   const credentials = JSON.parse(readFileSync(join(work, "config/paddock/server/credentials"), "utf8")) as {
     credential: string;
