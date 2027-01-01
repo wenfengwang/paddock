@@ -362,13 +362,13 @@ func TestModelInfoEffortPiRealCLI(t *testing.T) {
 func testEndpoint(t *testing.T, url string) *linkv1.ModelEndpoint {
 	e := &linkv1.ModelEndpoint{BaseUrl: url, Models: map[string]*linkv1.ModelInfo{}}
 	facts := modelcatalog.FromFile(catalogtest.Models(t,
-		modelcatalog.Provider{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}},
-		modelcatalog.Provider{Name: "openai", Kind: "openai", Models: []string{"gpt-5.5"}},
+		modelcatalog.Provider{Name: "anthropic", Protocols: []string{"anthropic"}, Models: []string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}},
+		modelcatalog.Provider{Name: "openai", Protocols: []string{"openai"}, Models: []string{"gpt-5.5"}},
 	))
 	for _, p := range facts.Providers() {
 		for _, id := range p.Models {
 			m, _ := facts.Lookup(id)
-			e.Models[id] = &linkv1.ModelInfo{Protocol: modelcatalog.PiProtocol(p.Kind), Efforts: m.ConfigEfforts(), Fast: slices.Contains(m.Speeds, "fast"), ContextWindow: m.ContextWindow, MaxInputTokens: m.MaxInputTokens, MaxOutputTokens: m.NonStreamingOutputLimit()}
+			e.Models[id] = &linkv1.ModelInfo{Protocol: p.Protocols[0], Efforts: m.ConfigEfforts(), Fast: slices.Contains(m.Speeds, "fast"), ContextWindow: m.ContextWindow, MaxInputTokens: m.MaxInputTokens, MaxOutputTokens: m.NonStreamingOutputLimit()}
 			e.ProviderModels = append(e.ProviderModels, id)
 		}
 	}

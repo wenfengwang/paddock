@@ -73,10 +73,10 @@ Each model request a harness sends is one record:
 | `provider`                    | The model provider's name (section 1.2)                                                                                                            |
 | `scope`                       | `deployment` for a provider of the deployment's file, `project` for one of the project's                                                           |
 | `model`                       | The model id the harness asked for, as the provider names it: the provider's raw model id, never rewritten, and never the version name a vendor answers with |
-| `mode`                        | The vendor's service mode the request asked for, such as `fast`; none for the standard mode, and none for a translated call, which has no fast mode (811 §4.3) |
-| `servedSpeed`                 | The native vendor's reported speed, `standard` or `fast`; absent for translated calls or without confirmation |
+| `mode`                        | The vendor's service mode the request asked for, such as `fast`; none for the standard mode |
+| `servedSpeed`                 | The speed the vendor reported, `standard` or `fast`; absent without confirmation |
 | `reportKind`                  | `final` for a final usage report, `partial` for only a running report, `missing` for no usable report |
-| `usage`                       | The token counts the vendor reported in its response, as the existing `Usage` type: `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens` (264 §4.1); for a call the model endpoint translated to another vendor's API, the vendor's counts converted as 811 §8 says |
+| `usage`                       | The token counts the vendor reported in its response, as the existing `Usage` type: `inputTokens`, `outputTokens`, `cacheReadTokens`, `cacheWriteTokens` (264 §4.1). `inputTokens` leaves out cache reads and writes, which a Responses vendor counts in its `input_tokens` |
 | `durationMs`                  | How long the request took, from when it was sent until it ended                                                                                    |
 | `ok`                          | Whether the vendor answered normally                                                                                                               |
 

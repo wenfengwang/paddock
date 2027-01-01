@@ -1,0 +1,1 @@
+{"name":"gateway","protocols":["openai","anthropic"],"baseUrl":"https://gateway.acme.example","apiKey":"sk-test-0000","models":["acme-large","acme-small"],"testModel":"acme-small"}

@@ -846,7 +846,7 @@ message AgentSecretInput {
 
 // Model is a model the project can use, from the deployment's model
 // provider or from one of the project's. Limits, efforts and speeds are
-// vendor facts, not config choices, harness support or account access.
+// vendor facts, not config choices or account access.
 // Unknown facts are null; an empty list means no such choices.
 message Model {
   reserved 2;
@@ -871,6 +871,10 @@ message Model {
   optional string default_effort = 9;
   // Speeds lists the vendor's speed modes, such as standard and fast.
   optional paddock.core.v1.StringList speeds = 10;
+  // Harnesses are those that can run the model, because its provider
+  // serves a protocol they speak: claude-code, codex, pi, native, or a
+  // harness added later.
+  repeated string harnesses = 11;
 }
 
 // ---- Usage ----
@@ -1193,17 +1197,18 @@ message ModelProvider {
   // Name is unique in the project and fixed at creation: 1 to 32 of
   // [a-z0-9-].
   string name = 1;
-  // Kind is the provider's API: anthropic is the Messages API, openai the
-  // Responses API, gemini the Gemini API. Every harness runs every kind's
-  // models.
-  string kind = 2 [(paddock.values) = "anthropic|openai|gemini"];
-  // BaseUrl is the provider's own origin URL. Null for the kind's official
-  // address.
+  // Protocols are the APIs that the provider's endpoint serves, the
+  // preferred one first: anthropic is the Messages API, openai the
+  // Responses API. They decide which harnesses can run its models.
+  repeated string protocols = 2 [(paddock.values) = "anthropic|openai"];
+  // BaseUrl is the provider's own origin URL. Null for the official address
+  // of its only protocol.
   optional string base_url = 5;
   // KeyPreview is the key's first 4 and last 4 characters.
   string key_preview = 6;
   repeated ProviderModel models = 7;
-  // Status is whether the key worked when last seen. Routing ignores it.
+  // Status is whether the provider worked when last seen. Routing ignores
+  // it.
   string status = 8 [(paddock.values) = "ok|failing"];
   // LastError is what the provider answered, while failing.
   optional string last_error = 9;
@@ -1224,43 +1229,64 @@ message ProviderModel {
 // CreateModelProviderRequest creates a model provider.
 message CreateModelProviderRequest {
   string name = 1;
-  string kind = 2 [(paddock.values) = "anthropic|openai|gemini"];
-  // BaseUrl is the vendor's https origin URL, without query or fragment
-  // and not ending in /v1; left out, the kind's official address.
+  // Protocols are the APIs that the endpoint serves, the preferred one
+  // first, each at most once.
+  repeated string protocols = 2 [(paddock.required) = true, (paddock.values) = "anthropic|openai"];
+  // BaseUrl is the provider's https origin URL, without query or fragment
+  // and not ending in /v1. Left out, it is the protocol's official address;
+  // required with two protocols.
   optional string base_url = 3;
   string api_key = 4;
   // Models are the provider's model ids.
   repeated string models = 5 [(paddock.required) = true];
-  // TestModel is the model of a one-token request, when the provider lists
-  // no models or is a gemini provider; default the first of models.
+  // TestModel is the model that the provider is tried with; default the
+  // first of models.
   optional string test_model = 6;
 }
 
 // UpdateModelProviderRequest changes a model provider. An unset field
-// keeps its value.
+// keeps its value. A new key, base URL or list of protocols is tried first.
 message UpdateModelProviderRequest {
   optional string base_url = 1 [(paddock.omit_unset) = true];
   optional string api_key = 2 [(paddock.omit_unset) = true];
   // Models is the whole list.
   optional paddock.core.v1.StringList models = 3 [(paddock.omit_unset) = true];
   optional string test_model = 4 [(paddock.omit_unset) = true];
+  // Protocols is the whole list. Dropping a protocol that a template
+  // version or an agent needs for a model it names is 409 conflict.
+  optional ProtocolList protocols = 5 [(paddock.omit_unset) = true];
 }
 
-// TestProviderRequest verifies a stored key.
+// ProtocolList is a list of the protocols of a model provider.
+message ProtocolList {
+  repeated string values = 1 [(paddock.values) = "anthropic|openai"];
+}
+
+// TestProviderRequest tries a stored provider.
 message TestProviderRequest {
   optional string test_model = 1;
 }
 
-// ProviderTest is the outcome of a verification of a provider's key.
+// ProviderTest is the outcome of trying a model provider: in each of its
+// protocols a short conversation with a tool.
 message ProviderTest {
+  reserved 4;
+  // Ok is whether every protocol works.
   bool ok = 1;
-  // Models are the ids the provider lists, [] when it lists none. Null
-  // when the key was checked without a list, as for a gemini provider or a
-  // provider whose own base URL serves no model list, and when the check
-  // failed.
+  // Models are the ids that the provider lists. Null when it serves no
+  // list.
   optional paddock.core.v1.StringList models = 3;
-  // Error is what the provider answered, when not ok.
-  optional string error = 4;
+  // Protocols has the outcome of each protocol, in the provider's order.
+  repeated ProtocolTest protocols = 5;
+}
+
+// ProtocolTest is the outcome of trying one protocol of a model provider.
+message ProtocolTest {
+  string protocol = 1 [(paddock.values) = "anthropic|openai"];
+  bool ok = 2;
+  // Error is the step that failed and why, in the provider's own words if
+  // it answered. Null when ok.
+  optional string error = 3;
 }
 
 // ---- Projects ----

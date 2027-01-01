@@ -21,7 +21,7 @@ async function modelProvider(p: Paddock, projectId: string, name: string, models
   const mp = server().modelProvider;
   return await p.project(projectId).modelProviders.create({
     name,
-    kind: "anthropic",
+    protocols: ["anthropic"],
     baseUrl: mp.baseUrl,
     apiKey: mp.apiKey,
     models,
@@ -145,7 +145,7 @@ describe("model providers", () => {
     const h = p.project(prj);
     const byTpl = unique("bytpl").replace(/-/g, "");
     const created = await modelProvider(p, prj, byTpl);
-    expect(created).toMatchObject({ name: byTpl, kind: "anthropic", status: "ok", lastError: null });
+    expect(created).toMatchObject({ name: byTpl, protocols: ["anthropic"], status: "ok", lastError: null });
     expect(created.keyPreview).not.toBe(server().modelProvider.apiKey);
     expect(JSON.stringify(created)).not.toContain(server().modelProvider.apiKey);
     expect(created.models.map((m) => m.id)).toEqual(["m1", "m2"]);

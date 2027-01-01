@@ -68,8 +68,8 @@ type ModelEndpoint struct {
 	// ProviderProtocols holds, for Pi only, the protocol Pi calls each of
 	// the project's model providers with, by name: "anthropic" or "openai".
 	ProviderProtocols map[string]string
-	// Models holds what each model of the catalog offers, by the id the
-	// harness names it. The Claude Code and Pi adapters register such a
+	// Models holds what each model that the harness can run offers, by the
+	// id the harness names it. The Claude Code and Pi adapters register such a
 	// model with the harness as offering exactly this; the Codex adapter
 	// checks an effort and the fast speed against it. Native uses the
 	// selected model's effort levels and token limits.
@@ -82,10 +82,8 @@ type ModelEndpoint struct {
 
 // ModelInfo is what one model the endpoint serves offers.
 type ModelInfo struct {
-	// Protocol is "anthropic" for a model of an Anthropic Messages
-	// provider and "openai" for any other. Pi calls the model with it;
-	// Claude Code reaches a model that is not "anthropic" through the
-	// endpoint's translation.
+	// Protocol is the one the harness calls the model with: "anthropic" is
+	// the Messages API, "openai" the Responses API. Only Pi has a choice.
 	Protocol string
 	// Efforts are the effort levels the model offers.
 	Efforts []types.Effort

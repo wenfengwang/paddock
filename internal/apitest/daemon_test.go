@@ -689,7 +689,7 @@ func TestModelMessagesOnWatchAndReconnect(t *testing.T) {
 }
 
 func TestCodexDefaultNeedsAnExactRoute(t *testing.T) {
-	deployment := modelcatalog.FromFile(catalogtest.Models(t, modelcatalog.Provider{Name: "primary", Kind: "openai", Models: []string{"gpt-6.3-astra"}}))
+	deployment := modelcatalog.FromFile(catalogtest.Models(t, modelcatalog.Provider{Name: "primary", Protocols: []string{"openai"}, Models: []string{"gpt-6.3-astra"}}))
 	if _, known := deployment.Lookup("gpt-5.5"); !known {
 		t.Fatal("fixture requires metadata without a deployment binding")
 	}
@@ -742,7 +742,7 @@ func TestModelUnavailableEndsTheNextTurn(t *testing.T) {
 			e := newEnv(t)
 			providers := "/v1/projects/" + e.project + "/model-providers"
 			e.want(e.do(call{method: "POST", pattern: "/v1/projects/{projectId}/model-providers", path: providers,
-				body: map[string]any{"name": "byok", "kind": "anthropic", "baseUrl": e.provider.srv.URL, "apiKey": goodKey, "models": []string{"m1"}}}), 200, "")
+				body: map[string]any{"name": "byok", "protocols": []string{"openai", "anthropic"}, "baseUrl": e.provider.srv.URL, "apiKey": goodKey, "models": []string{"m1"}}}), 200, "")
 			agentID := e.createAgent(nil)["id"].(string)
 			sessionID := ids.New("ses")
 			if _, err := e.control.CreateSession(e.ctx, control.CreateSession{AgentID: agentID, SessionID: sessionID, EventID: ids.New("evt"), Harness: tc.harness,
@@ -774,7 +774,7 @@ func TestModelUnavailableEndsTheNextTurn(t *testing.T) {
 				want = 2
 			}
 			e.waitTurnEnded(agentID, sessionID, want)
-			if got := e.failedTurnError(sessionID, "model_unavailable"); got != remedy.NoProvider("byok/m1") {
+			if got := e.failedTurnError(sessionID, "model_unavailable"); got != remedy.NoProvider("byok/m1", tc.harness) {
 				t.Fatalf("the turn's error %q", got)
 			}
 			st, err := projection.SessionState(e.ctx, e.pool, sessionID, 0)
@@ -789,7 +789,7 @@ func TestModelUnavailableEndsAHeldTurn(t *testing.T) {
 	e := newEnv(t)
 	providers := "/v1/projects/" + e.project + "/model-providers"
 	e.want(e.do(call{method: "POST", pattern: "/v1/projects/{projectId}/model-providers", path: providers,
-		body: map[string]any{"name": "byok", "kind": "anthropic", "baseUrl": e.provider.srv.URL, "apiKey": goodKey, "models": []string{"m1"}}}), 200, "")
+		body: map[string]any{"name": "byok", "protocols": []string{"openai", "anthropic"}, "baseUrl": e.provider.srv.URL, "apiKey": goodKey, "models": []string{"m1"}}}), 200, "")
 	agentID := e.createAgent(nil)["id"].(string)
 	sessionID := ids.New("ses")
 	if _, err := e.control.CreateSession(e.ctx, control.CreateSession{AgentID: agentID, SessionID: sessionID, EventID: ids.New("evt"), Harness: "claude-code",
@@ -813,7 +813,7 @@ func TestModelUnavailableEndsAHeldTurn(t *testing.T) {
 	waitFor(t, "the model endpoints without byok", func() bool { return e.endpointFrames.Load() > before })
 	a.Emit(fakeadapter.Over(types.MainThreadID, types.OutcomeCompleted))
 	e.waitTurnEnded(agentID, sessionID, 2)
-	if got := e.failedTurnError(sessionID, "model_unavailable"); got != remedy.NoProvider("byok/m1") {
+	if got := e.failedTurnError(sessionID, "model_unavailable"); got != remedy.NoProvider("byok/m1", "claude-code") {
 		t.Fatalf("the held turn's error %q", got)
 	}
 }

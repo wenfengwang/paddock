@@ -20,8 +20,8 @@ import (
 func TestProvidersFromFile(t *testing.T) {
 	var ps []config.ModelProvider
 	if err := json.Unmarshal([]byte(`[
-		{"name":"a","kind":"anthropic","api_key":"ka","base_url":"https://a.example/x"},
-		{"name":"o","kind":"openai","api_key":"ko"}]`), &ps); err != nil {
+		{"name":"a","protocols":["anthropic"],"api_key":"ka","base_url":"https://a.example/x"},
+		{"name":"o","protocols":["openai"],"api_key":"ko"}]`), &ps); err != nil {
 		t.Fatal(err)
 	}
 	file := &config.File{Models: config.Models{Providers: ps, Catalog: []config.Model{{ID: "m1", Provider: "a"}, {ID: "m2", Provider: "o"}, {ID: "m3", Provider: "o"}, {ID: "unbound"}}}}

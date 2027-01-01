@@ -78,6 +78,7 @@ type CheckDefinitionRequest struct {
 	AgentId       string                 `protobuf:"bytes,1,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	Models        []string               `protobuf:"bytes,3,rep,name=models,proto3" json:"models,omitempty"`
 	Secrets       []string               `protobuf:"bytes,5,rep,name=secrets,proto3" json:"secrets,omitempty"`
+	Harness       string                 `protobuf:"bytes,6,opt,name=harness,proto3" json:"harness,omitempty"` // what has to run the models; empty when none is chosen
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -131,6 +132,13 @@ func (x *CheckDefinitionRequest) GetSecrets() []string {
 		return x.Secrets
 	}
 	return nil
+}
+
+func (x *CheckDefinitionRequest) GetHarness() string {
+	if x != nil {
+		return x.Harness
+	}
+	return ""
 }
 
 type CheckDefinitionResponse struct {
@@ -1334,11 +1342,12 @@ const file_paddock_svc_v1_api_proto_rawDesc = "" +
 	"\n" +
 	"\x18paddock/svc/v1/api.proto\x12\x0epaddock.svc.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a\x1dpaddock/core/v1/message.proto\x1a\x1apaddock/link/v1/link.proto\x1a!paddock/public/v1/resources.proto\x1a\x1cpaddock/svc/v1/gateway.proto\"5\n" +
 	"\x18GetLatestTemplateRequest\x12\x19\n" +
-	"\bagent_id\x18\x01 \x01(\tR\aagentId\"q\n" +
+	"\bagent_id\x18\x01 \x01(\tR\aagentId\"\x8b\x01\n" +
 	"\x16CheckDefinitionRequest\x12\x19\n" +
 	"\bagent_id\x18\x01 \x01(\tR\aagentId\x12\x16\n" +
 	"\x06models\x18\x03 \x03(\tR\x06models\x12\x18\n" +
-	"\asecrets\x18\x05 \x03(\tR\asecretsJ\x04\b\x02\x10\x03J\x04\b\x04\x10\x05\"Z\n" +
+	"\asecrets\x18\x05 \x03(\tR\asecrets\x12\x18\n" +
+	"\aharness\x18\x06 \x01(\tR\aharnessJ\x04\b\x02\x10\x03J\x04\b\x04\x10\x05\"Z\n" +
 	"\x17CheckDefinitionResponse\x12\x1a\n" +
 	"\bproblems\x18\x01 \x03(\tR\bproblems\x12#\n" +
 	"\runset_secrets\x18\x02 \x03(\tR\funsetSecrets\"1\n" +

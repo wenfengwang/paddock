@@ -51,12 +51,12 @@ func TestTemplateModelsAreInTheCatalog(t *testing.T) {
 	for doc, field := range map[string]string{
 		reviewer("claude-unknown-1"): "config.model",
 		reviewer("acme/m1"):          "config.model",
+		reviewer("gpt-5.5"):          "config.model",
 		strings.Replace(reviewer("claude-sonnet-5-5"), "  permission_mode: bypass\n", "  small_model: nope/m\n  permission_mode: bypass\n", 1): "config.small_model",
 	} {
 		wantField(t, e, e.createVersion("reviewer", bundle(t, doc, map[string]string{"AGENTS.md": "Review."})), field)
 	}
 	e.want(e.createVersion("reviewer", bundle(t, reviewer("claude-sonnet-5-5"), map[string]string{"AGENTS.md": "Review."})), 200, "")
-	e.want(e.createVersion("reviewer", bundle(t, reviewer("gpt-5.5"), map[string]string{"AGENTS.md": "Review."})), 200, "")
 }
 
 func TestNullIsNotAValueOfAnUpdate(t *testing.T) {
@@ -85,7 +85,7 @@ func TestNullIsNotAValueOfAnUpdate(t *testing.T) {
 
 	providers := "/v1/projects/" + e.project + "/model-providers"
 	e.want(e.do(call{method: "POST", pattern: "/v1/projects/{projectId}/model-providers", path: providers,
-		body: map[string]any{"name": "byok", "kind": "anthropic", "baseUrl": e.provider.srv.URL, "apiKey": goodKey, "models": []string{"m1"}}}), 200, "")
+		body: map[string]any{"name": "byok", "protocols": []string{"anthropic"}, "baseUrl": e.provider.srv.URL, "apiKey": goodKey, "models": []string{"m1"}}}), 200, "")
 	for _, f := range []string{"baseUrl", "apiKey", "models", "testModel"} {
 		wantField(t, e, e.do(call{method: "PATCH", pattern: "/v1/projects/{projectId}/model-providers/{name}", path: providers + "/byok",
 			body: map[string]any{f: nil}}), f)

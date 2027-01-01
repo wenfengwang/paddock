@@ -369,8 +369,8 @@ func TestServe(t *testing.T) {
 		t.Fatal(err)
 	}
 	models := modelcatalog.FromFile(catalogtest.Models(t,
-		modelcatalog.Provider{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}},
-		modelcatalog.Provider{Name: "openai", Kind: "openai", Models: []string{"gpt-5.5"}},
+		modelcatalog.Provider{Name: "anthropic", Protocols: []string{"anthropic"}, Models: []string{"claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"}},
+		modelcatalog.Provider{Name: "openai", Protocols: []string{"openai"}, Models: []string{"gpt-5.5"}},
 	))
 	apiSvc, err := apiservice.New(ctx, apiservice.Options{DB: db.Pool, Gateway: gateway{GatewayClient: svcv1.NewGatewayClient(gwConn), s: s},
 		Runtime: svcv1.NewRuntimeClient(rtConn), Log: log, TokenKeys: tokenKeys, SecretKey: secretKey, Plugin: oneProject(project), DeploymentModels: models})

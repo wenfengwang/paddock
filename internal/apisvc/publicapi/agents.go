@@ -44,12 +44,12 @@ func (s *Service) namedVersion(ctx context.Context, project, ref string) (*store
 
 type namedModel struct{ field, model string }
 
-func (s *Service) checkModels(ctx context.Context, q registry.Querier, project string, models ...namedModel) error {
+func (s *Service) checkModels(ctx context.Context, q registry.Querier, project, harness string, models ...namedModel) error {
 	for _, m := range models {
 		if m.model == "" {
 			continue
 		}
-		problems, err := definition.Problems(ctx, q, s.DeploymentModels, project, []string{m.model})
+		problems, err := definition.Problems(ctx, q, s.DeploymentModels, project, harness, []string{m.model})
 		if err != nil {
 			return err
 		}
@@ -278,7 +278,7 @@ func (s *Service) beginAgent(ctx context.Context, id string, b *publicv1.CreateA
 		}
 		template, a.Template, want.Release = v, &v.name, v.release()
 	}
-	if err := s.checkModels(ctx, c.Tx, c.Project, modelsOf(b.Config, template)...); err != nil {
+	if err := s.checkModels(ctx, c.Tx, c.Project, template.harness, modelsOf(b.Config, template)...); err != nil {
 		return err
 	}
 	if err := s.claim(ctx, a, b.SandboxProvider); err != nil {

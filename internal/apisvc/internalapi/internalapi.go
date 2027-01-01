@@ -104,8 +104,8 @@ func (s *Service) GetSandboxSecrets(ctx context.Context, r *svcv1.GetSandboxSecr
 	return out, err
 }
 
-func modelInfo(m modelcatalog.Metadata, kind, inbound string) *linkv1.ModelInfo {
-	return &linkv1.ModelInfo{Protocol: modelcatalog.PiProtocol(kind), Efforts: m.ConfigEfforts(), Fast: slices.Contains(m.Speeds, "fast") && modelcatalog.KindProtocol(kind) == inbound,
+func modelInfo(m modelcatalog.Metadata, protocol string, fast bool) *linkv1.ModelInfo {
+	return &linkv1.ModelInfo{Protocol: protocol, Efforts: m.ConfigEfforts(), Fast: fast && slices.Contains(m.Speeds, "fast"),
 		ContextWindow: m.ContextWindow, MaxInputTokens: m.MaxInputTokens, MaxOutputTokens: m.NonStreamingOutputLimit()}
 }
 
@@ -123,25 +123,24 @@ func (s *Service) GetModelEndpoint(ctx context.Context, r *svcv1.GetModelEndpoin
 		out[harness] = &linkv1.ModelEndpoint{Models: map[string]*linkv1.ModelInfo{}}
 	}
 	out["pi"].ProviderProtocols = map[string]string{}
-	add := func(kind, name, id string) {
+	add := func(protocols []string, name, id string) {
 		m, _ := s.DeploymentModels.Lookup(id)
-		out["claude-code"].Models[name] = modelInfo(m, kind, "anthropic")
-		out["codex"].Models[name] = modelInfo(m, kind, "openai")
-		out["pi"].Models[name] = modelInfo(m, kind, modelcatalog.PiProtocol(kind))
-		out["native"].Models[name] = modelInfo(m, kind, "")
-		for _, ep := range out {
-			ep.ProviderModels = append(ep.ProviderModels, name)
+		for harness, ep := range out {
+			if protocol := modelcatalog.Protocol(harness, protocols); protocol != "" {
+				ep.Models[name] = modelInfo(m, protocol, harness != "native")
+				ep.ProviderModels = append(ep.ProviderModels, name)
+			}
 		}
 	}
 	for _, p := range s.DeploymentModels.Providers() {
 		for _, id := range p.Models {
-			add(p.Kind, id, id)
+			add(p.Protocols, id, id)
 		}
 	}
 	for _, p := range providers {
-		out["pi"].ProviderProtocols[p.GetName()] = modelcatalog.PiProtocol(p.GetKind())
+		out["pi"].ProviderProtocols[p.GetName()] = modelcatalog.Protocol("pi", p.GetProtocols())
 		for _, m := range p.GetModels() {
-			add(p.GetKind(), modelproviders.Qualified(p.GetName(), m.GetId()), m.GetId())
+			add(p.GetProtocols(), modelproviders.Qualified(p.GetName(), m.GetId()), m.GetId())
 		}
 	}
 	return &svcv1.GetModelEndpointResponse{ModelEndpoints: out}, nil
@@ -187,7 +186,7 @@ func (s *Service) CheckDefinition(ctx context.Context, r *svcv1.CheckDefinitionR
 		return nil, err
 	}
 	out := &svcv1.CheckDefinitionResponse{}
-	if out.Problems, err = definition.Problems(ctx, s.DB, s.DeploymentModels, a.ProjectID, r.GetModels()); err != nil {
+	if out.Problems, err = definition.Problems(ctx, s.DB, s.DeploymentModels, a.ProjectID, r.GetHarness(), r.GetModels()); err != nil {
 		return nil, err
 	}
 	rows, err := s.DB.Query(ctx, `SELECT name FROM unnest($3::text[]) WITH ORDINALITY AS asked (name, n)

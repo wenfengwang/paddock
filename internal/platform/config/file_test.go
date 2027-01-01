@@ -69,10 +69,10 @@ models:
   shutdown_seconds: 45
   public_url: https://models.example.com/models
   providers:
-    - { name: anthropic, kind: anthropic, api_key: sk-ant-SECRET }
-    - { name: proxy, kind: openai, api_key: sk-proxy-SECRET, base_url: "https://llm.example.com/" }
+    - { name: anthropic, protocols: [anthropic], api_key: sk-ant-SECRET }
+    - { name: proxy, protocols: [openai], api_key: sk-proxy-SECRET, base_url: "https://llm.example.com/" }
   catalog:
-    claude-opus-5-5: { provider: anthropic, context_window: 1000000, max_output_tokens: 128000, reasoning: true, efforts: [low, high], default_effort: high, speeds: [standard] }
+    claude-opus-5-5: { provider: anthropic, context_window: 1000000, max_output_tokens: 128000, efforts: [low, high], default_effort: high, speeds: [standard] }
     claude-sonnet-5-5: { provider: anthropic }
     gpt-5.5: { provider: proxy, max_input_tokens: 1000, max_output_tokens: 100, non_streaming_max_output_tokens: 50 }
 sandbox:
@@ -98,7 +98,7 @@ gateway:
 models:
   public_url: http://127.0.0.1:8080/models
   # providers:
-  #   - { name: anthropic, kind: anthropic, api_key: … }
+  #   - { name: anthropic, protocols: [anthropic], api_key: … }
 sandbox:
   providers:
     - { name: local, kind: local, default: true }
@@ -245,15 +245,15 @@ func TestHostedFile(t *testing.T) {
 		t.Errorf("models.shutdown_seconds = %d", f.Models.ShutdownSeconds)
 	}
 	wantModels := []ModelProvider{
-		{Name: "anthropic", Kind: ModelAnthropic, BaseURL: "https://api.anthropic.com"},
-		{Name: "proxy", Kind: ModelOpenAI, BaseURL: "https://llm.example.com"},
+		{Name: "anthropic", Protocols: []string{ProtocolAnthropic}, BaseURL: "https://api.anthropic.com"},
+		{Name: "proxy", Protocols: []string{ProtocolOpenAI}, BaseURL: "https://llm.example.com"},
 	}
 	if len(f.Models.Providers) != 2 {
 		t.Fatalf("models.providers = %+v", f.Models.Providers)
 	}
 	for i, w := range wantModels {
 		g := f.Models.Providers[i]
-		if g.Name != w.Name || g.Kind != w.Kind || g.BaseURL != w.BaseURL {
+		if g.Name != w.Name || !slices.Equal(g.Protocols, w.Protocols) || g.BaseURL != w.BaseURL {
 			t.Errorf("models.providers[%d] = %+v, want %+v", i, g, w)
 		}
 	}
@@ -319,8 +319,8 @@ func TestDefaults(t *testing.T) {
 	}
 
 	providers := edit(t, hosted,
-		set("models.providers[1]", map[string]any{"name": "openai", "kind": "openai", "api_key": "k"}),
-		del("models.catalog"), set("models.providers[2]", map[string]any{"name": "gemini", "kind": "gemini", "api_key": "k"}),
+		set("models.providers[1]", map[string]any{"name": "openai", "protocols": []any{"openai"}, "api_key": "k"}),
+		del("models.catalog"), set("models.providers[2]", map[string]any{"name": "gateway", "protocols": []any{"openai", "anthropic"}, "api_key": "k", "base_url": "http://10.0.0.7:4000"}),
 		del("sandbox.providers[0].domain"), del("sandbox.providers[0].idle_sleep_seconds"), del("sandbox.providers[0].default"),
 		del("sandbox.providers[1].endpoint"),
 	)
@@ -329,8 +329,8 @@ func TestDefaults(t *testing.T) {
 		t.Fatalf("problems:\n%v", ps)
 	}
 	if p := f.Models.Providers; p[0].BaseURL != "https://api.anthropic.com" || p[1].BaseURL != "https://api.openai.com" ||
-		p[2].BaseURL != "https://generativelanguage.googleapis.com" {
-		t.Errorf("base_url defaults = %q, %q, %q", p[0].BaseURL, p[1].BaseURL, p[2].BaseURL)
+		p[2].BaseURL != "http://10.0.0.7:4000" || !slices.Equal(p[2].Protocols, []string{ProtocolOpenAI, ProtocolAnthropic}) {
+		t.Errorf("providers = %+v", p)
 	}
 	e, ib := f.Sandbox.Providers[0], f.Sandbox.Providers[1]
 	if e.Domain != "e2b.app" || e.Endpoint != "" || e.IdleSleepSeconds != 600 || e.Default || ib.Endpoint != "https://api.instabox.sh" || ib.Domain != "" {
@@ -442,15 +442,21 @@ func TestProblems(t *testing.T) {
 			want: []string{"models.providers[1].name: anthropic is also the name of models.providers[0]"}},
 		{name: "bad provider name", ops: []op{del("models.catalog"), set("models.providers[0].name", "Anthropic")},
 			want: []string{"models.providers[0].name: must be 1 to 32 of a-z, 0-9 and -"}, schema: true},
-		{name: "unknown model provider kind", ops: []op{set("models.providers[1].kind", "vertex")},
-			want: []string{"models.providers[1].kind: must be one of anthropic, openai, gemini"}, schema: true},
+		{name: "unknown model provider protocol", ops: []op{set("models.providers[1].protocols", []any{"openai", "gemini"})},
+			want: []string{"models.providers[1].protocols[1]: must be one of anthropic, openai"}, schema: true},
+		{name: "no model provider protocol", ops: []op{set("models.providers[1].protocols", []any{})},
+			want: []string{"models.providers[1].protocols: must not be empty"}, schema: true},
+		{name: "model provider protocol twice", ops: []op{set("models.providers[1].protocols", []any{"openai", "openai"})},
+			want: []string{"models.providers[1].protocols: entries 0 and 1 are the same"}, schema: true},
+		{name: "two protocols without an address", ops: []op{set("models.providers[0].protocols", []any{"openai", "anthropic"})},
+			want: []string{"models.providers[0].base_url: required"}, schema: true},
+		{name: "model provider kind", ops: []op{set("models.providers[1].kind", "openai")},
+			want: []string{"models.providers[1].kind: unknown key"}, schema: true},
 		{name: "public url ends in /v1", ops: []op{set("deployment.public_url", "https://api.example.com/v1/")}, want: []string{"deployment.public_url: " + originMsg}, schema: true},
 		{name: "public url is relative", ops: []op{set("models.public_url", "/models")}, want: []string{"models.public_url: " + originMsg}, schema: true},
 		{name: "public url with credentials", ops: []op{set("deployment.public_url", "https://user:pw@api.example.com")}, want: []string{"deployment.public_url: " + originMsg}, schema: true},
 		{name: "public url with a query", ops: []op{set("deployment.public_url", "https://api.example.com?a=1")}, want: []string{"deployment.public_url: " + originMsg}, schema: true},
 		{name: "base url ends in /v1", ops: []op{set("models.providers[1].base_url", "https://llm.example.com/v1")}, want: []string{"models.providers[1].base_url: " + originMsg}, schema: true},
-		{name: "gemini base url ends in /v1beta", ops: []op{set("models.providers[1].kind", "gemini"), set("models.providers[1].base_url", "https://gemini.example.com/v1beta/")},
-			want: []string{"models.providers[1].base_url: must be the vendor's origin URL, without /v1beta, which paddock adds"}},
 		{name: "public url with a bad port", ops: []op{set("deployment.public_url", "https://api.example.com:99999")}, want: []string{"deployment.public_url: " + originMsg}},
 		{name: "releases url", ops: []op{set("runtime.daemon_releases_url", "releases.example.com")}, want: []string{"runtime.daemon_releases_url: must be an absolute http or https URL"}, schema: true},
 		{name: "instabox endpoint must be https", ops: []op{set("sandbox.providers[1].endpoint", "http://ibox.example.com")},
@@ -468,7 +474,7 @@ func TestProblems(t *testing.T) {
 		{name: "CIDR prefix too long", ops: []op{set("runtime.provider_blocked_cidrs[1]", "10.0.0.0/33")}, want: []string{"runtime.provider_blocked_cidrs[1]: must be a CIDR, such as 10.0.0.0/8"}},
 		{name: "CIDR shape", ops: []op{set("runtime.provider_blocked_cidrs[0]", "localhost")}, want: []string{"runtime.provider_blocked_cidrs[0]: must be a CIDR, such as 10.0.0.0/8"}, schema: true},
 		{name: "seed length", ops: []op{set("keys.runtime[0]", base64.StdEncoding.EncodeToString(make([]byte, 31)))}, want: []string{"keys.runtime[0]: must be 32 bytes in standard base64"}, schema: true},
-		{name: "empty key list", ops: []op{set("keys.token", []any{})}, want: []string{"keys.token: must have at least 1 entries"}, schema: true},
+		{name: "empty key list", ops: []op{set("keys.token", []any{})}, want: []string{"keys.token: must not be empty"}, schema: true},
 		{name: "encryption key", ops: []op{set("keys.encryption", "short")}, want: []string{"keys.encryption: must be 32 bytes in standard base64"}, schema: true},
 		{name: "deployment secret length", ops: []op{set("keys.deployment_secret", "too-short")}, want: []string{"keys.deployment_secret: must be at least 32 characters"}, schema: true},
 		{name: "log level", ops: []op{set("deployment.log_level", "verbose")}, want: []string{"deployment.log_level: must be one of debug, info, warn, error"}, schema: true},

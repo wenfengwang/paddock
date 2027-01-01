@@ -25,7 +25,6 @@ import (
 const (
 	anthropicKey = "sk-ant-deployment"
 	openaiKey    = "sk-openai-deployment"
-	geminiKey    = "gemini-deployment-key"
 	projectID    = "prj_test"
 	agentID      = "agt_test"
 )
@@ -178,7 +177,6 @@ type env struct {
 	keys      signedtoken.Keys
 	anthropic *upstream
 	openai    *upstream
-	gemini    *upstream
 	projects  *fakeProjects
 	running   sync.WaitGroup
 	mu        sync.Mutex
@@ -191,16 +189,10 @@ type env struct {
 
 func endpointModels(t *testing.T) config.Models {
 	models := catalogtest.Models(t,
-		modelcatalog.Provider{Name: "anthropic", Kind: "anthropic", Models: []string{"claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-4-6", "claude-opus-4-5", "other-text"}},
-		modelcatalog.Provider{Name: "openai", Kind: "openai", Models: []string{"gpt-5.5", "gpt-6.3-astra"}},
-		modelcatalog.Provider{Name: "gemini", Kind: "gemini", Models: geminiModels},
+		modelcatalog.Provider{Name: "anthropic", Protocols: []string{"anthropic"}, Models: []string{"claude-haiku-5-5", "claude-opus-5-5", "claude-sonnet-5-5", "claude-sonnet-4-6", "claude-opus-4-5"}},
+		modelcatalog.Provider{Name: "openai", Protocols: []string{"openai"}, Models: []string{"gpt-5.5", "gpt-6.3-astra"}},
 	)
-	models.Catalog = append(models.Catalog, config.Model{ID: "project-text", Efforts: []string{"low", "medium", "high", "xhigh"}})
-	for i := range models.Catalog {
-		if models.Catalog[i].ID == "custom-text" {
-			models.Catalog[i].Efforts = []string{"low", "medium", "high", "xhigh"}
-		}
-	}
+	models.Catalog = append(models.Catalog, config.Model{ID: "project-text"})
 	return models
 }
 
@@ -214,11 +206,11 @@ func newEnv(t *testing.T) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	e := &env{t: t, keys: keys, anthropic: newUpstream(t), openai: newUpstream(t), gemini: newUpstream(t), projects: &fakeProjects{}}
+	e := &env{t: t, keys: keys, anthropic: newUpstream(t), openai: newUpstream(t), projects: &fakeProjects{}}
 	models := endpointModels(t)
-	for i, key := range []string{anthropicKey, openaiKey, geminiKey} {
+	for i, key := range []string{anthropicKey, openaiKey} {
 		p := &models.Providers[i]
-		p.BaseURL = e.vendor(vendors.Kind(p.Kind)).srv.URL
+		p.BaseURL = e.vendor(p.Protocols[0]).srv.URL
 		if err := p.APIKey.UnmarshalText([]byte(key)); err != nil {
 			t.Fatal(err)
 		}
@@ -260,6 +252,13 @@ func newEnv(t *testing.T) *env {
 		h.Close()
 	})
 	return e
+}
+
+func (e *env) vendor(protocol string) *upstream {
+	if protocol == vendors.Anthropic {
+		return e.anthropic
+	}
+	return e.openai
 }
 
 func (e *env) token() string {

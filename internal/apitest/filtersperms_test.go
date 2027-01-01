@@ -110,7 +110,7 @@ func TestClientTokensDoNotReadTheProjectCatalog(t *testing.T) {
 			{method: "GET", pattern: "/v1/projects/{projectId}/models", path: "/v1/projects/" + e.project + "/models", cred: tok},
 			{method: "GET", pattern: "/v1/projects/{projectId}/model-providers", path: "/v1/projects/" + e.project + "/model-providers", cred: tok},
 			{method: "POST", pattern: "/v1/projects/{projectId}/model-providers", path: "/v1/projects/" + e.project + "/model-providers", cred: tok,
-				body: map[string]any{"name": "byok", "kind": "anthropic", "apiKey": goodKey, "models": []string{"m1"}}},
+				body: map[string]any{"name": "byok", "protocols": []string{"anthropic"}, "apiKey": goodKey, "models": []string{"m1"}}},
 			{method: "DELETE", pattern: "/v1/projects/{projectId}/model-providers/{name}", path: "/v1/projects/" + e.project + "/model-providers/byok", cred: tok},
 			{method: "GET", pattern: "/v1/projects/{projectId}/templates", path: "/v1/projects/" + e.project + "/templates", cred: tok},
 		} {

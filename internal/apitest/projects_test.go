@@ -152,7 +152,7 @@ func TestProjectDeleteOnlyWhenEmpty(t *testing.T) {
 	e.want(e.do(call{method: "DELETE", pattern: "/v1/projects/{projectId}/templates/{name}", path: under + "/templates/reviewer"}), 204, "")
 
 	e.want(e.do(call{method: "POST", pattern: "/v1/projects/{projectId}/model-providers", path: under + "/model-providers",
-		body: map[string]any{"name": "byok", "kind": "anthropic", "baseUrl": e.provider.srv.URL, "apiKey": goodKey, "models": []string{"m1"}}}), 200, "")
+		body: map[string]any{"name": "byok", "protocols": []string{"anthropic"}, "baseUrl": e.provider.srv.URL, "apiKey": goodKey, "models": []string{"m1"}}}), 200, "")
 	notEmpty("modelProviders")
 	e.want(e.do(call{method: "DELETE", pattern: "/v1/projects/{projectId}/model-providers/{name}", path: under + "/model-providers/byok"}), 204, "")
 

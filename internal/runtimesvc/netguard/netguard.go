@@ -12,17 +12,9 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/wenfengwang/paddock/internal/platform/blockedaddr"
 	"github.com/wenfengwang/paddock/internal/runtimesvc/sandbox"
 )
-
-var Always = []netip.Prefix{
-	netip.MustParsePrefix("169.254.0.0/16"),
-	netip.MustParsePrefix("fe80::/10"),
-	netip.MustParsePrefix("100.100.100.200/32"),
-	netip.MustParsePrefix("fd00:ec2::254/128"),
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("::/128"),
-}
 
 var metadataNames = []string{"metadata", "metadata.google.internal"}
 
@@ -33,7 +25,7 @@ type Guard struct {
 }
 
 func New(blocked []netip.Prefix) *Guard {
-	return &Guard{blocked: append(slices.Clone(Always), blocked...)}
+	return &Guard{blocked: append(slices.Clone(blockedaddr.Always), blocked...)}
 }
 
 func (g *Guard) Blocks(a netip.Addr) bool {

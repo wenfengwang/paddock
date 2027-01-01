@@ -6,9 +6,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
@@ -19,6 +21,7 @@ import (
 	"github.com/wenfengwang/paddock/internal/apisvc/modelproviders"
 	"github.com/wenfengwang/paddock/internal/apisvc/registry"
 	"github.com/wenfengwang/paddock/internal/corejson"
+	"github.com/wenfengwang/paddock/internal/modelcatalog"
 	"github.com/wenfengwang/paddock/internal/models/vendors"
 	"github.com/wenfengwang/paddock/internal/platform/apierror"
 	"github.com/wenfengwang/paddock/internal/platform/paging"
@@ -47,20 +50,27 @@ func keyPreview(key string) string {
 	return key[:4] + "…" + key[len(key)-4:]
 }
 
-func providerBaseURL(kind, given string) (string, error) {
+func providerBaseURL(given string) (string, error) {
 	base, err := checkHTTPSURL("baseUrl", given)
-	if err != nil {
-		return "", err
+	if err == nil && strings.HasSuffix(base, "/v1") {
+		err = apierror.Invalid("baseUrl", "baseUrl is the provider's origin URL, without the API's /v1, which paddock adds")
 	}
-	version := "/v1"
-	if kind == "gemini" && strings.HasSuffix(base, "/v1beta") {
-		version = "/v1beta"
+	return base, err
+}
+
+func checkProtocols(protocols []string) error {
+	if len(protocols) == 0 {
+		return apierror.Invalid("protocols", "name at least one protocol that the provider serves")
 	}
-	if strings.HasSuffix(base, version) {
-		return "", apierror.Invalid("baseUrl",
-			"baseUrl is the vendor's origin URL, without the API's %s, which paddock adds", version)
+	for i, p := range protocols {
+		if p != vendors.Anthropic && p != vendors.OpenAI {
+			return apierror.Invalid("protocols", "a protocol is %s or %s", vendors.Anthropic, vendors.OpenAI)
+		}
+		if slices.Contains(protocols[:i], p) {
+			return apierror.Invalid("protocols", "protocol %s appears more than once", p)
+		}
 	}
-	return base, nil
+	return nil
 }
 
 func checkProviderModels(models []string) error {
@@ -81,12 +91,21 @@ func checkProviderModels(models []string) error {
 // configureProvider applies a change to a provider, and returns its key as it is stored.
 func (s *Service) configureProvider(project string, p *publicv1.ModelProvider, sealed []byte,
 	change *publicv1.UpdateModelProviderRequest) ([]byte, error) {
+	if change.Protocols != nil {
+		if err := checkProtocols(change.GetProtocols().GetValues()); err != nil {
+			return nil, err
+		}
+		p.Protocols = change.GetProtocols().GetValues()
+	}
 	if change.BaseUrl != nil {
-		base, err := providerBaseURL(p.GetKind(), change.GetBaseUrl())
+		base, err := providerBaseURL(change.GetBaseUrl())
 		if err != nil {
 			return nil, err
 		}
 		p.BaseUrl = &base
+	}
+	if p.BaseUrl == nil && len(p.GetProtocols()) > 1 {
+		return nil, apierror.Invalid("baseUrl", "baseUrl is required with more than one protocol: no official address serves both")
 	}
 	if change.Models != nil {
 		if err := checkProviderModels(change.GetModels().GetValues()); err != nil {
@@ -107,43 +126,75 @@ func (s *Service) configureProvider(project string, p *publicv1.ModelProvider, s
 	return secretbox.Seal(s.SecretKey, project+"/"+p.GetName(), change.GetApiKey())
 }
 
-// verifyProvider tries the provider's key at its address.
-func (s *Service) verifyProvider(ctx context.Context, project string, p *publicv1.ModelProvider, sealed []byte,
-	testModel *string) (ids []string, fault *vendors.Fault, err error) {
-	model := ""
-	if testModel != nil {
-		if model = *testModel; !providerModelRE.MatchString(model) {
-			return nil, nil, apierror.Invalid("testModel", "testModel must match %s", providerModelRE)
-		}
-	}
+// tryProvider tries each protocol of a provider at its address. With list it
+// also asks for the models that the provider has.
+func (s *Service) tryProvider(ctx context.Context, project string, p *publicv1.ModelProvider, sealed []byte,
+	testModel *string, list bool) (results []vendors.Result, listed []string, err error) {
 	vendor, err := vendors.Opened(s.SecretKey, project, p, sealed)
 	if err != nil {
 		return nil, nil, err
 	}
+	model := ""
+	switch {
+	case testModel != nil && !providerModelRE.MatchString(*testModel):
+		return nil, nil, apierror.Invalid("testModel", "testModel must match %s", providerModelRE)
+	case testModel != nil:
+		model = *testModel
+	case len(vendor.Models) > 0:
+		model = vendor.Models[0]
+	default:
+		return nil, nil, apierror.Invalid("testModel", "the provider is tried with a short conversation; name its model in testModel or models")
+	}
 	err = route.Of(ctx).Outside(ctx, func() error {
-		ids, fault = vendors.Try(ctx, s.ProviderHTTP, vendor, model)
+		var listing sync.WaitGroup
+		if list {
+			listing.Go(func() { listed = vendors.Listed(ctx, s.ProviderHTTP, vendor) })
+		}
+		results = vendors.Try(ctx, s.ProviderHTTP, vendor, model)
+		listing.Wait()
 		return nil
 	})
-	if fault != nil && fault.Cause != nil {
-		s.Log.WarnContext(ctx, "provider verification could not reach the provider", "request_id",
-			route.Of(ctx).RequestID, "kind", p.GetKind(), "error", fault.Cause)
+	for _, r := range results {
+		if r.Fault != nil && r.Fault.Cause != nil {
+			s.Log.WarnContext(ctx, "a trial could not reach the model provider", "request_id",
+				route.Of(ctx).RequestID, "protocol", r.Protocol, "error", r.Fault.Cause)
+		}
 	}
-	return ids, fault, err
+	return results, listed, err
 }
 
-func refusal(fault *vendors.Fault, baseURL string) error {
-	switch {
-	case fault == nil:
-		return nil
-	case fault.Key:
-		return apierror.Invalid("apiKey", "the provider rejected the key: %s", fault.Text)
-	case fault.Model || fault == vendors.NoModel:
-		return apierror.Invalid("testModel", "%s", fault.Text)
-	case baseURL != "":
-		return apierror.Invalid("baseUrl", "the provider could not be verified at its baseUrl: %s", fault.Text)
+func faults(results []vendors.Result) string {
+	var said []string
+	for _, r := range results {
+		if r.Fault != nil {
+			said = append(said, r.String())
+		}
 	}
-	return apierror.Unavailable("provider_unreachable", "the provider could not be reached to verify the key: %s",
-		fault.Text)
+	return strings.Join(said, "; ")
+}
+
+// refusal names the field that the developer most likely has to change.
+func refusal(results []vendors.Result, baseURL string) error {
+	said := faults(results)
+	if said == "" {
+		return nil
+	}
+	field := "testModel"
+	if baseURL != "" {
+		field = "protocols"
+	}
+	for _, r := range results {
+		switch f := r.Fault; {
+		case f == nil:
+		case f.Status == http.StatusUnauthorized || f.Status == http.StatusForbidden:
+			return apierror.Invalid("apiKey", "the provider rejected the key: %s", said)
+		case baseURL == "" && (f.Status == 0 || f.Status == http.StatusTooManyRequests || f.Status/100 == 5):
+			return apierror.Unavailable("provider_unreachable", "the provider could not be tried: %s", said)
+		case f.Status == 0:
+			field = "baseUrl"
+		}
+	}
+	return apierror.Invalid(field, "the provider does not work: %s", said)
 }
 
 func modelIDs(p *publicv1.ModelProvider) (out []string) {
@@ -153,13 +204,15 @@ func modelIDs(p *publicv1.ModelProvider) (out []string) {
 	return out
 }
 
-func (s *Service) checkModelsUnused(ctx context.Context, tx pgx.Tx, project string, names []string) error {
-	if len(names) == 0 {
+// checkModelsUnused refuses while a template or an agent names one of the
+// gone models, or one of the kept ones for one of the lost harnesses.
+func (s *Service) checkModelsUnused(ctx context.Context, tx pgx.Tx, project string, gone, kept, lost []string) error {
+	if len(gone) == 0 && (len(kept) == 0 || len(lost) == 0) {
 		return nil
 	}
 	var who, model string
 	err := tx.QueryRow(ctx, `SELECT name || '@' || version, m FROM api_template_versions, unnest(ARRAY[model, small_model]) AS m
-WHERE project_id = $1 AND m = ANY($2) ORDER BY name, version LIMIT 1`, project, names).Scan(&who, &model)
+WHERE project_id = $1 AND (m = ANY($2) OR m = ANY($3) AND harness = ANY($4)) ORDER BY name, version LIMIT 1`, project, gone, kept, lost).Scan(&who, &model)
 	if err == nil {
 		e := apierror.Conflict("model_in_use", "model %s is in use by template %s", model, who)
 		e.Details.Template = &who
@@ -182,9 +235,10 @@ WHERE project_id = $1 AND m = ANY($2) ORDER BY name, version LIMIT 1`, project, 
 			return err
 		}
 		for _, id := range page {
-			c := resp.GetStates()[id].GetConfig()
+			state := resp.GetStates()[id]
+			c, loses := state.GetConfig(), slices.Contains(lost, state.GetHarness())
 			for _, m := range []string{c.GetModel(), c.GetSmallModel()} {
-				if m != "" && slices.Contains(names, m) {
+				if m != "" && (slices.Contains(gone, m) || loses && slices.Contains(kept, m)) {
 					e := apierror.Conflict("model_in_use", "model %s is in use by agent %s", m, id)
 					e.Details.AgentId = &id
 					return e
@@ -222,16 +276,16 @@ func (s *Service) CreateModelProvider(ctx context.Context,
 	if _, _, err := modelproviders.Providers.Get(ctx, c.Tx, project, b.GetName(), registry.Plain); err == nil {
 		return nil, apierror.Conflict("name_exists", "the project already has model provider %s", b.GetName())
 	}
-	p := &publicv1.ModelProvider{Name: b.GetName(), Kind: b.GetKind(), Status: "ok", StatusChangedAt: now,
+	p := &publicv1.ModelProvider{Name: b.GetName(), Status: "ok", StatusChangedAt: now,
 		CreatedAt: now, UpdatedAt: now}
-	sealed, err := s.configureProvider(project, p, nil, &publicv1.UpdateModelProviderRequest{BaseUrl: b.BaseUrl,
-		ApiKey: &b.ApiKey, Models: &corev1.StringList{Values: b.GetModels()}})
+	sealed, err := s.configureProvider(project, p, nil, &publicv1.UpdateModelProviderRequest{
+		Protocols: &publicv1.ProtocolList{Values: b.GetProtocols()}, BaseUrl: b.BaseUrl, ApiKey: &b.ApiKey, Models: &corev1.StringList{Values: b.GetModels()}})
 	if err != nil {
 		return nil, err
 	}
-	_, fault, err := s.verifyProvider(ctx, project, p, sealed, b.TestModel)
+	results, _, err := s.tryProvider(ctx, project, p, sealed, b.TestModel, false)
 	if err == nil {
-		err = refusal(fault, p.GetBaseUrl())
+		err = refusal(results, p.GetBaseUrl())
 	}
 	if err != nil {
 		return nil, err
@@ -254,11 +308,11 @@ func (s *Service) UpdateModelProvider(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	verified := change.ApiKey != nil || p.GetBaseUrl() != before.GetBaseUrl()
-	if verified {
-		_, fault, err := s.verifyProvider(ctx, project, p, sealed, change.TestModel)
+	tried := change.ApiKey != nil || p.GetBaseUrl() != before.GetBaseUrl() || !slices.Equal(p.GetProtocols(), before.GetProtocols())
+	if tried {
+		results, _, err := s.tryProvider(ctx, project, p, sealed, change.TestModel, false)
 		if err == nil {
-			err = refusal(fault, p.GetBaseUrl())
+			err = refusal(results, p.GetBaseUrl())
 		}
 		if err != nil {
 			return nil, err
@@ -267,13 +321,14 @@ func (s *Service) UpdateModelProvider(ctx context.Context,
 	if p, sealed, before, err = load(registry.ForUpdate); err != nil {
 		return nil, err
 	}
-	left := modelIDs(p)
-	if err := s.checkModelsUnused(ctx, c.Tx, project,
-		slices.DeleteFunc(modelIDs(before), func(id string) bool { return slices.Contains(left, id) })); err != nil {
+	left, runs := modelIDs(p), modelcatalog.Harnesses(p.GetProtocols())
+	gone := slices.DeleteFunc(modelIDs(before), func(id string) bool { return slices.Contains(left, id) })
+	lost := slices.DeleteFunc(modelcatalog.Harnesses(before.GetProtocols()), func(h string) bool { return slices.Contains(runs, h) })
+	if err := s.checkModelsUnused(ctx, c.Tx, project, gone, left, lost); err != nil {
 		return nil, err
 	}
 	p.UpdatedAt = corejson.FormatTime(s.now())
-	if verified {
+	if tried {
 		setStatus(p, "ok", nil, p.GetUpdatedAt())
 	}
 	return p, modelproviders.Providers.Replace(ctx, c.Tx, project, p.GetName(), p, sealed)
@@ -293,7 +348,7 @@ func (s *Service) DeleteModelProvider(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	if err := s.checkModelsUnused(ctx, tx, in.GetProjectId(), modelIDs(p)); err != nil {
+	if err := s.checkModelsUnused(ctx, tx, in.GetProjectId(), modelIDs(p), nil, nil); err != nil {
 		return nil, err
 	}
 	return &emptypb.Empty{}, modelproviders.Providers.Delete(ctx, tx, in.GetProjectId(), in.GetName())
@@ -306,24 +361,26 @@ func (s *Service) TestModelProvider(ctx context.Context,
 	if err != nil {
 		return nil, err
 	}
-	ids, fault, err := s.verifyProvider(ctx, project, p, sealed, in.GetBody().TestModel)
-	if err == nil && fault == vendors.NoModel {
-		err = refusal(fault, "")
-	}
+	results, listed, err := s.tryProvider(ctx, project, p, sealed, in.GetBody().TestModel, true)
 	if err != nil {
 		return nil, err
 	}
-	out, status := &publicv1.ProviderTest{Ok: fault == nil}, "ok"
-	if ids != nil {
-		out.Models = &corev1.StringList{Values: ids}
+	out, status := &publicv1.ProviderTest{}, "ok"
+	for _, r := range results {
+		test := &publicv1.ProtocolTest{Protocol: r.Protocol, Ok: r.Fault == nil}
+		if r.Fault != nil {
+			test.Error = proto.String(r.Fault.Step + ": " + r.Fault.Text)
+		}
+		out.Protocols = append(out.Protocols, test)
+	}
+	if listed != nil {
+		out.Models = &corev1.StringList{Values: listed}
 	}
 	var lastError *string
-	if fault != nil {
-		status, out.Error, lastError = "failing", &fault.Text, proto.String(truncate(fault.Text, maxLastError))
+	if said := faults(results); said != "" {
+		status, lastError = "failing", proto.String(truncate(said, maxLastError))
 	}
-	if fault != nil && fault.Model {
-		return out, nil
-	}
+	out.Ok = status == "ok"
 	if p, sealed, err = modelproviders.Providers.Get(ctx, c.Tx, project, in.GetName(), registry.ForUpdate); err != nil {
 		return nil, err
 	}
@@ -351,8 +408,8 @@ func (s *Service) ListAgentModels(ctx context.Context,
 	return s.models(ctx, route.Of(ctx).Project, in.GetCursor(), in.GetLimit())
 }
 
-func (s *Service) modelResource(id, provider, scope string) *publicv1.Model {
-	out := &publicv1.Model{Name: id, Provider: provider, Scope: scope}
+func (s *Service) modelResource(id, provider string, protocols []string, scope string) *publicv1.Model {
+	out := &publicv1.Model{Name: id, Provider: provider, Scope: scope, Harnesses: modelcatalog.Harnesses(protocols)}
 	if scope == "project" {
 		out.Name = modelproviders.Qualified(provider, id)
 	}
@@ -383,7 +440,7 @@ func (s *Service) models(ctx context.Context, project string, cursor *publicv1.C
 	all := []*publicv1.Model{}
 	for _, pr := range s.DeploymentModels.Providers() {
 		for _, id := range pr.Models {
-			all = append(all, s.modelResource(id, pr.Name, "deployment"))
+			all = append(all, s.modelResource(id, pr.Name, pr.Protocols, "deployment"))
 		}
 	}
 	providers, _, err := modelproviders.Providers.List(ctx, s.DB, project, "", 0)
@@ -392,7 +449,7 @@ func (s *Service) models(ctx context.Context, project string, cursor *publicv1.C
 	}
 	for _, pr := range providers {
 		for _, m := range pr.GetModels() {
-			all = append(all, s.modelResource(m.GetId(), pr.GetName(), "project"))
+			all = append(all, s.modelResource(m.GetId(), pr.GetName(), pr.GetProtocols(), "project"))
 		}
 	}
 	after, err := route.After(cursor, paging.Key{})

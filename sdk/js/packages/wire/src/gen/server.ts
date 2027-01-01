@@ -158,9 +158,9 @@ export class TemplatesRoutes extends Routes {
   }
 }
 
-/** The model catalog of a project: the models of the deployment's model providers and of the project's, which every harness runs. An agent's is its project's, and any token that reaches the agent reads it. */
+/** The model catalog of a project: the models of the deployment's model providers and of the project's. An agent's is its project's, and any token that reaches the agent reads it. */
 export class Models extends Routes {
-  /** Lists the models of the deployment's model providers and of the project's, which every harness runs. It needs a deployment credential; a client token reads the same catalog through an agent. */
+  /** Lists the models of the deployment's model providers and of the project's, each with the harnesses that can run it. It needs a deployment credential; a client token reads the same catalog through an agent. */
   list(p: ListParams = {}, o?: RequestOptions): List<t.Model> {
     return list<t.Model>(this.transport, this.at(), { ...p }, o);
   }
@@ -232,7 +232,7 @@ export class ModelProviders extends Routes {
     return list<t.ModelProvider>(this.transport, this.at(), { ...p }, o);
   }
 
-  /** Verifies the key, then stores the provider. A name the project has is 409 conflict. */
+  /** Tries each protocol of the provider with a short conversation, and stores the provider if all work. A name the project has is 409 conflict. */
   async create(req: t.CreateModelProviderRequest, o?: WriteOptions & AuthorOption): Promise<t.ModelProvider> {
     return await this.transport.request({ method: "POST", path: this.at(), json: req, options: o });
   }
@@ -242,7 +242,7 @@ export class ModelProviders extends Routes {
     return await this.transport.request({ method: "GET", path: this.at(segment("name", name)), options: o });
   }
 
-  /** Changes a model provider. A new key or base URL is verified first. Removing a model that a template version or an agent names is 409 conflict. */
+  /** Changes a model provider. A new key, base URL or list of protocols is tried first, as at the creation. Removing a model that a template version or an agent names, or a protocol that its harness needs, is 409 conflict. */
   async update(
     name: string,
     req: t.UpdateModelProviderRequest,
@@ -261,7 +261,7 @@ export class ModelProviders extends Routes {
     await this.transport.request({ method: "DELETE", path: this.at(segment("name", name)), read: "none", options: o });
   }
 
-  /** Verifies the stored key and records the outcome as the provider's status. */
+  /** Tries each protocol of the stored provider and records the outcome as its status. */
   async test(name: string, req: t.TestProviderRequest = {}, o?: WriteOptions & AuthorOption): Promise<t.ProviderTest> {
     return await this.transport.request({
       method: "POST",

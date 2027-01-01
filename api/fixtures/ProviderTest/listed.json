@@ -1,1 +1,1 @@
-{"ok":true,"models":["acme-large","acme-small"],"error":null}
+{"ok":true,"models":["acme-large","acme-small"],"protocols":[{"protocol":"openai","ok":true,"error":null}]}

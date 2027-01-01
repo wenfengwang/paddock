@@ -203,9 +203,9 @@ func (d *Daemon) refusal(kind harnesses.Harness, h *harness, want *corev1.Config
 			switch {
 			case name == "" || slices.Contains(ep.GetProviderModels(), name):
 			case want.Model == nil && name == model:
-				return fail(types.ErrorModelUnavailable, "%s; or set config.model to an available model", remedy.NoProvider(name))
+				return fail(types.ErrorModelUnavailable, "%s; or set config.model to an available model", remedy.NoProvider(name, string(kind)))
 			default:
-				return fail(types.ErrorModelUnavailable, "%s", remedy.NoProvider(name))
+				return fail(types.ErrorModelUnavailable, "%s", remedy.NoProvider(name, string(kind)))
 			}
 		}
 	}

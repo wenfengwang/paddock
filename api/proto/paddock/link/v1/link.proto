@@ -343,8 +343,8 @@ message ModelEndpoint {
   reserved 5;
   string base_url = 1; // the model endpoint of the host set the sandbox woke with
   map<string, string> provider_protocols = 2; // Pi only: the protocol Pi calls each of the project's model providers with, by name, "anthropic" | "openai"
-  map<string, ModelInfo> models = 3; // what each model of the catalog offers, by the id the harness names it; protocol always set, the rest empty for a model paddock has no metadata for
-  repeated string provider_models = 4; // the whole model catalog, the same for every harness: a deployment provider's model by its bare id, a project provider's as provider/model
+  map<string, ModelInfo> models = 3; // what each model that the harness can run offers, by the id the harness names it; protocol always set, the rest empty for a model paddock has no metadata for
+  repeated string provider_models = 4; // the models that the harness can run: a deployment provider's model by its bare id, a project provider's as provider/model
 }
 
 message ModelInfo {
@@ -352,7 +352,7 @@ message ModelInfo {
   bool fast = 2;               // the model offers the fast speed to this harness
   int64 context_window = 3;    // the model's context window in tokens
   int64 max_output_tokens = 4; // the most tokens the model outputs in one response
-  string protocol = 5;         // the protocol Pi calls the model with, "anthropic" | "openai"
+  string protocol = 5;         // the protocol the harness calls the model with, "anthropic" | "openai"
   int64 max_input_tokens = 6;  // independent input limit, zero if unknown
 }
 

@@ -184,7 +184,7 @@ describe("prj.sandboxProviders", () => {
     const update = () => prj.sandboxProviders.update("sbp_1", { config: { image: "s2" } });
     const noModels = () =>
       // @ts-expect-error a model provider create requires models
-      prj.modelProviders.create({ name: "acme", kind: "openai", apiKey: "k" });
+      prj.modelProviders.create({ name: "acme", protocols: ["openai"], apiKey: "k" });
     expect([noImage, noKey, noName, update, noModels]).toHaveLength(5);
   });
 });
@@ -201,11 +201,18 @@ describe("prj.modelProviders and prj.models", () => {
     fake.on("PATCH", "/projects/{projectId}/model-providers/{name}", () => ({ body: provider }));
     fake.on("DELETE", "/projects/{projectId}/model-providers/{name}", () => ({ status: 204 }));
     fake.on("POST", "/projects/{projectId}/model-providers/{name}/test", () => ({
-      body: { ok: true, models: ["acme-1"], error: null },
+      body: {
+        ok: true,
+        models: ["acme-1"],
+        protocols: [
+          { protocol: "openai", ok: true, error: null },
+          { protocol: "anthropic", ok: true, error: null },
+        ],
+      },
     }));
     await prj.modelProviders.create({
       name: "acme",
-      kind: "openai",
+      protocols: ["openai", "anthropic"],
       baseUrl: "https://llm.acme.test",
       apiKey: "sk-secret",
       models: ["acme-1"],
@@ -257,6 +264,7 @@ describe("prj.modelProviders and prj.models", () => {
         efforts: ["low", "medium", "high", "xhigh", "max"],
         defaultEffort: null,
         speeds: ["standard", "fast", "ultrafast"],
+        harnesses: ["codex", "pi", "native"],
       },
       {
         name: "acme/custom",
@@ -268,6 +276,7 @@ describe("prj.modelProviders and prj.models", () => {
         efforts: null,
         defaultEffort: null,
         speeds: null,
+        harnesses: ["claude-code", "pi"],
       },
     ];
     fake.collection("/projects/{projectId}/models", () => models);

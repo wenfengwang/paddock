@@ -251,7 +251,7 @@ A project chooses the address the runtime dials for its instance: the E2B `domai
 
 **What is blocked.** The runtime refuses to connect, for any instance, the project's or the deployment's, to an address in a blocked range:
 
-- always: the link-local ranges `169.254.0.0/16` and `fe80::/10`, which hold the cloud metadata services; the other metadata addresses `100.100.100.200` and `fd00:ec2::254`; the unspecified addresses `0.0.0.0/8` and `::`, which reach the local host; and the names `metadata` and `metadata.google.internal`, refused before they are resolved;
+- always: the link-local ranges `169.254.0.0/16` and `fe80::/10`, which hold the cloud metadata services; the other metadata addresses `100.100.100.200`, `fd00:ec2::254` and `fd20:ce::254`; the unspecified addresses `0.0.0.0/8` and `::`, which reach the local host; and the names `metadata` and `metadata.google.internal`, refused before they are resolved;
 - besides those, the ranges the deployment lists in `runtime.provider_blocked_cidrs`, a list of CIDRs (675 §3.3). A value that is not a CIDR stops the start. It is empty by default, so a self-hosted deployment reaches loopback and private addresses: a machine on the same network as the server is a fair SSH instance. A hosted deployment lists loopback and the private ranges, `127.0.0.0/8`, `::1/128`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `100.64.0.0/10` and `fc00::/7`.
 
 An IPv4 address written as IPv6 (`::ffff:a.b.c.d`) is checked as the IPv4 address, and an IPv6 address with a zone as the address without it. The local server reads the same setting.

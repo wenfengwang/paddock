@@ -5,7 +5,6 @@ package models
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -17,7 +16,6 @@ import (
 	"time"
 
 	"github.com/wenfengwang/paddock/internal/apisvc/usage"
-	"github.com/wenfengwang/paddock/internal/modelcatalog"
 	"github.com/wenfengwang/paddock/internal/models/vendors"
 	"github.com/wenfengwang/paddock/internal/platform/config"
 	"github.com/wenfengwang/paddock/internal/platform/signedtoken"
@@ -41,23 +39,23 @@ const messages = `{"model":"claude-haiku-5-5","max_tokens":1,"messages":[]}`
 
 func TestRefusesABareIDOfTwoProviders(t *testing.T) {
 	_, ps := config.Parse([]byte(`models:
-  providers: [{name: a, kind: anthropic, api_key: k}, {name: b, kind: anthropic, api_key: k}]
+  providers: [{name: a, protocols: [anthropic], api_key: k}, {name: b, protocols: [anthropic], api_key: k}]
   catalog: {m: {provider: a}, m: {provider: b}}`), 0)
 	if !strings.Contains(ps.Error(), "models.catalog.m: appears more than once") {
 		t.Fatalf("problems %v, want the second provider refused", ps)
 	}
 }
 
-func TestNewRefusesAnUnknownKind(t *testing.T) {
-	m := config.Models{Providers: []config.ModelProvider{{Name: "c", Kind: "vertex"}}, Catalog: []config.Model{{ID: "m", Provider: "c"}}}
+func TestNewRefusesAnUnknownProtocol(t *testing.T) {
+	m := config.Models{Providers: []config.ModelProvider{{Name: "c", Protocols: []string{"vertex"}}}, Catalog: []config.Model{{ID: "m", Provider: "c"}}}
 	_, err := newHandler(context.Background(), Config{
 		Models:     m,
 		AgentLive:  func(context.Context, string) (bool, error) { return true, nil },
 		AllowModel: func(context.Context, string, map[string]string) (bool, string, error) { return true, "", nil },
 		Projects:   &fakeProjects{},
 		Record:     func(context.Context, usage.ModelCall) error { return nil },
-	}, modelcatalog.FromFile(m))
-	if err == nil || !strings.Contains(err.Error(), `unknown kind "vertex"`) {
+	})
+	if err == nil || !strings.Contains(err.Error(), `unknown protocol "vertex"`) {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -139,7 +137,7 @@ func TestRoutesAndRefusals(t *testing.T) {
 
 func TestModelsUse(t *testing.T) {
 	e := newEnv(t)
-	e.projects.put(vendors.Provider{Project: projectID, Name: "acme", Kind: vendors.Anthropic, BaseURL: e.anthropic.srv.URL,
+	e.projects.put(vendors.Provider{Project: projectID, Name: "acme", Protocols: []string{vendors.Anthropic}, BaseURL: e.anthropic.srv.URL,
 		APIKey: "sk-ant-project", Models: []string{"claude-haiku-5-5"}, Status: statusOK})
 	e.do(http.MethodPost, "/v1/messages", nil, []byte(`{"model":"claude-haiku-5-5","speed":"fast"}`))
 	e.do(http.MethodPost, "/v1/messages", nil, []byte(`{"model":"acme/claude-haiku-5-5"}`))
@@ -175,7 +173,7 @@ func TestModelsUse(t *testing.T) {
 
 func TestProjectProvider(t *testing.T) {
 	e := newEnv(t)
-	e.projects.put(vendors.Provider{Project: projectID, Name: "acme", Kind: vendors.OpenAI, BaseURL: e.openai.srv.URL,
+	e.projects.put(vendors.Provider{Project: projectID, Name: "acme", Protocols: []string{vendors.OpenAI}, BaseURL: e.openai.srv.URL,
 		APIKey: "sk-one", Models: []string{"gpt-5.5"}, Status: statusOK})
 	resp, body := e.do(http.MethodPost, "/v1/responses", map[string]string{"Paddock-Session": "ses_1"},
 		[]byte(`{"model":"acme/gpt-5.5","input":"hi"}`))
@@ -191,7 +189,7 @@ func TestProjectProvider(t *testing.T) {
 		t.Fatalf("calls %+v", calls)
 	}
 
-	e.projects.put(vendors.Provider{Project: projectID, Name: "acme", Kind: vendors.OpenAI, BaseURL: e.openai.srv.URL,
+	e.projects.put(vendors.Provider{Project: projectID, Name: "acme", Protocols: []string{vendors.OpenAI}, BaseURL: e.openai.srv.URL,
 		APIKey: "sk-two", Models: []string{"gpt-5.5"}, Status: statusOK})
 	e.do(http.MethodPost, "/v1/responses", nil, []byte(`{"model":"acme/gpt-5.5"}`))
 	if got := e.openai.last(t).Headers.Get("Authorization"); got != "Bearer sk-two" {
@@ -241,31 +239,51 @@ func TestProjectProvider(t *testing.T) {
 }
 
 func TestAddressOfAProvider(t *testing.T) {
-	for kind, want := range map[vendors.Kind]string{vendors.Anthropic: "https://api.anthropic.com", vendors.OpenAI: "https://api.openai.com", vendors.Gemini: "https://generativelanguage.googleapis.com"} {
-		if u, err := (&vendors.Provider{Kind: kind}).Base(); err != nil || u.String() != want {
-			t.Errorf("%s without an address: %v, %v", kind, u, err)
+	for protocol, want := range map[string]string{vendors.Anthropic: "https://api.anthropic.com", vendors.OpenAI: "https://api.openai.com"} {
+		if u, err := (&vendors.Provider{Protocols: []string{protocol}}).Base(); err != nil || u.String() != want {
+			t.Errorf("%s without an address: %v, %v", protocol, u, err)
 		}
 	}
+	if u, err := (&vendors.Provider{Protocols: []string{vendors.OpenAI, vendors.Anthropic}}).Base(); err == nil {
+		t.Errorf("two protocols without an address: %v", u)
+	}
 	e := newEnv(t)
-	for _, tc := range []struct {
-		kind             vendors.Kind
-		model, path, uri string
-	}{
-		{vendors.Anthropic, "claude-haiku-5-5", "/v1/messages?beta=true", "/proxy/v1/messages?beta=true"},
-		{vendors.Anthropic, "claude-haiku-5-5", "/v1/responses", "/proxy/v1/messages"},
-		{vendors.OpenAI, "gpt-5.5", "/v1/responses", "/proxy/v1/responses"},
-		{vendors.OpenAI, "gpt-5.5", "/v1/messages?beta=true", "/proxy/v1/responses"},
-		{vendors.Gemini, "gemini-3.5-flash", "/v1/responses", "/proxy/v1beta/models/gemini-3.5-flash:generateContent"},
+	e.projects.put(vendors.Provider{Project: projectID, Name: "relay", Protocols: []string{vendors.OpenAI, vendors.Anthropic}, BaseURL: e.openai.srv.URL + "/proxy/", APIKey: "k", Models: []string{"m"}, Status: statusOK})
+	for _, tc := range []struct{ path, key string }{
+		{"/v1/messages?beta=true", "X-Api-Key"}, {"/v1/messages/count_tokens", "X-Api-Key"}, {"/v1/responses", "Authorization"},
 	} {
-		e.projects.put(vendors.Provider{Project: projectID, Name: "relay", Kind: tc.kind, BaseURL: e.vendor(tc.kind).srv.URL + "/proxy/", APIKey: "k", Models: []string{tc.model}, Status: statusOK})
-		body := fmt.Sprintf(`{"model":"relay/%s","input":"hi","max_tokens":9,"messages":[{"role":"user","content":"hi"}]}`, tc.model)
-		before := e.vendor(tc.kind).count()
-		e.do(http.MethodPost, tc.path, nil, []byte(body))
-		if n := e.vendor(tc.kind).count() - before; n != 1 {
-			t.Fatalf("%s to %s: %d requests", tc.path, tc.kind, n)
+		resp, body := e.do(http.MethodPost, tc.path, nil, []byte(`{"model":"relay/m"}`))
+		if got := e.openai.last(t); resp.StatusCode != http.StatusOK || got.URI != "/proxy"+tc.path || strings.TrimPrefix(got.Headers.Get(tc.key), "Bearer ") != "k" ||
+			(got.Headers.Get("Authorization") == "") == (got.Headers.Get("X-Api-Key") == "") {
+			t.Errorf("%s: %d %s; the provider got %s with %v", tc.path, resp.StatusCode, body, got.URI, got.Headers)
 		}
-		if got := e.vendor(tc.kind).last(t).URI; got != tc.uri {
-			t.Errorf("%s to %s went to %s, want %s", tc.path, tc.kind, got, tc.uri)
+	}
+}
+
+func TestAProtocolThatTheProviderDoesNotServe(t *testing.T) {
+	e := newEnv(t)
+	e.projects.put(vendors.Provider{Project: projectID, Name: "relay", Protocols: []string{vendors.OpenAI}, BaseURL: e.openai.srv.URL, APIKey: "k", Models: []string{"m"}, Status: statusOK})
+	for _, tc := range []struct{ path, model, want string }{
+		{"/v1/messages", "gpt-5.5", "gpt-5.5 cannot be called with the anthropic protocol: its provider serves only openai"},
+		{"/v1/messages/count_tokens", "relay/m", "relay/m cannot be called with the anthropic protocol: its provider serves only openai"},
+		{"/v1/responses", "claude-haiku-5-5", "claude-haiku-5-5 cannot be called with the openai protocol: its provider serves only anthropic"},
+	} {
+		resp, body := e.do(http.MethodPost, tc.path, nil, []byte(`{"model":"`+tc.model+`"}`))
+		if resp.StatusCode != http.StatusBadRequest || errorMessage(t, body) != "invalid_request_error: "+tc.want {
+			t.Errorf("%s on %s: %d %s", tc.model, tc.path, resp.StatusCode, body)
+		}
+	}
+	if n := e.anthropic.count() + e.openai.count() + len(e.waitCalls(0)) + len(e.askedDetails()); n != 0 {
+		t.Errorf("%d traces of refused requests", n)
+	}
+}
+
+func TestUnboundModelThroughProject(t *testing.T) {
+	e := newEnv(t)
+	e.projects.put(vendors.Provider{Project: projectID, Name: "own", Protocols: []string{vendors.OpenAI}, BaseURL: e.openai.srv.URL, APIKey: "k", Models: []string{"project-text"}, Status: statusOK})
+	for model, want := range map[string]int{"project-text": http.StatusBadRequest, "own/project-text": http.StatusOK} {
+		if r, body := e.do(http.MethodPost, "/v1/responses", nil, []byte(`{"model":"`+model+`"}`)); r.StatusCode != want {
+			t.Errorf("%s: %d %s, want %d", model, r.StatusCode, body, want)
 		}
 	}
 }
@@ -276,13 +294,16 @@ func TestPrivateAddressesAreNotReached(t *testing.T) {
 		"10.0.0.1", "172.16.0.1:8080", "192.168.0.1", "[fd00::1]", "0.0.0.0", "[::]",
 		"169.254.169.254", "[fe80::1]", "[::ffff:169.254.169.254]", "[64:ff9b::a9fe:a9fe]",
 	} {
-		e.projects.put(vendors.Provider{Project: projectID, Name: "relay", Kind: vendors.Anthropic, BaseURL: "http://" + address, APIKey: "k", Models: []string{"m"}, Status: statusOK})
-		for _, path := range []string{"/v1/messages", "/v1/responses"} {
-			resp, body := e.do(http.MethodPost, path, nil, []byte(`{"model":"relay/m","input":"hi","max_tokens":9,"messages":[]}`))
-			if resp.StatusCode != http.StatusBadGateway || errorMessage(t, body) != "api_error: model provider relay could not be reached: "+vendors.ErrPrivate.Error() {
-				t.Errorf("%s through %s: %d %s", address, path, resp.StatusCode, body)
-			}
+		e.projects.put(vendors.Provider{Project: projectID, Name: "relay", Protocols: []string{vendors.Anthropic}, BaseURL: "http://" + address, APIKey: "k", Models: []string{"m"}, Status: statusOK})
+		resp, body := e.do(http.MethodPost, "/v1/messages", nil, []byte(`{"model":"relay/m"}`))
+		if resp.StatusCode != http.StatusBadGateway || errorMessage(t, body) != "api_error: model provider relay could not be reached: "+vendors.ErrPrivate.Error() {
+			t.Errorf("%s: %d %s", address, resp.StatusCode, body)
 		}
+	}
+	e.h.deployment["anthropic"].BaseURL = "http://169.254.169.254"
+	resp, body := e.do(http.MethodPost, "/v1/messages", nil, []byte(messages))
+	if resp.StatusCode != http.StatusBadGateway || errorMessage(t, body) != "api_error: model provider anthropic could not be reached: "+vendors.ErrBlocked.Error() {
+		t.Errorf("a deployment provider at the metadata address: %d %s", resp.StatusCode, body)
 	}
 }
 
@@ -300,7 +321,7 @@ func TestAConnectionThatTheVendorClosedIsReplaced(t *testing.T) {
 		io.WriteString(w, `{}`)
 	}))
 	t.Cleanup(vendor.Close)
-	e.projects.put(vendors.Provider{Project: projectID, Name: "relay", Kind: vendors.Anthropic, BaseURL: vendor.URL, APIKey: "k", Models: []string{"m"}, Status: statusOK})
+	e.projects.put(vendors.Provider{Project: projectID, Name: "relay", Protocols: []string{vendors.Anthropic}, BaseURL: vendor.URL, APIKey: "k", Models: []string{"m"}, Status: statusOK})
 	for i := range 3 {
 		if resp, body := e.do(http.MethodPost, "/v1/messages", nil, []byte(`{"model":"relay/m","messages":[]}`)); resp.StatusCode != http.StatusOK {
 			t.Fatalf("request %d: %d %s", i+1, resp.StatusCode, body)
@@ -350,17 +371,6 @@ func TestCountTokensRetryPolicy(t *testing.T) {
 	}
 	if calls := e.waitCalls(3); len(calls) != 3 {
 		t.Errorf("recorded %d calls, want only the three generations", len(calls))
-	}
-}
-
-func TestTranslatedCountTokensDoNotRetry(t *testing.T) {
-	e := newEnv(t)
-	e.openai.replyWith(http.StatusTooManyRequests, "application/json", map[string]string{"Retry-After": "300"},
-		[]byte(`{"error":{"type":"rate_limit_error","message":"slow down"}}`))
-	req := []byte(`{"model":"gpt-5.5","max_tokens":1,"messages":[{"role":"user","content":"hello"}]}`)
-	resp, body := e.do(http.MethodPost, "/v1/messages/count_tokens", nil, req)
-	if resp.StatusCode != http.StatusTooManyRequests || resp.Header.Get(shouldRetryHeader) != "false" || resp.Header.Get("Retry-After") != "300" || errorMessage(t, body) != "rate_limit_error: slow down" {
-		t.Errorf("got %d, Retry-After %q, X-Should-Retry %q, body %s", resp.StatusCode, resp.Header.Get("Retry-After"), resp.Header.Get(shouldRetryHeader), body)
 	}
 }
 
@@ -426,7 +436,7 @@ func TestUnservedRoutes(t *testing.T) {
 
 func TestUnlistedModelIsRefused(t *testing.T) {
 	e := newEnv(t)
-	e.projects.put(vendors.Provider{Project: projectID, Name: "acme", Kind: vendors.Anthropic, BaseURL: e.anthropic.srv.URL,
+	e.projects.put(vendors.Provider{Project: projectID, Name: "acme", Protocols: []string{vendors.Anthropic}, BaseURL: e.anthropic.srv.URL,
 		APIKey: "k", Models: []string{"claude-haiku-5-5"}, Status: statusOK})
 	for _, model := range []string{"claude-fable-5-2", "acme/claude-opus-5-5"} {
 		resp, body := e.do(http.MethodPost, "/v1/messages", nil, []byte(`{"model":"`+model+`"}`))
@@ -453,7 +463,7 @@ func TestFileProviderNameIsRecorded(t *testing.T) {
 	var mu sync.Mutex
 	var asked []map[string]string
 	var calls []usage.ModelCall
-	m := config.Models{Providers: []config.ModelProvider{{Name: "relay", Kind: config.ModelAnthropic, BaseURL: up.srv.URL}}, Catalog: []config.Model{{ID: "claude-haiku-5-5", Provider: "relay"}}}
+	m := config.Models{Providers: []config.ModelProvider{{Name: "relay", Protocols: []string{vendors.Anthropic}, BaseURL: up.srv.URL}}, Catalog: []config.Model{{ID: "claude-haiku-5-5", Provider: "relay"}}}
 	if err := m.Providers[0].APIKey.UnmarshalText([]byte("k")); err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +485,7 @@ func TestFileProviderNameIsRecorded(t *testing.T) {
 			return nil
 		},
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
-	}, modelcatalog.FromFile(m))
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -527,8 +537,6 @@ func TestRewrite(t *testing.T) {
 		{`{"thinking":{"display":"x","type":"adaptive"},"model":"m"}`, "m", false, `{"thinking":{"type":"adaptive"},"model":"m"}`},
 		{`{"model":"m",  "x" : [1, 2]}`, "m", false, `{"model":"m",  "x" : [1, 2]}`},
 		{`not json`, "m", true, `not json`},
-		{`{"model":"m","input":[{"type":"reasoning","id":"rs_paddock_1","summary":[]},{"type":"reasoning","id":"rs_2","summary":[],"encrypted_content":"e"},{"type":"message","role":"user","content":"hi"},{"type":"reasoning","id":"rs_paddock_3","summary":[]}]}`, "m", false,
-			`{"model":"m","input":[{"type":"reasoning","id":"rs_2","summary":[],"encrypted_content":"e"},{"type":"message","role":"user","content":"hi"}]}`},
 	} {
 		if got := string(rewrite([]byte(tc.in), tc.model, tc.set)); got != tc.want {
 			t.Errorf("rewrite(%s) = %s, want %s", tc.in, got, tc.want)

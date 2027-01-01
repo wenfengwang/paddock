@@ -31,7 +31,7 @@ All of that is one file per deployment, `paddock-server.yaml`. No service reads 
 - the security rules that follow from one file holding every secret (section 8);
 - the values that stay outside the file (section 9).
 
-"261" to "265", "371", "395", "529" and "811" below are the other documents of `design/spec/`.
+"261" to "265", "371", "395" and "529" below are the other documents of `design/spec/`.
 
 ### 1.2 Terms
 
@@ -132,13 +132,13 @@ models:
   listen: ":4000"
   public_url: https://models.example.com/models
   providers:
-    - { name: anthropic, kind: anthropic, api_key: … }
-    - { name: openai, kind: openai, api_key: … }
-    - { name: gemini, kind: gemini, api_key: … }
+    - { name: anthropic, protocols: [anthropic], api_key: … }
+    - { name: openai, protocols: [openai], api_key: … }
+    - { name: relay, protocols: [openai, anthropic], base_url: https://llm.example.com, api_key: … }
   catalog:
     claude-opus-5-5: { provider: anthropic, context_window: 1000000, max_output_tokens: 128000 }
     gpt-5.5: { provider: openai, context_window: 1050000, max_output_tokens: 128000 }
-    gemini-4-neon: { provider: gemini, efforts: [low, medium, high, xhigh] }
+    gpt-6.3-astra: { provider: relay, efforts: [low, medium, high, xhigh] }
 sandbox:
   providers:
     - { name: e2b, kind: e2b, default: true, api_key: …, image: <template id>, idle_sleep_seconds: 600 }
@@ -266,12 +266,12 @@ The gateway keeps each agent's repository with the git program (351 §14.1), ver
 
 ### 5.1 Two places, one shape
 
-A deployment offers models and sandboxes in two ways. Some providers serve every project: a hosted service's own model vendor keys and its E2B account, or the keys a team shares on its own server. Others belong to one project, which adds them with its own keys. Both use the same protocols; what differs is who changes them and who sees them.
+A deployment offers models and sandboxes in two ways. Some providers serve every project: a hosted service's own model vendor keys and its E2B account, or the keys a team shares on its own server. Others belong to one project, which adds them with its own keys. Both have the same fields; what differs is who changes them and who sees them.
 
 |                                 | Deployment provider (`models.providers`, `sandbox.providers`)                                                                                                                        | Project provider (the API)                                    |
 | ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------- |
 | Who changes it                  | The operator, in the file, then restarts                                                                                                                                             | A user, over the API, the CLI or a console, effective at once |
-| Fields                          | `name`, `kind` and the kind's own fields, as a project provider's                                                                                                                    | 264 §3.2, 395 §3.5                                            |
+| Fields | `name`, and the fields of section 5.2 or 5.3 | The same, 264 §3.2 and 395 §3.5 |
 | How a model is named            | Its bare id, such as `claude-opus-5-5`                                                                                                                                               | `name/model`                                                  |
 | How a sandbox instance is named | Its `name`, in the agent's `sandboxProvider`; the instance with `default: true` when the agent names none                                                                            | Its `sbp_` id                                                 |
 | Who sees it                     | Every project: its models in each project's model catalog, its instances in each project's `sandbox-providers` list, marked `scope: deployment`, read-only and without secret fields | Its own project                                               |
@@ -280,16 +280,31 @@ A deployment provider has no route that changes it: a write to it over the API i
 
 ### 5.2 Model providers
 
-Each entry of `models.providers`:
+Paddock forwards model requests and changes nothing in them that a vendor or a harness could tell apart (section 6.4). So a harness needs a provider that serves the harness's own API, and whoever adds a provider says which APIs its endpoint serves. Each entry of `models.providers`:
 
-| Field      | Type                                | Required / default                                                                                                                         |
-| ---------- | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| `name`     | Name (section 3.2)                  | Required                                                                                                                                   |
-| `kind`     | `anthropic`, `openai` or `gemini`   | Required                                                                                                                                   |
-| `api_key`  | String, secret                      | Required                                                                                                                                   |
-| `base_url` | Origin URL (section 3.2)            | The kind's official address: `https://api.anthropic.com`, `https://api.openai.com` or `https://generativelanguage.googleapis.com`          |
+| Field | Type | Required / default |
+| --- | --- | --- |
+| `name` | Name (section 3.2) | Required |
+| `protocols` | List of `anthropic` and `openai`, each at most once | Required, not empty |
+| `api_key` | String, secret | Required |
+| `base_url` | Origin URL (section 3.2) | With one protocol, its official address: `https://api.anthropic.com` or `https://api.openai.com`. Required with two |
 
-The kind names the vendor's API: `anthropic` the Anthropic Messages API, `openai` the OpenAI Responses API, `gemini` the Gemini API's native `generateContent`. Another vendor that serves one of these APIs is a provider of that kind with its own `base_url`. A base URL is the vendor's origin; paddock adds the API's version path, `/v1`, or `/v1beta` for `gemini`, so a `gemini` base URL ending in `/v1beta` is an error, as one ending in `/v1` is for every kind (section 3.2). The model endpoint, and the api when it checks a key (264 §3.2), connect to it directly, over HTTP/1.1, and only at a public or a loopback address: private and link-local addresses, which hold the deployment's own network and the cloud's metadata service, are refused whatever name leads to them.
+`anthropic` is the Anthropic Messages API and `openai` the OpenAI Responses API. The order is the provider's preference: a harness that speaks both uses the first. The protocols are the operator's word, or the user's for a project provider, and no name of a vendor or a model implies them. They hold for every model of the provider: an endpoint that serves some models over one API and some over the other is two providers.
+
+| Harness | Needs |
+| --- | --- |
+| Claude Code | `anthropic` |
+| Codex, Native | `openai` |
+| Pi | Either |
+
+This table is in one place in the code, `internal/modelcatalog`, and everything else asks it: the model catalog, whose `Model.harnesses` names what can run each model (264 §3.2), the endpoints of each harness (263 §5.5), and every place that sets a model. A model that no provider offers to the harness is refused wherever it is set: in a session's create, in the config of a session or an agent, in a commit and in a template version. Running a model on another vendor's harness, such as GPT in Claude Code, takes a provider whose endpoint translates: a gateway or a relay that serves both protocols. Paddock sees one provider, and knows nothing of what is behind it.
+
+**The address.** A base URL is an origin; paddock adds `/v1` and the path of the request. The model endpoint, and the api when it tries a provider (section 5.8), connect to it directly, over HTTP/1.1, and check each address that a name resolves to at the time of the connection, so that neither a name nor a redirect leads around the rule:
+
+| | Link-local and metadata addresses (395 §3.8) | Private addresses | Public and loopback addresses |
+| --- | --- | --- | --- |
+| Deployment provider | Refused | Allowed: an operator may run a gateway in the deployment's own network | Allowed |
+| Project provider | Refused | Refused: a user must not reach the deployment's network | Allowed |
 
 A provider holds only the connection settings. Which models it offers is decided solely by `models.catalog`. A provider without any bindings serves no models. A model id contains neither whitespace nor `/`; the slash separates a project provider's name from its model id.
 
@@ -309,11 +324,11 @@ Every kind has `idle_sleep_seconds`: 300 to 86400, or 0 for never. Left out, the
 
 `models.catalog` is an inline mapping from original model id to facts and an optional `provider`, the name of a `models.providers` instance. A repeated key, an unknown instance or a model list on the instance is an error. The api and model endpoint each construct an immutable index from these same inputs at startup. A bare id is available exactly when its entry has a provider. The api lists deployment models in provider order, then in the order the ids appear in the mapping for each provider. The project's own models follow, from the database (264 §3.2). They look up the same facts by unqualified id, even when that id has no deployment offering. Facts alone do not grant access. An id without facts uses harness and protocol defaults.
 
-All entry fields are optional. `context_window`, `max_input_tokens`, `max_output_tokens` and `non_streaming_max_output_tokens` are positive integer token counts. The last must not exceed the ordinary output limit. `efforts` and `speeds` are lists without duplicates; absent or `null` means unknown, `[]` means no fixed choices. `default_effort` must belong to the list when the list is known. A nonempty `efforts` implies support for reasoning. The optional boolean `reasoning` records an independent fact, for instance budget-based reasoning with no fixed levels (`true` with `efforts: []`); it must not be false with levels or a default. Without either fact the translator keeps its own fallback.
+All entry fields are optional. `context_window`, `max_input_tokens`, `max_output_tokens` and `non_streaming_max_output_tokens` are positive integer token counts. The last must not exceed the ordinary output limit. `efforts` and `speeds` are lists without duplicates; absent or `null` means unknown, `[]` means no fixed choices. `default_effort` must belong to the list when the list is known.
 
-The catalog reports the total context window, any independently documented input limit (never inferred by subtracting output from the window), and the maximum output of one ordinary response, without continuation. A narrower transport limit still applies: Gemini Carbon allows 65,536 tokens streamed but 32,768 in a non-streaming REST response. The model information sent to adapters precedes any individual request and must work for either transport, so it carries the lower limit.
+The catalog reports the total context window, any independently documented input limit (never inferred by subtracting output from the window), and the maximum output of one ordinary response, without continuation. A narrower transport limit still applies: a vendor may allow 65,536 tokens streamed but 32,768 in a non-streaming response. The model information sent to adapters precedes any individual request and must work for either transport, so it carries the lower limit.
 
-`efforts` lists fixed reasoning levels, lowest first. `defaultEffort` is the documented API default, not a setting paddock applies. `speeds` lists standard and the modes the vendor explicitly defines as Fast or Ultrafast. Scheduling and capacity tiers such as Gemini Priority and Claude Priority do not count; OpenAI defines `priority` as a spelling of `fast`, not a separate speed. Neither list is a config enum, a harness or route guarantee, or evidence that the account can use a paid mode. Only the levels representable in config reach the adapters, with fast mode subject to the route (263 §5.5).
+`efforts` lists fixed reasoning levels, lowest first. `defaultEffort` is the documented API default, not a setting paddock applies. `speeds` lists standard and the modes the vendor explicitly defines as Fast or Ultrafast. Scheduling and capacity tiers such as Claude Priority do not count; OpenAI defines `priority` as a spelling of `fast`, not a separate speed. Neither list is a config enum, a harness or route guarantee, or evidence that the account can use a paid mode. Only the levels representable in config reach the adapters, with fast mode subject to the route (263 §5.5).
 
 #### Building and installing a catalog
 
@@ -321,7 +336,7 @@ The catalog reports the total context window, any independently documented input
 
 - `paddock-admin models set ID --file DRAFT --from ENTRY` replaces `local.ID` with the contents of an entry file. Removing the entry from the draft removes the override.
 - `paddock-admin models build --file DRAFT [--source SNAPSHOT] [--provider NAME]... --out CATALOG` validates against the instance names supplied by the deployment and writes a deterministic JSON object for `models.catalog`. The ids are in lexical order. Neither command replaces a file on validation failure.
-- `sources` maps instance names to explicit provider keys in a local snapshot of `https://models.dev/api.json`. A binding requires a readable, valid snapshot containing the selected provider and its models. Import models with text input and text-only output, excluding deprecated models and those declaring `tool_call: false`. Read `limit.context`, `limit.input`, `limit.output`, `reasoning`, the `effort` values from `reasoning_options` and the `fast` and `ultrafast` entries of `experimental.modes` (alongside standard). Absent lists or no recognized modes leave choices unknown. Never copy prices or request parameters. A deployment can fetch a snapshot separately, or explicitly reuse a known good one. With no bindings the draft works without a snapshot.
+- `sources` maps instance names to explicit provider keys in a local snapshot of `https://models.dev/api.json`. A binding requires a readable, valid snapshot containing the selected provider and its models. Import models with text input and text-only output, excluding deprecated models and those declaring `tool_call: false`. Read `limit.context`, `limit.input`, `limit.output`, the `effort` values from `reasoning_options` and the `fast` and `ultrafast` entries of `experimental.modes` (alongside standard). Absent lists or no recognized modes leave choices unknown. Never copy prices or request parameters. A deployment can fetch a snapshot separately, or explicitly reuse a known good one. With no bindings the draft works without a snapshot.
 - `local` maps ids to fields of an entry. It overrides individual facts, replacing lists as units. Its `provider`, when given, offers the model on that instance. `exclude` maps instance names to lists of ids; it removes those offerings last, including local offerings, without removing the facts. Multiple surviving providers for an id are an error; there is no renaming or implicit preference.
 
 Only the deployment may install the result. It combines the object with trusted connection settings, validates the complete file (at most 1 MiB), and keeps the previous file and matching secrets. During a maintenance window, block new work, drain active turns, then block new model calls and verify that all requests and streams have drained. Keep readers isolated until all replicas agree. Abort if draining cannot be confirmed. Replace a self-hosted file atomically in a protected directory with mode 0600 and restart the server; on a cluster restart all model endpoints before the api replicas with read-only configuration. Verify readiness, identical catalogs and instance names and protocols before reopening. On failure restore the previous configuration and secrets and verify again while isolated. There is no live reload. A running adapter takes new facts only on a subsequent open with the refreshed endpoint.
@@ -334,8 +349,8 @@ A deployment may have no model provider at all, as a new `paddock server` does. 
 | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | The deployment starts                                                                            | It starts, with the warning of section 4.4                                                                                                                                     |
 | A project lists its models                                                                       | The list is empty                                                                                                                                                              |
-| An agent is created with a model no provider offers                                              | `400 invalid_request`; the message names the two ways to add one: a deployment provider in the file and a restart, or a project provider with `paddock model-providers create` |
-| A harness calls a model no provider offers, such as its own default when the agent names none | The model endpoint answers `400` with the message `no model provider offers <model>`, and the turn fails with that reason                                                      |
+| A model no provider offers, or none offers to the harness, is set | `400 invalid_request`. For a model nobody offers the message names the two ways to add one: a deployment provider in the file and a restart, or a project provider with `paddock model-providers create`. For one that another harness could run it says so: `relay/gpt-6.3-astra cannot run on claude-code: its provider serves only openai` |
+| A harness calls a model no provider offers, such as its own default when the agent names none | The model endpoint answers `400` (section 6.4), and the turn fails with that reason |
 
 ### 5.6 The CLI
 
@@ -343,7 +358,7 @@ The CLI manages project providers only; deployment providers are the file's.
 
 ```text
 paddock model-providers list|get|delete [NAME] [--project P]
-paddock model-providers create NAME --kind KIND --models M1,M2 [--base-url URL] [--test-model M] (--api-key-env VAR | --api-key-stdin) [--project P]
+paddock model-providers create NAME --protocols P1,P2 --models M1,M2 [--base-url URL] [--test-model M] (--api-key-env VAR | --api-key-stdin) [--project P]
 paddock model-providers update NAME [the flags of create] [--project P]
 paddock sandbox-providers list|get|delete [ID] [--project P]
 paddock sandbox-providers create --kind e2b|instabox|ssh --config JSON|@FILE [--name NAME] [--idle-sleep S] [--project P]
@@ -365,13 +380,30 @@ An instance of a remote kind that cannot work is refused when it is added or whe
 
 - **A deployment instance.** The runtime runs the same checks for each instance of a remote kind in `sandbox.providers` when it starts. A failed format check or check 1 or 2 stops the start, reported with the problems of section 4.2. A failed check 3 is only a warning, so a short outage at a vendor does not keep the deployment from starting.
 
+### 5.8 Trying a model provider
+
+A provider whose endpoint does not do what it declares would fail in the middle of a user's conversation, so each of its protocols is tried with what a harness does: a short streamed conversation with a tool.
+
+1. **Tool call.** A request with one tool, which asks the model to call it.
+2. **Tool result.** The same conversation with the model's tool call and the tool's result, which asks for an answer. On Messages the result carries `cache_control`, as Claude Code's newest one does.
+
+A step fails on an HTTP error, a stream that does not reach its end or ends in an error, an address that is refused or does not answer, and an answer without usage or with a zero count of input or output tokens, since paddock could not meter the provider. A model that does not call the tool is no failure: the second step then holds a call that paddock writes itself. Nothing is concluded from the text of an error. The protocols are tried at the same time, in 45 seconds at most, with at most 1,024 output tokens a step.
+
+| When | What a failure does |
+| --- | --- |
+| A project provider is created, or an update gives a key, a base URL or protocols | The request is refused and nothing is stored (264 §3.2) |
+| `POST …/model-providers/{name}/test` | The answer has the outcome of each protocol, and the provider's status says it (264 §3.2) |
+| `paddock models check [--config FILE]` | For every provider of the file and each of its protocols it prints a line with the outcome, and it exits with an error when one failed. It uses the first model bound to the provider; a provider without one is listed as not checked. It runs where the model endpoint runs, whose network it needs |
+
+An error names the protocol, the step and what the provider itself said, such as `anthropic, tool result: the provider answered 400: cache_control is not supported`. A start tries nothing: a vendor's outage does not keep a deployment from starting.
+
 ---
 
 ## 6. The model endpoint
 
 ### 6.1 One implementation, two ways to run it
 
-Every model request of every harness goes through paddock's model endpoint (263 §6.2, 529 §3.1), which checks the agent's credential, forwards the request to the provider's vendor with the provider's key, translating it when the vendor's API is another (section 6.2), and records usage. It has one implementation, the package `internal/models`, which serves deployment and project providers alike:
+Every model request of every harness goes through paddock's model endpoint (263 §6.2, 529 §3.1), which checks the agent's credential, forwards the request to the provider's vendor with the provider's key, and records usage. It has one implementation, the package `internal/models`, which serves deployment and project providers alike:
 
 - `paddock server` mounts it at `/models` on `server.listen.http`, in its own process;
 - a hosted deployment runs it from the same image as its other services, as `paddock models serve --config /etc/paddock/paddock-server.yaml`, in a deployment of its own, listening on `models.listen`.
@@ -380,15 +412,13 @@ On a stop signal, `paddock models serve` stops admitting requests. It lets activ
 
 If the drain expires, the endpoint breaks the remaining connections, cancels the upstream calls and reports the interruption even if it sent HTTP `200`. It never replays a generation. Usage reflects reports already received (529 §2.1); the HTTP status alone does not establish success. A drain or cleanup timeout makes the process exit with an error.
 
-### 6.2 Passthrough within a protocol, translation across
+### 6.2 Forwarding only
 
-A request whose protocol, Anthropic Messages or OpenAI Responses by its path, is the protocol of its provider's kind is passed through: the vendor gets the request body byte for byte, as it stands after the rewrite of section 6.4 step 4, and the harness gets the vendor's bytes. Any other request is translated into the provider's protocol and its answer back, with the conversions of the core of Bifrost, an open-source model gateway, embedded as a Go library: 811 owns that path. Authentication, the `models.use` check, routing, opening keys, sending and usage are `internal/models`' own code. Bifrost's configuration file, database, virtual keys and governance are not used.
+The vendor gets the harness's request byte for byte, as it stands after the rewrite of section 6.4 step 4, and the harness gets the vendor's bytes. The endpoint parses a request only for what it routes by, and an answer only for what it records. A request reaches the vendor with everything the harness put there, such as Codex's `client_metadata`, its session headers and the grammar of its custom tools, and a new field of a vendor's API works without a change of paddock.
 
-**One way to the vendors.** Bifrost is a client of the endpoint. For every vendor it knows the same loopback address, on which the endpoint listens in the same process, and with each request it sends a key made for that one call instead of the vendor's. From there the endpoint takes the request to the vendor as it takes one that it passes through: it puts in the provider's key (section 6.4 step 5) and reads the vendor's own answer for usage (step 6). Bifrost never holds a vendor's key.
+Recorded requests of the pinned Claude Code, Codex and Pi are sent through the endpoint in its tests, and the body the vendor receives must equal the recorded body after the rewrite, byte for byte.
 
-**Why passthrough within a protocol.** Translation parses a request into Bifrost's types and serializes it again, and drops what they do not carry: a Responses request translated and sent back to OpenAI loses Codex's `client_metadata`, its session headers and the grammar of its custom tools. A harness's request must reach a vendor of its own protocol as the harness sent it, so such a request never takes the translating path, even where translation could carry it (811 §2.1).
-
-**Pinned.** paddock pins one Bifrost version. Only what serves the endpoint is built with it: the api is not, and so a deployment's own api program (371 §4.2) needs none of the modules that Bifrost replaces. Every upgrade runs the byte-replay test again: recorded requests of Claude Code, Codex and Pi are sent through `internal/models`, and the body the vendor receives must equal the recorded body after the rewrite of section 6.4 step 4, byte for byte. It also runs translation's semantic conformance tests and its smoke matrix (811 §10).
+**The smoke matrix.** Before every release `scripts/e2e-matrix.sh` runs the pinned harness CLIs against the real vendors through a `paddock server`: Claude Code and Pi on Claude, Codex and Pi on GPT, each on coding with tests, parallel tool calls, a subagent and an image where the harness has them. A relay records both sides of every call, and a case fails when the harness did not get the vendor's bytes, or when the recorded usage is not what the vendor reported. A case whose model stays unavailable is unverified, which stops a release too.
 
 ### 6.3 Providers, keys and models
 
@@ -397,7 +427,7 @@ A request whose protocol, Anthropic Messages or OpenAI Responses by its path, is
 | A deployment provider                  | An entry of `models.providers`, with its `api_key`                                                                                                               |
 | A bare model id's provider             | The binding of the id in `models.catalog`                                                                                                                        |
 | A project provider, for `name/model`   | The api's model provider table, read at every request, and its key opened with `keys.encryption`, bound to `<project>/<name>`                                    |
-| The vendor's address                   | The provider's `base_url`, or the official address of its kind, `anthropic`, `openai` or `gemini`                                                                |
+| The vendor's address | The provider's `base_url`, or the official address of its one protocol |
 | The credential's keys                  | `keys.runtime` or `keys.runtime_public`                                                                                                                          |
 | The answer to `models.use`             | The api, at `api.internal_addr`                                                                                                                                  |
 | Whether the agent exists, and usage    | The database, at `database.url`                                                                                                                                  |
@@ -409,11 +439,11 @@ It serves `POST /v1/messages`, `POST /v1/messages/count_tokens` and `POST /v1/re
 ### 6.4 A request
 
 1. **Authenticate.** The endpoint verifies the `pdk_at_` credential, audience `models`, with the public keys of `keys.runtime_public`, or those derived from `keys.runtime` (265 §5.4).
-2. **Route.** A bare id goes to its deployment provider, `name/model` to the project's provider `name`. A model no provider offers is answered `400` with the message `no model provider offers <model>`. A request whose protocol is its provider's takes the passthrough of steps 4 and 5; any other is translated (811 §2.1).
-3. **Allow.** The endpoint uses the same requested `mode` for `models.use` (371 §3.4) and usage (529 §2.1). Native Responses `service_tier: priority` and `fast` and native Messages `speed: fast` mean `fast`. Other supported requests, including translated calls, use the empty mode. Native requests for `ultrafast` or unrecognized speed options get `400 invalid_request_error`. The details carry `scope: deployment` or `scope: project`. A denial returns `403`; if the api cannot answer, the request goes through. Rejected requests neither reach the provider nor count as calls.
-4. **Rewrite.** On the passthrough, the `name/` prefix is removed from the body's model, and `thinking.display` is removed, and so is every reasoning item whose id starts `rs_paddock_`: one the endpoint's translation made from another vendor's answer, which OpenAI cannot take back (811 §6). The credential's headers, `Paddock-Session`, `Accept-Encoding`, the hop-by-hop headers and those that say through which proxies the request came, `Forwarded` and `X-Forwarded-*`, are removed; every other header is forwarded as it came. `Accept-Encoding` is removed so that the vendor answers uncompressed: usage is read from the response body as it passes, which a compressed body would hide.
-5. **Forward.** The request goes to the vendor with the provider's key, and the vendor's status, headers and bytes go back to the harness, the bytes of a stream as they arrive. A vendor that cannot be reached gives `502`, and one that has not answered within 600 seconds `504`; the endpoint logs the reason. A stream that the vendor breaks off, or in which nothing comes for 600 seconds, is broken off for the harness too. A Responses stream is over with its ending event, even when the vendor keeps the connection open. A translated request is sent and answered as 811 §5 and §6 say, and its errors are written as 811 §7 says. On either path, an error response to `POST /v1/messages/count_tokens` carries `X-Should-Retry: false` even when the vendor asks for a retry. This keeps background token counting from delaying user messages during a provider outage. The endpoint preserves the status, error body and any `Retry-After` value that the path would otherwise return. Generation requests keep their own retry policy.
-6. **Record.** The endpoint reads the vendor's own bytes as they pass, on either path: the reported counts, cache reads and writes among them, the native speed, and whether the answer came to its end. Of a stream it reads each complete event, so what was reported is there even when the harness goes away. The native speed of a Responses stream is the one its ending event states, whichever event brought the counts. Translated calls use the counts of 811 §8. When the harness has its answer, the endpoint records the call under the provider's name, its scope and the session, as the last step of the request (529 §3.1). A project provider whose vendor answers `401` or `403` is marked `failing`, and marked `ok` again on its next `2xx` answer; 264 §3.2 has every writer of the provider's status.
+2. **Route.** A bare id goes to its deployment provider, `name/model` to the project's provider `name`. A model no provider offers is answered `400` with the message `no model provider offers <model>`, and a request whose protocol, by its path, is not among the provider's `400` with `<model> cannot be called with the <protocol> protocol: its provider serves only <protocol>`.
+3. **Allow.** The endpoint uses the same requested `mode` for `models.use` (371 §3.4) and usage (529 §2.1). Responses `service_tier: priority` and `fast` and Messages `speed: fast` mean `fast`. Other supported requests use the empty mode. Requests for `ultrafast` or unrecognized speed options get `400 invalid_request_error`. The details carry `scope: deployment` or `scope: project`. A denial returns `403`; if the api cannot answer, the request goes through. Rejected requests neither reach the provider nor count as calls.
+4. **Rewrite.** The `name/` prefix is removed from the body's model, and `thinking.display` is removed. The credential's headers, `Paddock-Session`, `Accept-Encoding`, the hop-by-hop headers and those that say through which proxies the request came, `Forwarded` and `X-Forwarded-*`, are removed; every other header is forwarded as it came. `Accept-Encoding` is removed so that the vendor answers uncompressed: usage is read from the response body as it passes, which a compressed body would hide.
+5. **Forward.** The request goes to the vendor with the provider's key, and the vendor's status, headers and bytes go back to the harness, the bytes of a stream as they arrive. A vendor that cannot be reached gives `502`, and one that has not answered within 600 seconds `504`; the endpoint logs the reason. A stream that the vendor breaks off, or in which nothing comes for 600 seconds, is broken off for the harness too. A Responses stream is over with its ending event, even when the vendor keeps the connection open. An error response to `POST /v1/messages/count_tokens` carries `X-Should-Retry: false` even when the vendor asks for a retry. This keeps background token counting from delaying user messages during a provider outage. The endpoint preserves the status, error body and any `Retry-After` value. Generation requests keep their own retry policy.
+6. **Record.** The endpoint reads the vendor's own bytes as they pass: the reported counts, cache reads and writes among them, the speed, and whether the answer came to its end. Of a stream it reads each complete event, so what was reported is there even when the harness goes away. The speed of a Responses stream is the one its ending event states, whichever event brought the counts. When the harness has its answer, the endpoint records the call under the provider's name, its scope and the session, as the last step of the request (529 §3.1). A project provider whose vendor answers `401` or `403` is marked `failing`, and marked `ok` again on its next `2xx` answer; 264 §3.2 has every writer of the provider's status.
 
 A usage record's `provider` is the provider's name, and the record also carries its scope, `deployment` or `project`, since a deployment provider and a project provider may share a name.
 
@@ -449,7 +479,7 @@ gateway:
 models:
   public_url: http://127.0.0.1:8080/models
   # providers:
-  #   - { name: anthropic, kind: anthropic, api_key: … }
+  #   - { name: anthropic, protocols: [anthropic], api_key: … }
   catalog: { … }
 sandbox:
   providers:

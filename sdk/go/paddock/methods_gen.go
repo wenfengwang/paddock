@@ -266,10 +266,10 @@ func (h *Templates) DeleteVersion(ctx context.Context, name string, version int6
 	return err
 }
 
-// Models are the model catalog of a project: the models of the deployment's model providers and of the project's, which every harness runs. An agent's is its project's, and any token that reaches the agent reads it.
+// Models are the model catalog of a project: the models of the deployment's model providers and of the project's. An agent's is its project's, and any token that reaches the agent reads it.
 type Models struct{ handle }
 
-// ListPage lists the models of the deployment's model providers and of the project's, which every harness runs. It needs a deployment credential; a client token reads the same catalog through an agent.
+// ListPage lists the models of the deployment's model providers and of the project's, each with the harnesses that can run it. It needs a deployment credential; a client token reads the same catalog through an agent.
 func (h *Models) ListPage(ctx context.Context, opts ListOptions) (*ModelPage, error) {
 	return call[ModelPage](ctx, h.t, request{method: "GET", path: h.route, query: opts.query()}, nil)
 }
@@ -622,7 +622,7 @@ func (h *ModelProviders) List(ctx context.Context, opts ListOptions) iter.Seq2[M
 	})
 }
 
-// Create verifies the key, then stores the provider. A name the project has is 409 conflict.
+// Create tries each protocol of the provider with a short conversation, and stores the provider if all work. A name the project has is 409 conflict.
 func (h *ModelProviders) Create(ctx context.Context, req CreateModelProviderRequest, opts ...WriteOption) (*ModelProvider, error) {
 	return call[ModelProvider](ctx, h.t, request{method: "POST", path: h.route, write: collectWrite(opts)}, req)
 }
@@ -632,7 +632,7 @@ func (h *ModelProviders) Get(ctx context.Context, name string) (*ModelProvider, 
 	return call[ModelProvider](ctx, h.t, request{method: "GET", path: h.at("{name}", name)}, nil)
 }
 
-// Update changes a model provider. A new key or base URL is verified first. Removing a model that a template version or an agent names is 409 conflict.
+// Update changes a model provider. A new key, base URL or list of protocols is tried first, as at the creation. Removing a model that a template version or an agent names, or a protocol that its harness needs, is 409 conflict.
 func (h *ModelProviders) Update(ctx context.Context, name string, req UpdateModelProviderRequest, opts ...WriteOption) (*ModelProvider, error) {
 	return call[ModelProvider](ctx, h.t, request{method: "PATCH", path: h.at("{name}", name), write: collectWrite(opts)}, req)
 }
@@ -643,7 +643,7 @@ func (h *ModelProviders) Delete(ctx context.Context, name string, opts ...WriteO
 	return err
 }
 
-// Test verifies the stored key and records the outcome as the provider's status.
+// Test tries each protocol of the stored provider and records the outcome as its status.
 func (h *ModelProviders) Test(ctx context.Context, name string, req TestProviderRequest, opts ...WriteOption) (*ProviderTest, error) {
 	return call[ProviderTest](ctx, h.t, request{method: "POST", path: h.at("{name}/test", name), write: collectWrite(opts)}, req)
 }

@@ -633,7 +633,7 @@ describe("sessions through a client token", () => {
     const mp = server().modelProvider;
     await p.project(prj).modelProviders.create({
       name,
-      kind: "anthropic",
+      protocols: ["anthropic"],
       baseUrl: mp.baseUrl,
       apiKey: mp.apiKey,
       models: ["m1"],
@@ -651,7 +651,7 @@ describe("sessions through a client token", () => {
     const turn = page.turns.find((t) => t.state === "failed");
     expect(turn?.reason).toBe("model_unavailable");
     expect(turn?.error?.type).toBe("model_unavailable");
-    expect(turn?.error?.message).toMatch(new RegExp(`^no model provider offers ${name}/m1: `));
+    expect(turn?.error?.message).toMatch(new RegExp(`^no model provider offers ${name}/m1 to claude-code: `));
     const errors = turn?.items.flatMap((i) => (i.type === "session.error.raised" ? [i.data] : []));
     expect(errors).toEqual([{ ...turn?.error, retrying: false, attempt: null }]);
   });

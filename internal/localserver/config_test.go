@@ -39,7 +39,7 @@ func newTestFile(t *testing.T, httpAddr, grpcAddr, databaseURL string) testFile 
 		"gateway": map[string]any{"public_addr": "gateway.example.com:443"},
 		"models": map[string]any{
 			"public_url": BaseURL(httpAddr) + "/models",
-			"providers":  []any{map[string]any{"name": "corp", "kind": "anthropic", "api_key": "k"}},
+			"providers":  []any{map[string]any{"name": "corp", "protocols": []any{"anthropic", "openai"}, "base_url": "https://llm.corp.example", "api_key": "k"}},
 			"catalog": map[string]any{"claude-sonnet-5-5": map[string]any{"provider": "corp"}, "claude-opus-5-5": map[string]any{"provider": "corp"},
 				"claude-does-not-start": map[string]any{"provider": "corp"}},
 		},
@@ -88,7 +88,7 @@ func TestStarterFile(t *testing.T) {
 		t.Fatalf("the starter file: %v, %v", fi, err)
 	}
 	b, _ := os.ReadFile(path)
-	if !strings.Contains(string(b), "  # providers:\n  #   - { name: anthropic, kind: anthropic") {
+	if !strings.Contains(string(b), "  # providers:\n  #   - { name: anthropic, protocols: [anthropic]") {
 		t.Errorf("the starter file lacks the commented provider:\n%s", b)
 	}
 	f := loadTestFile(t, path)
@@ -139,7 +139,7 @@ func TestWarnings(t *testing.T) {
 		!strings.Contains(got[0], "paddock model-providers create") {
 		t.Errorf("warnings = %q", got)
 	}
-	tf.section("models")["providers"] = []any{map[string]any{"name": "anthropic", "kind": "anthropic", "api_key": "k"}}
+	tf.section("models")["providers"] = []any{map[string]any{"name": "anthropic", "protocols": []any{"anthropic"}, "api_key": "k"}}
 	tf.section("models")["catalog"] = map[string]any{"m": map[string]any{"provider": "anthropic"}}
 	tf.section("gateway")["public_addr"] = "127.0.0.1:9443"
 	path = tf.write(t, dir)

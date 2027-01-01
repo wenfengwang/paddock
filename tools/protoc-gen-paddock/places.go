@@ -19,8 +19,8 @@ var placeTypes = map[string]struct{ typ, doc string }{
 	"project.templates": {"Templates", "a project's templates and their numbered versions"},
 	"project.tokens": {"Tokens", "a project's client tokens: the short-lived credentials that an app's backend gives a browser for agents of " +
 		"the project, or for one session"},
-	"project.models": {"Models", "the model catalog of a project: the models of the deployment's model providers and of the project's, " +
-		"which every harness runs. An agent's is its project's, and any token that reaches the agent reads it"},
+	"project.models": {"Models", "the model catalog of a project: the models of the deployment's model providers and of the project's. " +
+		"An agent's is its project's, and any token that reaches the agent reads it"},
 	"project.sessions":       {"ProjectSessions", "a project's sessions across its agents"},
 	"project.modelProviders": {"ModelProviders", "a project's model providers: keys for model APIs, and the models a config names as provider/model"},
 	"project.sandboxProviders": {"SandboxProviders", "the sandbox provider instances a project can use: the deployment's, from its file, and the " +

@@ -52,7 +52,7 @@ func New(ctx context.Context, o Options) (*Service, error) {
 		return nil, errors.New("api: no auth plugin")
 	}
 	if o.ProviderHTTP == nil {
-		o.ProviderHTTP = vendors.Transport()
+		o.ProviderHTTP = vendors.ProjectTransport()
 	}
 	if o.TokenKeys.Empty() {
 		return nil, errors.New("api: no token keys")

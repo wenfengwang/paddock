@@ -50,7 +50,7 @@ export const fakeTemplate: Template = {
 
 export const fakeModelProvider: ModelProvider = {
   name: "acme",
-  kind: "openai",
+  protocols: ["openai", "anthropic"],
   baseUrl: "https://llm.acme.test",
   keyPreview: "sk-…abcd",
   models: [{ id: "acme-1" }],

@@ -58,19 +58,37 @@ func TestLookup(t *testing.T) {
 	}
 }
 
-func TestKindProtocol(t *testing.T) {
-	for kind, want := range map[string][2]string{
-		"anthropic": {"anthropic", "anthropic"}, "openai": {"openai", "openai"}, "gemini": {"gemini", "openai"}, "vertex": {"", ""},
+func TestWhatAHarnessRuns(t *testing.T) {
+	const a, o = config.ProtocolAnthropic, config.ProtocolOpenAI
+	for _, c := range []struct {
+		served    []string
+		harnesses string
+		pi        string
+	}{
+		{[]string{a}, "claude-code pi", a},
+		{[]string{o}, "codex pi native", o},
+		{[]string{a, o}, "claude-code codex pi native", a},
+		{[]string{o, a}, "claude-code codex pi native", o},
+		{nil, "", ""},
 	} {
-		if got, pi := KindProtocol(kind), PiProtocol(kind); got != want[0] || pi != want[1] {
-			t.Errorf("%s: KindProtocol %q, PiProtocol %q, want %q", kind, got, pi, want)
+		if got := strings.Join(Harnesses(c.served), " "); got != c.harnesses {
+			t.Errorf("%v: harnesses %q, want %q", c.served, got, c.harnesses)
 		}
+		if got := Protocol("pi", c.served); got != c.pi {
+			t.Errorf("%v: pi uses %q, want %q", c.served, got, c.pi)
+		}
+	}
+	if got := Protocol("claude-code", []string{o, a}); got != a {
+		t.Errorf("claude-code uses %q", got)
+	}
+	if got := Protocol("vim", []string{o, a}); got != "" {
+		t.Errorf("an unknown harness uses %q", got)
 	}
 }
 
 func TestDeployment(t *testing.T) {
 	f := config.Models{
-		Providers: []config.ModelProvider{{Name: "corp", Kind: config.ModelAnthropic}, {Name: "oa", Kind: config.ModelOpenAI}},
+		Providers: []config.ModelProvider{{Name: "corp", Protocols: []string{config.ProtocolAnthropic}}, {Name: "oa", Protocols: []string{config.ProtocolOpenAI}}},
 		Catalog:   []config.Model{{ID: "claude-opus-5-5", Provider: "corp", Efforts: []string{"low"}}, {ID: "house-model", Provider: "corp"}, {ID: "gpt-5.5", Provider: "oa"}},
 	}
 	d := FromFile(f)
@@ -81,19 +99,19 @@ func TestDeployment(t *testing.T) {
 	if got, _ := d.Lookup(m.ID); got.Efforts[0] != "low" || d.Providers()[0].Models[0] != m.ID {
 		t.Fatal("mutable catalog")
 	}
-	if p, kind, ok := d.Route("house-model"); !ok || p != "corp" || kind != "anthropic" {
+	if p, ok := d.Route("house-model"); !ok || p != "corp" {
 		t.Fatalf("Provider(house-model) = %+v, %v", p, ok)
 	}
-	if p, _, ok := d.Route("gpt-5.5"); !ok || p != "oa" {
+	if p, ok := d.Route("gpt-5.5"); !ok || p != "oa" {
 		t.Fatalf("Provider(gpt-5.5) = %+v, %v", p, ok)
 	}
-	if _, _, ok := d.Route("claude-sonnet-5-5"); ok {
+	if _, ok := d.Route("claude-sonnet-5-5"); ok {
 		t.Fatal("Provider found a model no provider lists")
 	}
 	if len(d.Providers()) != 2 {
 		t.Fatal("Providers")
 	}
-	if _, _, ok := (Deployment{}).Route("gpt-5.5"); ok {
+	if _, ok := (Deployment{}).Route("gpt-5.5"); ok {
 		t.Fatal("the empty deployment offers a model")
 	}
 	if len(FromFile(config.Models{}).Providers()) != 0 {

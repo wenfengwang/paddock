@@ -30,8 +30,8 @@ keys:
 func TestLoadConfigCarriesTheDeploymentModels(t *testing.T) {
 	cfg, err := LoadConfig(writeFile(t, apiFile+`models:
   providers:
-    - { name: corp, kind: anthropic, api_key: k, base_url: "https://llm.example" }
-    - { name: oa, kind: openai, api_key: k }
+    - { name: corp, protocols: [anthropic], api_key: k, base_url: "https://llm.example" }
+    - { name: oa, protocols: [openai], api_key: k }
   catalog:
     claude-opus-5-5: {provider: corp}
     house-model: {provider: corp, context_window: 4321}
@@ -43,14 +43,14 @@ func TestLoadConfigCarriesTheDeploymentModels(t *testing.T) {
 	}
 	models := modelcatalog.FromFile(cfg.file.Models)
 	for model, provider := range map[string]string{"claude-opus-5-5": "corp", "house-model": "corp", "gpt-5.5": "oa"} {
-		if p, _, ok := models.Route(model); !ok || p != provider {
+		if p, ok := models.Route(model); !ok || p != provider {
 			t.Errorf("model %s: provider %+v, %v; want %s", model, p, ok, provider)
 		}
 	}
 	if m, ok := models.Lookup("house-model"); !ok || m.ContextWindow != 4321 {
 		t.Fatal("lost catalog metadata")
 	}
-	if _, _, ok := models.Route("claude-haiku-5-5"); ok {
+	if _, ok := models.Route("claude-haiku-5-5"); ok {
 		t.Error("a model no provider of the file lists is offered")
 	}
 }

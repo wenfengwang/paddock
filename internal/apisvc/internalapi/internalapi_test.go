@@ -344,15 +344,15 @@ func TestSandboxSecrets(t *testing.T) {
 
 func testDeployment(t *testing.T) modelcatalog.Deployment {
 	return modelcatalog.FromFile(catalogtest.Models(t,
-		modelcatalog.Provider{Name: "corp", Kind: "anthropic", Models: []string{"claude-opus-5-5", "house-model"}},
-		modelcatalog.Provider{Name: "oa", Kind: "openai", Models: []string{"gpt-5.5"}},
-		modelcatalog.Provider{Name: "gem", Kind: "gemini", Models: []string{"gemini-4-neon"}},
+		modelcatalog.Provider{Name: "corp", Protocols: []string{"anthropic"}, Models: []string{"claude-opus-5-5", "house-model"}},
+		modelcatalog.Provider{Name: "oa", Protocols: []string{"openai"}, Models: []string{"gpt-5.5"}},
+		modelcatalog.Provider{Name: "gateway", Protocols: []string{"openai", "anthropic"}, Models: []string{"gemini-4-neon"}},
 	))
 }
 
-func (e *env) modelProvider(project, name, kind string, models ...string) {
+func (e *env) modelProvider(project, name, protocols string, models ...string) {
 	e.t.Helper()
-	p := &publicv1.ModelProvider{Name: name, Kind: kind, KeyPreview: "k", Status: "ok"}
+	p := &publicv1.ModelProvider{Name: name, Protocols: strings.Split(protocols, ","), KeyPreview: "k", Status: "ok"}
 	for _, m := range models {
 		p.Models = append(p.Models, &publicv1.ProviderModel{Id: m})
 	}
@@ -365,7 +365,7 @@ func TestModelEndpoint(t *testing.T) {
 	e := newEnv(t)
 	e.modelProvider(e.project, "corp", "anthropic", "claude-haiku-5-5", "byok-model")
 	e.modelProvider(e.project, "oai", "openai", "gpt-5.5", "gpt-6.1-terra", "gpt-6.3-astra")
-	e.modelProvider(e.project, "g", "gemini", "gemini-4-carbon", "gemini-helium")
+	e.modelProvider(e.project, "g", "anthropic,openai", "gemini-4-carbon", "gemini-helium")
 	resp, err := e.client.GetModelEndpoint(e.ctx, &svcv1.GetModelEndpointRequest{AgentId: e.agent})
 	if err != nil || len(resp.GetModelEndpoints()) != 4 {
 		t.Fatalf("GetModelEndpoint = %v, %v", resp, err)
@@ -378,13 +378,18 @@ func TestModelEndpoint(t *testing.T) {
 	if got := resp.GetModelEndpoints()["native"]; !proto.Equal(got, wantNative) {
 		t.Fatalf("native endpoint %v, want the Responses catalog without fast mode", got)
 	}
-	if pi.GetBaseUrl() != "" || !maps.Equal(pi.GetProviderProtocols(), map[string]string{"corp": "anthropic", "oai": "openai", "g": "openai"}) {
+	if pi.GetBaseUrl() != "" || !maps.Equal(pi.GetProviderProtocols(), map[string]string{"corp": "anthropic", "oai": "openai", "g": "anthropic"}) {
 		t.Fatalf("pi endpoint %v", pi)
 	}
-	catalog := []string{"claude-opus-5-5", "house-model", "gpt-5.5", "gemini-4-neon", "corp/claude-haiku-5-5", "corp/byok-model", "g/gemini-4-carbon", "g/gemini-helium", "oai/gpt-5.5", "oai/gpt-6.1-terra", "oai/gpt-6.3-astra"}
-	for name, ep := range resp.GetModelEndpoints() {
-		if !slices.Equal(ep.GetProviderModels(), catalog) || len(ep.GetModels()) != len(catalog) {
-			t.Fatalf("%s endpoint %v, want the catalog %v", name, ep, catalog)
+	for name, want := range map[string][]string{
+		"claude-code": {"claude-opus-5-5", "house-model", "gemini-4-neon", "corp/claude-haiku-5-5", "corp/byok-model", "g/gemini-4-carbon", "g/gemini-helium"},
+		"codex":       {"gpt-5.5", "gemini-4-neon", "g/gemini-4-carbon", "g/gemini-helium", "oai/gpt-5.5", "oai/gpt-6.1-terra", "oai/gpt-6.3-astra"},
+		"pi": {"claude-opus-5-5", "house-model", "gpt-5.5", "gemini-4-neon", "corp/claude-haiku-5-5", "corp/byok-model", "g/gemini-4-carbon", "g/gemini-helium",
+			"oai/gpt-5.5", "oai/gpt-6.1-terra", "oai/gpt-6.3-astra"},
+	} {
+		ep := resp.GetModelEndpoints()[name]
+		if !slices.Equal(ep.GetProviderModels(), want) || len(ep.GetModels()) != len(want) {
+			t.Fatalf("%s endpoint %v, want %v", name, ep, want)
 		}
 		if name != "pi" && (ep.GetBaseUrl() != "" || len(ep.GetProviderProtocols()) != 0) {
 			t.Fatalf("%s endpoint %v", name, ep)
@@ -403,12 +408,10 @@ func TestModelEndpoint(t *testing.T) {
 		{pi, "gpt-5.5", "openai", four, true, 1_050_000, 128_000},
 		{pi, "oai/gpt-5.5", "openai", four, true, 1_050_000, 128_000},
 		{pi, "gemini-4-neon", "openai", four, false, 1_048_576, 65_536},
-		{pi, "g/gemini-4-carbon", "openai", three, false, 1_048_576, 32_768},
+		{pi, "g/gemini-4-carbon", "anthropic", three, false, 1_048_576, 32_768},
 		{cc, "claude-opus-5-5", "anthropic", five, true, 1_000_000, 128_000},
 		{cc, "corp/claude-haiku-5-5", "anthropic", five, false, 1_000_000, 128_000},
-		{cc, "gpt-5.5", "openai", four, false, 1_050_000, 128_000},
-		{cc, "gemini-4-neon", "openai", four, false, 1_048_576, 65_536},
-		{codex, "claude-opus-5-5", "anthropic", five, false, 1_000_000, 128_000},
+		{cc, "gemini-4-neon", "anthropic", four, false, 1_048_576, 65_536},
 		{codex, "gpt-5.5", "openai", four, true, 1_050_000, 128_000},
 		{codex, "g/gemini-4-carbon", "openai", three, false, 1_048_576, 32_768},
 	} {
@@ -417,16 +420,13 @@ func TestModelEndpoint(t *testing.T) {
 			t.Fatalf("model %s: %v", c.model, got)
 		}
 	}
-	for _, ep := range []*linkv1.ModelEndpoint{cc, codex, pi} {
+	for _, ep := range []*linkv1.ModelEndpoint{codex, pi} {
 		for _, id := range []string{"oai/gpt-6.1-terra", "oai/gpt-6.3-astra"} {
 			got := ep.GetModels()[id]
 			if got.GetContextWindow() != 1_050_000 || got.GetMaxInputTokens() != 922_000 || got.GetMaxOutputTokens() != 128_000 ||
-				!slices.Equal(got.GetEfforts(), five) || got.GetFast() != (ep != cc) {
+				!slices.Equal(got.GetEfforts(), five) || !got.GetFast() {
 				t.Fatalf("%s: %v", id, got)
 			}
-		}
-		if got := ep.GetModels()["g/gemini-helium"]; !slices.Equal(got.GetEfforts(), four) || got.GetFast() || got.GetMaxInputTokens() != 0 {
-			t.Fatalf("helium: %v", got)
 		}
 	}
 	for _, name := range []string{"house-model", "corp/byok-model"} {
@@ -537,6 +537,11 @@ func TestCheckDefinition(t *testing.T) {
 			`model "gpt-9" is not available to this agent. Models: gpt-5.5, own/gpt-7-nova, house-model, gemini-4-neon, claude-opus-5-5`,
 			`model "theirs/gpt-9" is not available to this agent. Models: own/gpt-7-nova, gpt-5.5, house-model, gemini-4-neon, claude-opus-5-5`,
 			`model "gpt-7-nova" is not available to this agent. Models: own/gpt-7-nova, gpt-5.5, gemini-4-neon, house-model, claude-opus-5-5`,
+		}},
+		"what the harness runs": {req: &svcv1.CheckDefinitionRequest{Harness: "codex", Models: []string{"gpt-5.5", "own/gpt-7-nova", "gemini-4-neon"}}},
+		"what it does not": {req: &svcv1.CheckDefinitionRequest{Harness: "claude-code", Models: []string{"own/gpt-7-nova", "gpt-9", "house-model"}}, problems: []string{
+			`own/gpt-7-nova cannot run on claude-code: its provider serves only openai`,
+			`model "gpt-9" is not available to this agent. Models: house-model, gemini-4-neon, claude-opus-5-5`,
 		}},
 		"secrets without a value": {req: &svcv1.CheckDefinitionRequest{Secrets: []string{"SLACK_TOKEN", "GITHUB_TOKEN", "DATABASE_URL", "SLACK_TOKEN"}}, unset: []string{"SLACK_TOKEN", "DATABASE_URL"}},
 	} {

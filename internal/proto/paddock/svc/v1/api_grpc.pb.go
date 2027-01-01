@@ -93,8 +93,8 @@ type ApiClient interface {
 	// gateway). NOT_FOUND for a bare agent and when the template is gone.
 	GetLatestTemplate(ctx context.Context, in *GetLatestTemplateRequest, opts ...grpc.CallOption) (*TemplateRelease, error)
 	// CheckDefinition says what the api knows against a version of an agent's
-	// directory: a model the agent cannot use. It also names the secrets
-	// without a value (the gateway, for a commit).
+	// directory, or a session's config: a model the agent cannot use. It also
+	// names the secrets without a value (the gateway).
 	CheckDefinition(ctx context.Context, in *CheckDefinitionRequest, opts ...grpc.CallOption) (*CheckDefinitionResponse, error)
 	// GetAgentUsage sums what the agent spent (the gateway, for
 	// status/agent.json).
@@ -292,8 +292,8 @@ type ApiServer interface {
 	// gateway). NOT_FOUND for a bare agent and when the template is gone.
 	GetLatestTemplate(context.Context, *GetLatestTemplateRequest) (*TemplateRelease, error)
 	// CheckDefinition says what the api knows against a version of an agent's
-	// directory: a model the agent cannot use. It also names the secrets
-	// without a value (the gateway, for a commit).
+	// directory, or a session's config: a model the agent cannot use. It also
+	// names the secrets without a value (the gateway).
 	CheckDefinition(context.Context, *CheckDefinitionRequest) (*CheckDefinitionResponse, error)
 	// GetAgentUsage sums what the agent spent (the gateway, for
 	// status/agent.json).

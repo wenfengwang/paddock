@@ -30,7 +30,7 @@ import (
 )
 
 // standIn answers a message "TOOL {INPUT}" with that call, and everything else with ok.
-// It counts at the end of a stream alone, as in a translated answer (811 section 6).
+// It counts at the end of a stream alone, as some gateways do.
 type standIn struct {
 	mu            sync.Mutex
 	model, effort string

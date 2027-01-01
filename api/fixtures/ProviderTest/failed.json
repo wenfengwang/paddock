@@ -1,1 +1,1 @@
-{"ok":false,"models":null,"error":"401 invalid key"}
+{"ok":false,"models":null,"protocols":[{"protocol":"openai","ok":true,"error":null},{"protocol":"anthropic","ok":false,"error":"tool result: the provider answered 400: cache_control is not supported"}]}

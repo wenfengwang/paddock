@@ -7,7 +7,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -165,14 +164,8 @@ func (a *api) GetTemplateBundle(r *svcv1.GetTemplateBundleRequest, stream grpc.S
 	return stream.Send(&svcv1.TemplateBundleChunk{Data: b})
 }
 
-func (a *api) CheckDefinition(_ context.Context, r *svcv1.CheckDefinitionRequest) (*svcv1.CheckDefinitionResponse, error) {
-	out := &svcv1.CheckDefinitionResponse{}
-	for _, m := range r.GetModels() {
-		if !strings.HasPrefix(m, "claude-") {
-			out.Problems = append(out.Problems, fmt.Sprintf("no provider serves the model %q.", m))
-		}
-	}
-	return out, nil
+func (a *api) CheckDefinition(_ context.Context, _ *svcv1.CheckDefinitionRequest) (*svcv1.CheckDefinitionResponse, error) {
+	return &svcv1.CheckDefinitionResponse{}, nil
 }
 
 func (a *api) GetAgent(_ context.Context, r *svcv1.GetAgentRequest) (*publicv1.Agent, error) {

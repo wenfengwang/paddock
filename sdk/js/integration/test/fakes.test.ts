@@ -64,7 +64,7 @@ describe("the unit tests' fakes agree with paddock server", () => {
       fakeModelProvider,
       await p.project(prj).modelProviders.create({
         name,
-        kind: "anthropic",
+        protocols: ["anthropic"],
         baseUrl: mp.baseUrl,
         apiKey: mp.apiKey,
         models: ["m1"],

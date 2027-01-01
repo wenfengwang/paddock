@@ -302,7 +302,7 @@ func TestAModelThatNoProviderHasIsRolledBack(t *testing.T) {
 	e.refused(3)
 	answers(e.asked("m1"))
 	e.refused(1)
-	missing := remedy.NoProvider("m2")
+	missing := remedy.NoProvider("m2", "claude-code")
 	e.wantReports(&linkv1.ReportVersionRequest{Commit: e.bad.GetLive().GetCommit(), SessionId: "ses_1", Error: &corev1.HarnessError{Type: "model_unavailable", Message: missing}})
 	e.wantNews(e.failed(e.bad, 1, missing), e.failed(e.bad, 2, missing), e.failed(e.bad, 3, missing), e.failed(e.bad, 4, missing))
 }

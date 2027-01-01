@@ -25,6 +25,16 @@ declare module "vitest" {
 const repo = fileURLToPath(new URL("../../../..", import.meta.url));
 const providerKey = "sk-integration-0123456789";
 const providerModels = ["m1", "m2"];
+const answer = [
+  { type: "message_start", message: { usage: { input_tokens: 3, output_tokens: 1 } } },
+  { type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
+  { type: "content_block_delta", index: 0, delta: { type: "text_delta", text: "Done." } },
+  { type: "content_block_stop", index: 0 },
+  { type: "message_delta", delta: { stop_reason: "end_turn" }, usage: { output_tokens: 2 } },
+  { type: "message_stop" },
+]
+  .map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`)
+  .join("");
 
 let work: string | undefined;
 let env: NodeJS.ProcessEnv | undefined;
@@ -70,6 +80,11 @@ async function startProvider(dir: string): Promise<{ baseUrl: string; roots: str
     res.setHeader("Content-Type", "application/json");
     if (req.headers["x-api-key"] !== providerKey) {
       res.writeHead(401).end(JSON.stringify({ error: { message: "invalid x-api-key" } }));
+      return;
+    }
+    if (req.url === "/v1/messages") {
+      res.setHeader("Content-Type", "text/event-stream");
+      res.end(answer);
       return;
     }
     if (req.url?.startsWith("/v1/models")) {

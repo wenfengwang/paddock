@@ -85,8 +85,8 @@ func capability(name string, on bool) string {
 }
 
 // layerEnv are the variables that no settings file changes: whether Claude Code has a memory of its own, that it has no
-// timers, which nothing wakes, and the limits of the model. Claude Code knows the window of a model of Anthropic's, and
-// has "" for its default.
+// timers, which nothing wakes, and the limits of the model. Claude Code uses the window for a model that it does not
+// know, and has "" for its default.
 func layerEnv(l adaptercore.Launch, model string) map[string]string {
 	env := map[string]string{memoryOffKey: "1", timersOffKey: "1"}
 	if l.Memory != "" {
@@ -94,11 +94,7 @@ func layerEnv(l adaptercore.Launch, model string) map[string]string {
 	}
 	if l.Model != nil {
 		m := l.Model.Models[model]
-		window := m.Window()
-		if m.Protocol == "anthropic" {
-			window = 0
-		}
-		env[maxContextKey], env[maxOutputKey] = tokens(window), tokens(m.MaxOutputTokens)
+		env[maxContextKey], env[maxOutputKey] = tokens(m.Window()), tokens(m.MaxOutputTokens)
 	}
 	return env
 }
