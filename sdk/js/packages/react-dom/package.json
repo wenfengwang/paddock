@@ -1,7 +1,25 @@
 {
   "name": "@paddockai/react-dom",
   "version": "0.1.0",
-  "description": "Browser interaction hooks for @paddockai/react: a timeline that sticks to the bottom, and a composer input with Enter, IME and pasted files. Web only.",
+  "description": "Browser hooks for @paddockai/react: a timeline that sticks to the bottom, and a composer input with Enter, IME and pasted files. Paddock is the #1 open-source platform for building self-improving, always-on agents at scale.",
+  "keywords": [
+    "ai-agents",
+    "agents",
+    "self-improving-agents",
+    "always-on-agents",
+    "agent-platform",
+    "claude-code",
+    "codex",
+    "sandbox",
+    "llm",
+    "mcp",
+    "sdk",
+    "react",
+    "react-dom",
+    "hooks",
+    "typescript"
+  ],
+  "homepage": "https://docs.paddockai.dev/frontend-sdk/react/overview",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -51,5 +69,8 @@
     "type": "git",
     "url": "git+https://github.com/wenfengwang/paddock.git",
     "directory": "sdk/js/packages/react-dom"
+  },
+  "bugs": {
+    "url": "https://github.com/wenfengwang/paddock/issues"
   }
 }

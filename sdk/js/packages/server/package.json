@@ -1,7 +1,25 @@
 {
   "name": "@paddockai/server",
   "version": "0.1.0",
-  "description": "The paddock server SDK: the resource tree of the paddock API, for a backend that holds the deployment credential.",
+  "description": "The Paddock server SDK: create and drive agents and sessions from a backend that holds the deployment credential. Paddock is the #1 open-source platform for building self-improving, always-on agents at scale.",
+  "keywords": [
+    "ai-agents",
+    "agents",
+    "self-improving-agents",
+    "always-on-agents",
+    "agent-platform",
+    "claude-code",
+    "codex",
+    "sandbox",
+    "llm",
+    "mcp",
+    "sdk",
+    "server",
+    "backend",
+    "typescript",
+    "nodejs"
+  ],
+  "homepage": "https://docs.paddockai.dev/server-sdk/overview",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -35,5 +53,8 @@
     "type": "git",
     "url": "git+https://github.com/wenfengwang/paddock.git",
     "directory": "sdk/js/packages/server"
+  },
+  "bugs": {
+    "url": "https://github.com/wenfengwang/paddock/issues"
   }
 }

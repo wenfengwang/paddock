@@ -1,7 +1,25 @@
 {
   "name": "@paddockai/client",
   "version": "0.1.0",
-  "description": "The paddock client SDK: the subset of the paddock API's resource tree a client token can call, for browsers and apps.",
+  "description": "The Paddock client SDK: read, send to and watch agent sessions live from browsers and mobile apps with a client token. Paddock is the #1 open-source platform for building self-improving, always-on agents at scale.",
+  "keywords": [
+    "ai-agents",
+    "agents",
+    "self-improving-agents",
+    "always-on-agents",
+    "agent-platform",
+    "claude-code",
+    "codex",
+    "sandbox",
+    "llm",
+    "mcp",
+    "sdk",
+    "client",
+    "browser",
+    "react-native",
+    "typescript"
+  ],
+  "homepage": "https://docs.paddockai.dev/frontend-sdk/overview",
   "license": "Apache-2.0",
   "type": "module",
   "main": "./dist/index.cjs",
@@ -35,5 +53,8 @@
     "type": "git",
     "url": "git+https://github.com/wenfengwang/paddock.git",
     "directory": "sdk/js/packages/client"
+  },
+  "bugs": {
+    "url": "https://github.com/wenfengwang/paddock/issues"
   }
 }
