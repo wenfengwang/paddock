@@ -242,7 +242,7 @@ $ paddock agents update agt_01jd7b3kq2v8w5x0m4n6p9r3t1 --idle-sleep 1800
 
 | Command | Does |
 | --- | --- |
-| `paddock agents create [--template NAME[@N]] [--id agt_...] [--metadata K=V]... [--secret NAME=VALUE]... [--secret-from-env NAME[=VAR]]... [--secret-host NAME=HOST[:HEADER[:AUTH[:USERNAME]]]]... [--sandbox-provider ID] [--idle-sleep SECONDS] [--self-edit true\|false] [--project PROJECT] [--json]` | Creates an agent from a template version, `NAME@N`, or the template's latest version, `NAME`, which the server resolves. Without `--template` the agent is bare. `--id` supplies the agent's id, so a script can compute what depends on it first. `--metadata` repeats; `V` is JSON, or else a string. `--secret` and `--secret-from-env` give the agent's secrets: every name the version lists needs one, and a missing one is refused with the names under `missing`; you may add others. A secret is a plain environment variable; `--secret-host` binds it to a host, `AUTH` being `bearer`, `basic` (with `USERNAME`) or `raw`. `--idle-sleep` overrides the sandbox provider instance's idle sleep. With `--self-edit false` the agent cannot change itself: its own commits are refused, and yours take effect |
+| `paddock agents create [--template NAME[@N] \| --url URL] [--id agt_...] [--metadata K=V]... [--secret NAME=VALUE]... [--secret-from-env NAME[=VAR]]... [--secret-host NAME=HOST[:HEADER[:AUTH[:USERNAME]]]]... [--sandbox-provider ID] [--idle-sleep SECONDS] [--self-edit true\|false] [--project PROJECT] [--json]` | Creates an agent from a template version, `NAME@N`, or the template's latest version, `NAME`, which the server resolves. `--url` takes a template's directory on GitHub instead, as [below](#create-an-agent-from-a-url). Without either the agent is bare. `--id` supplies the agent's id, so a script can compute what depends on it first. `--metadata` repeats; `V` is JSON, or else a string. `--secret` and `--secret-from-env` give the agent's secrets: every name the version lists needs one, and a missing one is refused with the names under `missing`; you may add others. A secret is a plain environment variable; `--secret-host` binds it to a host, `AUTH` being `bearer`, `basic` (with `USERNAME`) or `raw`. `--idle-sleep` overrides the sandbox provider instance's idle sleep. With `--self-edit false` the agent cannot change itself: its own commits are refused, and yours take effect |
 | `paddock agents list [--project PROJECT] [--json]` | Prints every agent with its template and sandbox state, or `No agents.` when there are none |
 | `paddock agents get AGENT [--json]` | Prints one agent: the version of its template it has, and the latest when that is newer; the commit that is live; whether it may change itself; its sandbox provider and the idle sleep in effect |
 | `paddock agents update AGENT [--sandbox-provider ID] [--idle-sleep SECONDS\|none] [--self-edit true\|false] [--json]` | Names the provider instance of the agent's next sandbox, sets its idle sleep, `none` bringing the instance's back, or says whether the agent may change itself. With `--self-edit false` its own commits are refused from then on, and yours take effect |
@@ -261,6 +261,16 @@ $ paddock agents update agt_01jd7b3kq2v8w5x0m4n6p9r3t1 --idle-sleep 1800
 | `paddock config mcp\|plugin\|skill remove\|enable\|disable NAME (--agent AGENT [--reset-sessions]\|--session SESSION) [--json]` | `remove` takes the entry out; on a session, the agent's entry of that name applies again. `enable` and `disable` turn an entry on and off. On a session they also take a name that only the agent has: the definition stays the agent's, and only the switch is the session's |
 | `paddock config marketplace set NAME SOURCE (--agent AGENT [--reset-sessions]\|--session SESSION) [--json]` | Sets a plugin marketplace, for the agent or for one session, replacing the one of that name |
 | `paddock config marketplace remove NAME (--agent AGENT [--reset-sessions]\|--session SESSION) [--json]` | Removes the marketplace of that name. A marketplace has no switch, so a session cannot turn off one of its agent's |
+
+### Create an agent from a URL
+
+```bash
+paddock agents create --url https://github.com/wenfengwang/paddock/tree/main/examples/basic
+```
+
+`--url` takes the address of a directory with a `paddock.yaml` as GitHub shows it in the browser: `https://github.com/OWNER/REPO/tree/REF/DIR`, where `REF` is a branch without a slash in its name, a tag or a commit. `https://github.com/OWNER/REPO` is the root of the default branch. The CLI fetches the directory with your `git`, so a private repository works when `git` can read it. It publishes the template to your project as `paddock templates create` does, with the URL as the version's message, and creates the agent from that version. When the files are those of the template's latest version, no new version is made. The template is yours from then on: a later change in the repository reaches neither it nor the agent.
+
+A template brings instructions and functions that run on your agent's machine. Read one you did not write before you use it.
 
 ## Sessions, messages and events
 

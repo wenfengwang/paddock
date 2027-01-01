@@ -61,7 +61,11 @@ type published struct {
 }
 
 func publishTemplate(c *call) (published, error) {
-	t, err := c.packTemplate(c.args[0])
+	dir := c.args[0]
+	if _, err := os.Lstat(filepath.Join(dir, agentdir.FileName)); errors.Is(err, fs.ErrNotExist) {
+		return published{}, fmt.Errorf("%s has no paddock.yaml; paddock init %s writes one", dir, dir)
+	}
+	t, err := c.packTemplate(dir, dir)
 	if err != nil {
 		return published{}, err
 	}
@@ -87,10 +91,7 @@ type packedTemplate struct {
 	files  int
 }
 
-func (a *app) packTemplate(dir string) (*packedTemplate, error) {
-	if _, err := os.Lstat(filepath.Join(dir, agentdir.FileName)); errors.Is(err, fs.ErrNotExist) {
-		return nil, fmt.Errorf("%s has no paddock.yaml; paddock init %s writes one", dir, dir)
-	}
+func (a *app) packTemplate(dir, source string) (*packedTemplate, error) {
 	tree, err := agentdir.Dir(dir)
 	if err != nil {
 		return nil, err
@@ -104,7 +105,7 @@ func (a *app) packTemplate(dir string) (*packedTemplate, error) {
 		return nil, err
 	}
 	if problems = append(problems, more...); len(problems) > 0 {
-		return nil, fmt.Errorf("%s is not a valid template:\n  %s", dir, strings.Join(problems, "\n  "))
+		return nil, fmt.Errorf("%s is not a valid template:\n  %s", source, strings.Join(problems, "\n  "))
 	}
 	bundle, err := agentdir.Pack(held)
 	if err != nil {
