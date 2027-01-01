@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 386" width="1040" height="386" role="img" aria-labelledby="t d"><title id="t">Paddock runs always-on agents</title><desc id="d">Events from GitHub, Slack, alerts and schedules, and your own app, reach Paddock. Paddock wakes the right agent, keeps it matched to its .paddock folder, and streams its work back. Each agent has its own sandbox.</desc><defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#2F5BFF"/></marker></defs>
+<text x="16" y="34" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="600" fill="#0a0b0d" text-anchor="start">Any event</text>
+<rect x="16" y="54" width="216" height="42" rx="8" fill="#ffffff" stroke="#d5d9e0" stroke-width="1"/>
+<text x="30" y="80" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#0a0b0d" text-anchor="start">GitHub</text>
+<text x="104" y="80" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#5b6270" text-anchor="start">a failed check</text>
+<rect x="16" y="104" width="216" height="42" rx="8" fill="#ffffff" stroke="#d5d9e0" stroke-width="1"/>
+<text x="30" y="130" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#0a0b0d" text-anchor="start">Slack</text>
+<text x="104" y="130" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#5b6270" text-anchor="start">a message</text>
+<rect x="16" y="154" width="216" height="42" rx="8" fill="#ffffff" stroke="#d5d9e0" stroke-width="1"/>
+<text x="30" y="180" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#0a0b0d" text-anchor="start">Alerts</text>
+<text x="104" y="180" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#5b6270" text-anchor="start">an incident</text>
+<rect x="16" y="204" width="216" height="42" rx="8" fill="#ffffff" stroke="#d5d9e0" stroke-width="1"/>
+<text x="30" y="230" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#0a0b0d" text-anchor="start">Schedule</text>
+<text x="104" y="230" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#5b6270" text-anchor="start">Fridays at 17:00</text>
+<rect x="16" y="278" width="216" height="92" rx="8" fill="#eaefff"/>
+<text x="30" y="304" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#0a0b0d" text-anchor="start">Your app</text>
+<text x="30" y="327" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#5b6270" text-anchor="start">Backend: Go, TypeScript</text>
+<text x="30" y="348" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#5b6270" text-anchor="start">UI: React, live sessions</text>
+<text x="368" y="34" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="600" fill="#0a0b0d" text-anchor="start">Your infrastructure</text>
+<rect x="360" y="54" width="664" height="316" rx="12" fill="#f6f7f9" stroke="#d5d9e0" stroke-width="1" stroke-dasharray="5 5"/>
+<rect x="384" y="78" width="236" height="268" rx="8" fill="#ffffff" stroke="#2F5BFF" stroke-width="1.5"/>
+<rect x="402.0" y="98.0" width="8" height="8" fill="#2F5BFF"/>
+<rect x="412.0" y="98.0" width="8" height="8" fill="#2F5BFF"/>
+<rect x="402.0" y="108.0" width="8" height="8" fill="#2F5BFF"/>
+<rect x="412.0" y="108.0" width="8" height="8" fill="#0a0b0d"/>
+<text x="432" y="114" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="17" font-weight="600" fill="#0a0b0d" text-anchor="start">Paddock</text>
+<circle cx="406" cy="147" r="4" fill="#2F5BFF"/>
+<text x="422" y="152" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#0a0b0d" text-anchor="start">Wakes</text>
+<text x="422" y="170" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#5b6270" text-anchor="start">the right agent for an event</text>
+<circle cx="406" cy="195" r="4" fill="#2F5BFF"/>
+<text x="422" y="200" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#0a0b0d" text-anchor="start">Reconciles</text>
+<text x="422" y="218" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#5b6270" text-anchor="start">each agent with its .paddock</text>
+<circle cx="406" cy="243" r="4" fill="#2F5BFF"/>
+<text x="422" y="248" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#0a0b0d" text-anchor="start">Recovers</text>
+<text x="422" y="266" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#5b6270" text-anchor="start">sessions after a crash</text>
+<circle cx="406" cy="291" r="4" fill="#2F5BFF"/>
+<text x="422" y="296" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#0a0b0d" text-anchor="start">Streams</text>
+<text x="422" y="314" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#5b6270" text-anchor="start">every session to your app</text>
+<rect x="712" y="78" width="288" height="84" rx="8" fill="#ffffff" stroke="#d5d9e0" stroke-width="1"/>
+<circle cx="730" cy="98" r="4" fill="#2F5BFF"/>
+<text x="744" y="103" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="14" font-weight="600" fill="#0a0b0d" text-anchor="start">release-manager</text>
+<text x="986" y="103" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#5b6270" text-anchor="end">Claude Code</text>
+<text x="744" y="125" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#1f43d6" text-anchor="start">working for 2 days</text>
+<text x="744" y="146" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="12" font-weight="400" fill="#5b6270" text-anchor="start">.paddock</text>
+<text x="986" y="146" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="400" fill="#5b6270" text-anchor="end">own sandbox</text>
+<path d="M628 120H704" fill="none" stroke="#2F5BFF" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="712" y="170" width="288" height="84" rx="8" fill="#ffffff" stroke="#d5d9e0" stroke-width="1"/>
+<circle cx="730" cy="190" r="4" fill="#2F5BFF"/>
+<text x="744" y="195" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="14" font-weight="600" fill="#0a0b0d" text-anchor="start">on-call</text>
+<text x="986" y="195" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#5b6270" text-anchor="end">Codex</text>
+<text x="744" y="217" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#1f43d6" text-anchor="start">woken by an alert</text>
+<text x="744" y="238" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="12" font-weight="400" fill="#5b6270" text-anchor="start">.paddock</text>
+<text x="986" y="238" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="400" fill="#5b6270" text-anchor="end">own sandbox</text>
+<path d="M628 212H704" fill="none" stroke="#2F5BFF" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
+<rect x="712" y="262" width="288" height="84" rx="8" fill="#ffffff" stroke="#d5d9e0" stroke-width="1"/>
+<circle cx="730" cy="282" r="4" fill="#5b6270"/>
+<text x="744" y="287" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="14" font-weight="600" fill="#0a0b0d" text-anchor="start">weekly-report</text>
+<text x="986" y="287" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#5b6270" text-anchor="end">Pi</text>
+<text x="744" y="309" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#5b6270" text-anchor="start">asleep until Friday</text>
+<text x="744" y="330" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="12" font-weight="400" fill="#5b6270" text-anchor="start">.paddock</text>
+<text x="986" y="330" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="400" fill="#5b6270" text-anchor="end">own sandbox</text>
+<path d="M628 304H704" fill="none" stroke="#2F5BFF" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M240 150H376" fill="none" stroke="#2F5BFF" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M248 324H376" fill="none" stroke="#2F5BFF" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)" marker-start="url(#a)"/>
+<text x="308" y="140" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="400" fill="#5b6270" text-anchor="middle">events</text>
+<text x="308" y="314" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="400" fill="#5b6270" text-anchor="middle">SDK</text>
+</svg>

@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 420" width="1040" height="420" role="img" aria-labelledby="t d"><title id="t">How an agent improves itself</title><desc id="d">You tell the agent how to work. It edits its .paddock folder and commits. Paddock checks the commit and reconciles the running agent to it. Every conversation follows from its next turn, and the loop goes on.</desc><defs><marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#4A70FF"/></marker></defs>
+<text x="16" y="34" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="700" fill="#4A70FF" text-anchor="start">1</text>
+<text x="32" y="34" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="600" fill="#f3f4f6" text-anchor="start">You say it once</text>
+<text x="272" y="34" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="700" fill="#4A70FF" text-anchor="start">2</text>
+<text x="288" y="34" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="600" fill="#f3f4f6" text-anchor="start">The agent edits itself</text>
+<text x="552" y="34" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="700" fill="#4A70FF" text-anchor="start">3</text>
+<text x="568" y="34" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="600" fill="#f3f4f6" text-anchor="start">Paddock reconciles</text>
+<text x="808" y="34" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="700" fill="#4A70FF" text-anchor="start">4</text>
+<text x="824" y="34" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="600" fill="#f3f4f6" text-anchor="start">Every conversation follows</text>
+<rect x="16" y="54" width="216" height="96" rx="8" fill="#17214a"/>
+<text x="32" y="96" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#f3f4f6" text-anchor="start">“From now on, write</text>
+<text x="32" y="118" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#f3f4f6" text-anchor="start">every script in Python.”</text>
+<rect x="16" y="166" width="216" height="96" rx="8" fill="#17214a"/>
+<text x="32" y="208" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#f3f4f6" text-anchor="start">“Give yourself the</text>
+<text x="32" y="230" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="400" fill="#f3f4f6" text-anchor="start">DeepWiki MCP server.”</text>
+<text x="16" y="292" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#9aa3b2" text-anchor="start">In any conversation, or</text>
+<text x="16" y="311" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="400" fill="#9aa3b2" text-anchor="start">as a commit from your code</text>
+<rect x="272" y="54" width="240" height="270" rx="8" fill="#12151a" stroke="#30363f" stroke-width="1"/>
+<rect x="272.5" y="54.5" width="239" height="37" rx="8" fill="#0c0f13"/>
+<path d="M272 92H512" fill="none" stroke="#30363f" stroke-width="1" stroke-linejoin="round"/>
+<text x="286" y="78" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="14" font-weight="600" fill="#f3f4f6" text-anchor="start">~/.paddock</text>
+<text x="498" y="78" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="400" fill="#9aa3b2" text-anchor="end">git repository</text>
+<text x="286" y="118" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="13" font-weight="400" fill="#f3f4f6" text-anchor="start">AGENTS.md</text>
+<rect x="282" y="127" width="220" height="23" rx="3" fill="#12321e"/>
+<text x="292" y="143" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="13" font-weight="400" fill="#7ee2a0" text-anchor="start">+ Write every script</text>
+<rect x="282" y="152" width="220" height="23" rx="3" fill="#12321e"/>
+<text x="292" y="168" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="13" font-weight="400" fill="#7ee2a0" text-anchor="start">+ in Python.</text>
+<text x="286" y="193" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="13" font-weight="400" fill="#f3f4f6" text-anchor="start">skills/</text>
+<text x="286" y="218" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="13" font-weight="400" fill="#f3f4f6" text-anchor="start">inbox/</text>
+<text x="286" y="243" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="13" font-weight="400" fill="#f3f4f6" text-anchor="start">paddock.yaml</text>
+<rect x="282" y="252" width="220" height="23" rx="3" fill="#12321e"/>
+<text x="292" y="268" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="13" font-weight="400" fill="#7ee2a0" text-anchor="start">+ mcp_servers: deepwiki</text>
+<path d="M272 286H512" fill="none" stroke="#30363f" stroke-width="1" stroke-linejoin="round"/>
+<text x="286" y="310" font-family="ui-monospace,SFMono-Regular,Menlo,Consolas,'DejaVu Sans Mono',monospace" font-size="13" font-weight="600" fill="#a9bbff" text-anchor="start">$ git commit</text>
+<rect x="552" y="54" width="216" height="270" rx="8" fill="#12151a" stroke="#4A70FF" stroke-width="1.5"/>
+<rect x="568.0" y="70.0" width="7" height="7" fill="#2F5BFF"/>
+<rect x="576.75" y="70.0" width="7" height="7" fill="#2F5BFF"/>
+<rect x="568.0" y="78.75" width="7" height="7" fill="#2F5BFF"/>
+<rect x="576.75" y="78.75" width="7" height="7" fill="#ffffff"/>
+<text x="594" y="84" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="15" font-weight="600" fill="#f3f4f6" text-anchor="start">Paddock</text>
+<circle cx="572" cy="119" r="4" fill="#4A70FF"/>
+<text x="588" y="124" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#f3f4f6" text-anchor="start">Check</text>
+<text x="588" y="142" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#9aa3b2" text-anchor="start">the commit is valid</text>
+<path d="M572 127V159" fill="none" stroke="#30363f" stroke-width="1.5" stroke-linejoin="round"/>
+<circle cx="572" cy="167" r="4" fill="#4A70FF"/>
+<text x="588" y="172" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#f3f4f6" text-anchor="start">Apply</text>
+<text x="588" y="190" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#9aa3b2" text-anchor="start">the agent matches the folder</text>
+<path d="M572 175V207" fill="none" stroke="#30363f" stroke-width="1.5" stroke-linejoin="round"/>
+<circle cx="572" cy="215" r="4" fill="#4A70FF"/>
+<text x="588" y="220" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#f3f4f6" text-anchor="start">Prove</text>
+<text x="588" y="238" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#9aa3b2" text-anchor="start">the new version starts</text>
+<rect x="564" y="264" width="192" height="48" rx="6" fill="#0c0f13"/>
+<text x="576" y="284" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#9aa3b2" text-anchor="start">It does not start? Back to</text>
+<text x="576" y="302" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12.5" font-weight="400" fill="#9aa3b2" text-anchor="start">the last good version.</text>
+<rect x="808" y="54" width="216" height="86" rx="8" fill="#12151a" stroke="#30363f" stroke-width="1"/>
+<text x="822" y="76" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="400" fill="#9aa3b2" text-anchor="start">You ask, the next day</text>
+<text x="822" y="99" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="400" fill="#f3f4f6" text-anchor="start">“Print today’s date.”</text>
+<text x="822" y="122" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="600" fill="#a9bbff" text-anchor="start">→ writes print_date.py</text>
+<rect x="808" y="146" width="216" height="86" rx="8" fill="#12151a" stroke="#30363f" stroke-width="1"/>
+<text x="822" y="168" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="400" fill="#9aa3b2" text-anchor="start">A webhook fires</text>
+<text x="822" y="191" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="400" fill="#f3f4f6" text-anchor="start">“The deploy failed.”</text>
+<text x="822" y="214" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="600" fill="#a9bbff" text-anchor="start">→ writes check_deploy.py</text>
+<rect x="808" y="238" width="216" height="86" rx="8" fill="#12151a" stroke="#30363f" stroke-width="1"/>
+<text x="822" y="260" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="12" font-weight="400" fill="#9aa3b2" text-anchor="start">A question comes in</text>
+<text x="822" y="283" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="400" fill="#f3f4f6" text-anchor="start">“What is React for?”</text>
+<text x="822" y="306" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="13" font-weight="600" fill="#a9bbff" text-anchor="start">→ looks it up in DeepWiki</text>
+<path d="M238 189.0H265" fill="none" stroke="#4A70FF" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M518 189.0H545" fill="none" stroke="#4A70FF" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M774 189.0H801" fill="none" stroke="#4A70FF" stroke-width="2" stroke-linejoin="round" marker-end="url(#a)"/>
+<path d="M916.0 332V384H124.0V332" fill="none" stroke="#4A70FF" stroke-width="2" stroke-linejoin="round" stroke-dasharray="5 5" marker-end="url(#a)"/>
+<rect x="386" y="370" width="268" height="28" rx="0" fill="#0d1117"/>
+<text x="520" y="389" font-family="ui-sans-serif,-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif" font-size="14" font-weight="600" fill="#f3f4f6" text-anchor="middle">It learns more, and changes itself again</text>
+</svg>
