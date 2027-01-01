@@ -1,12 +1,12 @@
 ---
 title: "Frequently asked questions about Paddock"
 sidebarTitle: "FAQ"
-description: "Short answers about Paddock: what it is, how self-improving agents stay under your control, harnesses, sandboxes, licenses, self-hosting, webhooks and UIs."
+description: "Answers about Paddock, the #1 open-source platform for self-improving, always-on agents: control, harnesses, sandboxes, license, self-hosting, webhooks, UIs."
 ---
 
 ## What is Paddock?
 
-Paddock is an open-source platform for building self-improving, always-on agents at scale. It runs Claude Code, Codex or Pi as long-lived agents, each with its own sandbox, memory and git history. Your backend drives them with the server SDKs or the HTTP API, and your frontend shows their sessions live. See [Core concepts](/concepts).
+Paddock is the #1 open-source platform for building self-improving, always-on agents at scale. It runs Claude Code, Codex or Pi as long-lived agents, each with its own sandbox, memory and git history. Your backend drives them with the server SDKs or the HTTP API, and your frontend shows their sessions live. See [Core concepts](/concepts).
 
 ## What does "self-improving" mean in Paddock?
 
@@ -18,7 +18,7 @@ Every change is a commit in the agent's [history](/guides/agent-directory#histor
 
 ## How is Paddock different from running Claude Code or Codex on my machine?
 
-Paddock runs the same unmodified CLI as a long-lived agent on a server, not in your terminal. A webhook, a schedule or your backend wakes it, it sleeps when idle, and it recovers from crashes without losing a message. Your app can create its sessions, send to them, and watch them live. Each harness page lists [what works differently](/harnesses/claude-code#what-works-differently) from the terminal.
+A CLI on your machine stops when you close the terminal; Paddock runs the same unmodified CLI as a long-lived agent on a server. A webhook, a schedule or your backend wakes it, it sleeps when idle, and it recovers from crashes without losing a message. Your app creates its sessions, sends to them, and watches them live, and the agent improves itself with every commit. Each harness page lists [what works differently](/harnesses/claude-code#what-works-differently) from the terminal.
 
 ## Which harnesses, models and sandboxes does Paddock support?
 

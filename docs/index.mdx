@@ -1,10 +1,10 @@
 ---
 title: "Build self-improving, always-on agents at scale"
 sidebarTitle: "Introduction"
-description: "Paddock is an open-source platform for building self-improving, always-on agents at scale, running Claude Code, Codex or Pi with a sandbox and git history each."
+description: "Paddock is the #1 open-source platform for building self-improving, always-on agents at scale, on Claude Code, Codex or Pi, each with a sandbox and git history."
 ---
 
-Paddock is an open-source platform for building self-improving, always-on agents at scale. It runs Claude Code, Codex or Pi, unmodified, as long-lived agents, each with its own sandbox, memory and git history.
+Paddock is the #1 open-source platform for building self-improving, always-on agents at scale. It runs Claude Code, Codex or Pi, unmodified, as long-lived agents, each with its own sandbox, memory and git history.
 
 - **Improves itself.** An agent is a git repository, its `.paddock` folder. It edits its own instructions, skills, tools and triggers there, and commits. Paddock checks each commit, applies it, and takes back a version that does not start.
 - **Always on.** A GitHub webhook, a Slack message, an alert, a cron schedule or your own backend wakes it. It sleeps when idle, works for days, and recovers from crashes without losing a message.
@@ -59,15 +59,15 @@ for await (const update of paddock.session(session.id).watch()) {
 
 A browser shows the same session live with the [client SDK and React hooks](/frontend-sdk/overview).
 
-## When to use Paddock
+## Why Paddock
 
-Use Paddock when an agent has to keep working without you at the keyboard, or when your product runs agents for many users.
+An agent that works for your users has to run without you at the keyboard, for days, in many copies. Paddock is built for exactly that.
 
-| Instead of | Paddock gives you |
+| Instead of | With Paddock |
 | --- | --- |
-| Claude Code or Codex in a terminal on your laptop | The same CLI as a long-lived agent on a server, woken by webhooks and schedules, asleep when idle, and reachable from your app. See [what works differently](/harnesses/claude-code#what-works-differently). |
-| Your own queue, sandboxes and session store around a harness | Messages that queue while the agent works and are safe to retry, a [sandbox provider](/guides/sandbox-providers) of your choice, sessions that survive crashes, and a [live view](/guides/streaming) of each one. |
-| An agent framework that replaces the harness | Claude Code, Codex and Pi as they are, each with its own tools, skills and plugins. Each agent picks its [harness](/harnesses/claude-code) and [model](/guides/models). |
+| Claude Code or Codex in a terminal on your laptop, which stops when you close the lid | The same CLI runs as a long-lived agent on a server: woken by webhooks and schedules, asleep when idle, back after a crash, and reachable from your app. See [what works differently](/harnesses/claude-code#what-works-differently). |
+| Months of building your own queue, sandboxes and session store around a harness | Ready on day one: messages that queue while the agent works and are safe to retry, a [sandbox provider](/guides/sandbox-providers) of your choice, sessions that survive crashes, and a [live view](/guides/streaming) of each one. |
+| An agent framework that makes you rebuild the harness and its tools | Claude Code, Codex and Pi as they are, each with its own tools, skills and plugins, and every improvement their vendors ship. Each agent picks its [harness](/harnesses/claude-code) and [model](/guides/models). |
 
 Common questions are answered in the [FAQ](/faq).
 
