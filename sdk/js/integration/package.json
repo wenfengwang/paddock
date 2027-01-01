@@ -11,7 +11,7 @@
     "lint": "eslint . && tsc -p tsconfig.json"
   },
   "devDependencies": {
-    "@babel/core": "7.28.5",
+    "@babel/core": "7.29.21",
     "@babel/runtime": "7.28.4",
     "@paddockai/client": "workspace:*",
     "@paddockai/react": "workspace:*",
