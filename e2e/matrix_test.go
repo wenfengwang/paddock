@@ -31,7 +31,7 @@ type row struct {
 func (r row) name() string { return r.harness + "@" + r.model }
 
 func (r row) checksLowEffort() bool {
-	return r.model == "claude-sonnet-5-5" && (r.harness == "claude-code" || r.harness == "pi")
+	return r.model == "claude-opus-5-5" && (r.harness == "claude-code" || r.harness == "pi")
 }
 
 func vendorOf(model string) string {
@@ -42,9 +42,9 @@ func vendorOf(model string) string {
 }
 
 var matrixRows = []row{
-	{"claude-code", "claude-sonnet-5-5"},
+	{"claude-code", "claude-opus-5-5"},
 	{"codex", "gpt-5.5"},
-	{"pi", "claude-sonnet-5-5"},
+	{"pi", "claude-opus-5-5"},
 	{"pi", "gpt-5.5"},
 }
 
@@ -836,7 +836,7 @@ func (c *caseRun) image() {
 }
 
 func TestMatrixVerdict(t *testing.T) {
-	down := &exchange{Vendor: "anthropic", Model: "claude-sonnet-5-5", Status: 503, Seq: 7}
+	down := &exchange{Vendor: "anthropic", Model: "claude-opus-5-5", Status: 503, Seq: 7}
 	for _, tc := range []struct {
 		name   string
 		o      outcome
@@ -852,10 +852,10 @@ func TestMatrixVerdict(t *testing.T) {
 		{"a missed premise retries", outcome{missed: "make several tool calls in one answer"}, 0, nil, stepRetry, "make several tool calls in one answer"},
 		{"the second miss retries", outcome{missed: "start a subagent"}, 1, nil, stepRetry, "start a subagent"},
 		{"the third miss fails", outcome{missed: "start a subagent"}, 2, nil, stepFail, "in 3 attempts the model did not start a subagent"},
-		{"outage pauses", outcome{outage: down}, 0, nil, stepPause, "anthropic/claude-sonnet-5-5 HTTP 503 (relay call 7, turn model_unavailable)"},
-		{"same outage after pause", outcome{outage: down}, 0, down, stepUnverified, "anthropic/claude-sonnet-5-5 HTTP 503 (relay call 7, turn model_unavailable) after 5m0s (first HTTP 503, call 7)"},
-		{"different vendor", outcome{outage: down}, 0, &exchange{Vendor: "openai"}, stepFail, "different model unavailable on retry: anthropic/claude-sonnet-5-5 HTTP 503 (relay call 7, turn model_unavailable)"},
-		{"same vendor, different model", outcome{outage: down}, 0, &exchange{Vendor: "anthropic", Model: "claude-opus-5-5"}, stepFail, "different model unavailable on retry: anthropic/claude-sonnet-5-5 HTTP 503 (relay call 7, turn model_unavailable)"},
+		{"outage pauses", outcome{outage: down}, 0, nil, stepPause, "anthropic/claude-opus-5-5 HTTP 503 (relay call 7, turn model_unavailable)"},
+		{"same outage after pause", outcome{outage: down}, 0, down, stepUnverified, "anthropic/claude-opus-5-5 HTTP 503 (relay call 7, turn model_unavailable) after 5m0s (first HTTP 503, call 7)"},
+		{"different vendor", outcome{outage: down}, 0, &exchange{Vendor: "openai"}, stepFail, "different model unavailable on retry: anthropic/claude-opus-5-5 HTTP 503 (relay call 7, turn model_unavailable)"},
+		{"same vendor, different model", outcome{outage: down}, 0, &exchange{Vendor: "anthropic", Model: "claude-haiku-5-5"}, stepFail, "different model unavailable on retry: anthropic/claude-opus-5-5 HTTP 503 (relay call 7, turn model_unavailable)"},
 		{"usage failure with outage", outcome{outage: down, failures: []string{"usage differs"}}, 0, down, stepFail, "usage differs"},
 		{"premise with outage", outcome{outage: down, missed: "start a subagent"}, 2, down, stepFail, "start a subagent"},
 		{"recovery", outcome{}, 0, down, stepPass, ""},
@@ -871,7 +871,7 @@ func TestMatrixVerdict(t *testing.T) {
 
 func TestMatrixAvailability(t *testing.T) {
 	const body = `{"error":{"type":"service_unavailable","message":"Unavailable"}}`
-	const model = "claude-sonnet-5-5"
+	const model = "claude-opus-5-5"
 	response := func(status int, body string) func(h, v *exchange) {
 		return func(h, v *exchange) {
 			for _, e := range []*exchange{h, v} {
@@ -977,7 +977,7 @@ func TestMatrixLiveCall(t *testing.T) {
 }
 
 func TestMatrixCoverage(t *testing.T) {
-	m := &matrix{out: t.TempDir(), unavailable: map[string]string{"claude-sonnet-5-5": "anthropic/claude-sonnet-5-5 HTTP 503"}}
+	m := &matrix{out: t.TempDir(), unavailable: map[string]string{"claude-opus-5-5": "anthropic/claude-opus-5-5 HTTP 503"}}
 	if m.finish("") == nil {
 		t.Fatal("empty matrix passed")
 	}
@@ -996,7 +996,7 @@ func TestMatrixCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"UNVERIFIED", "anthropic/claude-sonnet-5-5 HTTP 503", "effort low unverified", matrixRows[0].name(), "image", "codex@gpt-5.5"} {
+	for _, want := range []string{"UNVERIFIED", "anthropic/claude-opus-5-5 HTTP 503", "effort low unverified", matrixRows[0].name(), "image", "codex@gpt-5.5"} {
 		if !strings.Contains(string(b), want) {
 			t.Errorf("missing %q in %s", want, b)
 		}
@@ -1017,7 +1017,7 @@ func TestMatrixCoverage(t *testing.T) {
 
 func TestMatrixVerifiedCoverage(t *testing.T) {
 	m := &matrix{out: t.TempDir()}
-	m.record(t, caseResult{Row: "pi@claude-sonnet-5-5", Case: "coding", Result: "pass"}, false)
+	m.record(t, caseResult{Row: "pi@claude-opus-5-5", Case: "coding", Result: "pass"}, false)
 	if m.finish("") == nil {
 		t.Fatal("a pass without a live call verified the matrix")
 	}
