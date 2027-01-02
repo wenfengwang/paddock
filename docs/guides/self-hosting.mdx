@@ -101,7 +101,7 @@ spec:
     fsGroup: 10001
   containers:
     - name: gateway
-      image: paddockai/paddock-server:0.3.2
+      image: paddockai/paddock-server:0.3.3
       command: ["paddock-gateway"]
       volumeMounts:
         - name: config
@@ -141,18 +141,18 @@ E2B and InstaBox start sandboxes from an image in your account. Build it from a 
 <Tabs>
 <Tab title="E2B">
 ```bash
-git clone --branch v0.3.2 https://github.com/wenfengwang/paddock && cd paddock
+git clone --branch v0.3.3 https://github.com/wenfengwang/paddock && cd paddock
 mkdir -p config && printenv E2B_API_KEY > config/e2bapikey
-scripts/build-sandbox-image.sh --name paddock-0-3-2 --version 0.3.2
+scripts/build-sandbox-image.sh --name paddock-0-3-3 --version 0.3.3
 cat config/sandbox-image
 ```
 </Tab>
 <Tab title="InstaBox">
 ```bash
-git clone --branch v0.3.2 https://github.com/wenfengwang/paddock && cd paddock
+git clone --branch v0.3.3 https://github.com/wenfengwang/paddock && cd paddock
 export INSTABOX_API_KEY="your key"
-scripts/build-sandbox-image.sh --provider instabox --name paddock --version 0.3.2 \
-  --image-ref registry.example.com/paddock-sandbox:0.3.2
+scripts/build-sandbox-image.sh --provider instabox --name paddock --version 0.3.3 \
+  --image-ref registry.example.com/paddock-sandbox:0.3.3
 cat config/instabox-sandbox-image
 ```
 </Tab>
@@ -160,7 +160,7 @@ cat config/instabox-sandbox-image
 
 The last line prints the id to use as the provider's `image`.
 
-The script also leaves `paddockd`, Paddock's program in the sandbox, in `bin/releases/paddockd/0.3.2/paddockd`. Serve the directory `bin/releases/paddockd` over HTTPS and set `runtime.daemon_releases_url` to its address. At each wake, the server compares the program in the sandbox with this file, and repairs it if they differ.
+The script also leaves `paddockd`, Paddock's program in the sandbox, in `bin/releases/paddockd/0.3.3/paddockd`. Serve the directory `bin/releases/paddockd` over HTTPS and set `runtime.daemon_releases_url` to its address. At each wake, the server compares the program in the sandbox with this file, and repairs it if they differ.
 
 - Every sandbox on E2B, InstaBox or [your own machine](/guides/ssh-machines) needs this.
 - Keep every version that a sandbox still has, also a sleeping one. Without it, the sandbox does not wake.
