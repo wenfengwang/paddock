@@ -52,7 +52,7 @@ port="${PADDOCK_E2E_PORT:-18680}"
 grpc_port="${PADDOCK_E2E_GRPC_PORT:-19680}"
 relay="127.0.0.1:${PADDOCK_E2E_RELAY_PORT:-18695}"
 config="$work/home/paddock-server.yaml"
-PADDOCK_ANTHROPIC_MODELS="${PADDOCK_E2E_MATRIX_ANTHROPIC_MODELS:-claude-sonnet-5-5}" \
+PADDOCK_ANTHROPIC_MODELS="${PADDOCK_E2E_MATRIX_ANTHROPIC_MODELS:-claude-opus-5-5}" \
   PADDOCK_OPENAI_MODELS="${PADDOCK_E2E_MATRIX_OPENAI_MODELS:-gpt-5.5}" \
   ANTHROPIC_BASE_URL="http://$relay/vendor/anthropic" OPENAI_BASE_URL="http://$relay/vendor/openai" \
   PADDOCK_MODELS_PUBLIC_URL="http://$relay/harness" \
